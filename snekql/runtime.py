@@ -515,13 +515,14 @@ class ChunkStream[RowT]:
                 if isinstance(plan, RawPlan):
                     await self._finish_raw()
                 raise StopAsyncIteration  # noqa: TRY301 - cleanup precedes iteration termination
-            logger.debug(
-                "%s fetch_chunks batch: %s params=%s rows=%d",
-                transaction.runtime.backend_family,
-                plan.diagnostics.sql,
-                transaction._format_bound_params(plan.diagnostics.params),  # noqa: SLF001
-                len(rows),
-            )
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(
+                    "%s fetch_chunks batch: %s params=%s rows=%d",
+                    transaction.runtime.backend_family,
+                    plan.diagnostics.sql,
+                    transaction._format_bound_params(plan.diagnostics.params),  # noqa: SLF001
+                    len(rows),
+                )
             # Application decoding stays outside the driver-error boundary, so a
             # validation failure does not become an ExecutionError.
             with transaction._measure("materialization", plan.diagnostics):  # noqa: SLF001
@@ -1592,14 +1593,15 @@ class Transaction[FamilyT: BackendFamily]:
                     await cursor.close()
 
         output = await self._run_query_operation(operation, collect, diagnostics)
-        logger.debug(
-            "%s %s executed: %s params=%s rows=%d",
-            self.runtime.backend_family,
-            operation,
-            diagnostics.sql,
-            self._format_bound_params(diagnostics.params),
-            len(output[1]),
-        )
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "%s %s executed: %s params=%s rows=%d",
+                self.runtime.backend_family,
+                operation,
+                diagnostics.sql,
+                self._format_bound_params(diagnostics.params),
+                len(output[1]),
+            )
         return output
 
     async def _run_query_operation[ResultT](
