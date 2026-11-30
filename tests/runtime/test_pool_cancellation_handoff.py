@@ -4,8 +4,9 @@ import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
 from typing import Literal
+from unittest.mock import patch
 
-from anyio import CancelScope, fail_after, sleep_forever
+from anyio import CancelScope, fail_after, sleep_forever, wait_all_tasks_blocked
 from snektest import Param, assert_eq, assert_raises, fixture, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -93,6 +94,47 @@ async def task_cancellation_remains_cancellation_during_handoff(
         await queued
     async with database.transaction(timeout=1):
         pass
+
+
+@test(mark="medium")
+async def a_notified_pool_waiter_cannot_acquire_after_its_deadline() -> None:
+    """A release notification must not grant an expired acquisition budget."""
+    loop = asyncio.get_running_loop()
+    clock = loop.time
+    elapsed = 0.0
+    advance_on_finish = False
+
+    def adjusted_clock() -> float:
+        return clock() + elapsed
+
+    def stall_during_release(event: sqlite.TelemetryEvent) -> None:
+        nonlocal advance_on_finish, elapsed
+        if (
+            advance_on_finish
+            and event.kind == "transaction"
+            and event.phase == "finish"
+        ):
+            advance_on_finish = False
+            elapsed += 2.0
+
+    async with await sqlite.Database.initialize(
+        database=":memory:", observer=stall_during_release
+    ) as database:
+
+        async def contender() -> None:
+            async with database.transaction(timeout=1):
+                pass
+
+        with patch.object(loop, "time", new=adjusted_clock):
+            async with database.transaction():
+                queued = asyncio.create_task(contender())
+                await wait_all_tasks_blocked()
+                assert_eq(database.pool_stats().waiters, 1)
+                advance_on_finish = True
+            with assert_raises(sqlite.PoolTimeoutError):
+                await queued
+            async with database.transaction(timeout=1):
+                pass
 
 
 @test(

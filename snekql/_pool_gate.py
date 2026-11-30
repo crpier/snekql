@@ -124,6 +124,8 @@ class FairAdmissionGate:
                         self.admitted < self.capacity
                     ):
                         if ticket is not None:
+                            if deadline <= anyio.current_time():
+                                raise self._timeout_error(acquisition_timeout)
                             _ = self._waiters.popleft()
                             ticket = None
                         self.admitted += 1
@@ -141,7 +143,7 @@ class FairAdmissionGate:
             # loop iteration. Cancellation there is outside condition.wait(),
             # but still owns a queued ticket that must never block successors.
             # Cancellation reaches finally with the ticket still queued.
-            if ticket is not None:  # ty: ignore[redundant-condition-strict]
+            if ticket is not None:
                 with anyio.CancelScope(shield=True):
                     async with self.condition:
                         self._discard_waiter(ticket)
@@ -203,13 +205,7 @@ class FairAdmissionGate:
                     await self.condition.wait()
             except TimeoutError as error:
                 self._discard_waiter(ticket)
-                logger.warning(
-                    "%s connection acquisition timed out (timeout=%s)",
-                    self._log_label,
-                    acquisition_timeout,
-                )
-                msg = "timed out acquiring database connection"
-                raise PoolTimeoutError(msg) from error
+                raise self._timeout_error(acquisition_timeout) from error
             except BaseException:
                 # Cancelled while parked: drop our ticket so later FIFO waiters
                 # are not blocked behind a dead acquirer. ``condition.wait`` has
@@ -219,13 +215,15 @@ class FairAdmissionGate:
                 raise
             return
         self._discard_waiter(ticket)
+        raise self._timeout_error(acquisition_timeout)
+
+    def _timeout_error(self, acquisition_timeout: NonNegativeFloat) -> PoolTimeoutError:
         logger.warning(
             "%s connection acquisition timed out (timeout=%s)",
             self._log_label,
             acquisition_timeout,
         )
-        msg = "timed out acquiring database connection"
-        raise PoolTimeoutError(msg)
+        return PoolTimeoutError("timed out acquiring database connection")
 
     def _discard_waiter(self, ticket: int) -> None:
         """Drop a no-longer-waiting ticket and let the next waiter retry.
