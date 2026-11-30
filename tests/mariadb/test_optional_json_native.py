@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, ClassVar
 
 from annotated_types import MinLen
-from pydantic import AfterValidator, BeforeValidator, Json, PlainSerializer
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Json, PlainSerializer
 from snektest import assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
@@ -172,6 +172,28 @@ def nested_payload_json_markers_are_not_stripped() -> None:
     assert_eq(Nested(payload=["1"]).payload, [1])  # ty: ignore[invalid-argument-type]
     with assert_raises(ModelValidationError):
         Nested(payload=[1])
+
+
+@test(mark="slow")
+async def nested_json_field_in_a_payload_model_round_trips() -> None:
+    """Native JSON storage preserves the input form of a nested model field."""
+
+    class Payload(BaseModel):
+        count: Json[int]
+
+    class NestedModel[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[NestedModel[mariadb.Row]]]
+        payload: NestedModel.Col[Json[Payload]] = mariadb.Json()
+
+    server = await load_fixture(provide_mariadb_server())
+    async with await initialized_database(
+        server.config(), models=[NestedModel]
+    ) as database:
+        async with database.transaction() as tx:
+            await tx.execute(mariadb.insert(NestedModel(payload=Payload(count="3"))))
+        async with database.transaction() as tx:
+            payload = await tx.fetch_one(mariadb.select(NestedModel.payload))
+            assert_eq(payload.count, 3)
 
 
 @test(mark="fast")

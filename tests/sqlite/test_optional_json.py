@@ -148,9 +148,9 @@ async def optional_json_preserves_custom_serialization() -> None:
             assert_eq(await tx.fetch_one(sqlite.select(Serialized.payload)), [1, 3])
 
 
-@test(mark="fast")
-def nested_payload_json_markers_are_not_stripped() -> None:
-    """Only the field wire marker changes; nested Json items still parse strings."""
+@test(mark="medium")
+async def nested_payload_json_items_round_trip() -> None:
+    """Validated reads decode nested JSON strings back into logical values."""
 
     class Nested[S = sqlite.Pending](sqlite.Model[S]):
         """Nested JSON strings remain a payload-level Pydantic feature."""
@@ -159,9 +159,18 @@ def nested_payload_json_markers_are_not_stripped() -> None:
 
         payload: Nested.Col[Json[list[Json[int]]] | None] = sqlite.Text()
 
-    assert_eq(Nested(payload=["1"]).payload, [1])  # ty: ignore[invalid-argument-type]
+    pending = Nested(payload=["1"])  # ty: ignore[invalid-argument-type]
+    assert_eq(pending.payload, [1])
     with assert_raises(ModelValidationError):
         Nested(payload=[1])
+
+    async with await initialized_database(
+        database=":memory:", models=[Nested]
+    ) as database:
+        async with database.transaction() as tx:
+            await tx.execute(sqlite.insert(pending))
+        async with database.transaction() as tx:
+            assert_eq(await tx.fetch_one(sqlite.select(Nested.payload)), [1])
 
 
 @test(mark="fast")

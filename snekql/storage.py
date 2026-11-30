@@ -1880,11 +1880,16 @@ class Attr[
         symmetric: any annotation pydantic can validate it can also serialize
         (``datetime``, pydantic models, ``list[Model]``, ...), and native
         ``dict``/``list``/primitive payloads still emit the compact, byte-stable
-        text the stdlib ``json`` writer produced before.
+        text the stdlib ``json`` writer produced before. Round-trip mode keeps
+        nested ``Json`` values in the wire form the logical adapter accepts.
         """
 
         try:
-            return self._logical_adapter().dump_json(value, warnings="error").decode()
+            return (
+                self._logical_adapter()
+                .dump_json(value, round_trip=True, warnings="error")
+                .decode()
+            )
         except PydanticSerializationError:
             msg = f"{self._require_name()!r} is not JSON serializable"
             raise ModelValidationError(msg) from None
