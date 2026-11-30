@@ -22,12 +22,14 @@ lazy from snekql._output_domain import output_domain
 lazy from snekql._query_dialect import QueryDialect, query_dialect_for_backend
 lazy from snekql._query_scope import (
     ScopeResolver,
+    correlated_columns,
     ensure_assignment_targets_model,
     ensure_grouping_covers_projection,
     ensure_having_targets,
     ensure_ordering_targets_models,
 )
 lazy from snekql._query_state import (
+    CompoundSpec,
     DeleteState,
     InsertState,
     Selectable,
@@ -714,18 +716,17 @@ def _compile_select_source(
     state: SelectState,
     dialect: QueryDialect,
     *,
-    shape: SourceRowShape | None = None,
+    shape: SourceRowShape | None,
+    outer: ScopeResolver | None,
 ) -> tuple[str, tuple[object, ...]]:
     """Derived operands preserve binary grouping on both supported dialects."""
     if state.compound is None:
         return _compile_source_sql(state.model, dialect, shape=shape), ()
-    left_sql, left_params = _compile_select_state(state.compound.left, dialect)
-    right_sql, right_params = _compile_select_state(state.compound.right, dialect)
+    if not dialect.supports_correlated_compound_derived_tables:
+        outer = None
+    sql, params = _compile_compound_operands(state.compound, dialect, outer=outer)
     alias = dialect.quote_identifier(require_model_table_name(state.model))
-    return (
-        f"({left_sql} {state.compound.operator} {right_sql}) AS {alias}",
-        (*left_params, *right_params),
-    )
+    return f"({sql}) AS {alias}", params
 
 
 def _compile_select_state(
@@ -735,6 +736,32 @@ def _compile_select_state(
     outer: ScopeResolver | None = None,
     presence_name: str | None = None,
     joined_shape: JoinedRowShape | None = None,
+) -> tuple[str, tuple[object, ...]]:
+    if (
+        state.compound is not None
+        and outer is not None
+        and not dialect.supports_correlated_compound_derived_tables
+        and correlated_columns(state)
+    ):
+        return _compile_native_correlated_compound(
+            state, state.compound, dialect, outer
+        )
+    return _compile_select_core(
+        state,
+        dialect,
+        outer=outer,
+        presence_name=presence_name,
+        joined_shape=joined_shape,
+    )
+
+
+def _compile_select_core(
+    state: SelectState,
+    dialect: QueryDialect,
+    *,
+    outer: ScopeResolver | None,
+    presence_name: str | None,
+    joined_shape: JoinedRowShape | None,
 ) -> tuple[str, tuple[object, ...]]:
     if joined_shape is None and state.returns_model and state.joins:
         joined_shape = JoinedRowShape.for_sources(state.model, state.joins)
@@ -766,6 +793,7 @@ def _compile_select_state(
         state,
         dialect,
         shape=joined_shape.spans[0].shape if joined_shape is not None else None,
+        outer=outer,
     )
     params = (*params, *source_params)
     sql_parts = [
@@ -827,6 +855,57 @@ def _compile_select_state(
     params = (*params, *limit_params)
     sql_parts.extend(_compile_locking_clause(state, dialect, nested=outer is not None))
     return " ".join(sql_parts), params
+
+
+def _compile_compound_operands(
+    compound: CompoundSpec,
+    dialect: QueryDialect,
+    *,
+    outer: ScopeResolver | None,
+) -> tuple[str, tuple[object, ...]]:
+    left_sql, left_params = _compile_select_state(compound.left, dialect, outer=outer)
+    right_sql, right_params = _compile_select_state(
+        compound.right, dialect, outer=outer
+    )
+    return f"{left_sql} {compound.operator} {right_sql}", (*left_params, *right_params)
+
+
+def _compile_native_correlated_compound(
+    state: SelectState,
+    compound: CompoundSpec,
+    dialect: QueryDialect,
+    outer: ScopeResolver,
+) -> tuple[str, tuple[object, ...]]:
+    """Use a native set operation when a derived table would hide the outer row."""
+    for operand in (compound.left, compound.right):
+        if operand.compound is not None and correlated_columns(operand):
+            msg = "MariaDB cannot compile a correlated nested UNION operand"
+            raise QueryCompilationError(msg)
+    sql, params = _compile_compound_operands(compound, dialect, outer=outer)
+    parts = [sql]
+    if state.orderings:
+        scope = ScopeResolver(own_models=state.result_models())
+        ordering = ", ".join(
+            _compile_compound_output_order(entry, scope, dialect)
+            for entry in state.orderings
+        )
+        parts.append(f"ORDER BY {ordering}")
+    bounds, bound_params = _compile_limit_offset_sql(
+        dialect, limit=state.limit_value, offset=state.offset_value
+    )
+    return " ".join((*parts, *bounds)), (*params, *bound_params)
+
+
+def _compile_compound_output_order(
+    ordering: _OrderBy[Any], scope: ScopeResolver, dialect: QueryDialect
+) -> str:
+    ensure_ordering_targets_models(ordering, scope)
+    column = ordering.column
+    if not isinstance(column, _CteOutput):
+        msg = "compound ordering requires a direct output column"
+        raise QueryCompilationError(msg)
+    label = dialect.quote_identifier(column.__output_slot__().label)
+    return f"{label} {ordering.direction}"
 
 
 def _compile_limit_offset_sql(

@@ -311,7 +311,7 @@ def ensure_grouping_targets_models(
         )
 
 
-def _correlated_columns(  # noqa: C901 - traverse operands and predicates across nested SQL scopes
+def correlated_columns(  # noqa: C901 - traverse operands and predicates across nested SQL scopes
     state: SelectState,
     bound_models: frozenset[type[Table[Any]]] = frozenset(),
 ) -> tuple[object, ...]:
@@ -328,7 +328,7 @@ def _correlated_columns(  # noqa: C901 - traverse operands and predicates across
                 read_operand(referenced)
         elif isinstance(operand, _Scalar):
             columns.extend(
-                _correlated_columns(
+                correlated_columns(
                     require_subquery_state(operand.subquery), bound_models
                 )
             )
@@ -338,7 +338,7 @@ def _correlated_columns(  # noqa: C901 - traverse operands and predicates across
             read_operand(operand)
         for nested in predicate.__predicate_nested_selects__():
             columns.extend(
-                _correlated_columns(require_subquery_state(nested), bound_models)
+                correlated_columns(require_subquery_state(nested), bound_models)
             )
         for child in predicate.__predicate_children__():
             read_predicate(_require_predicate_node(child))
@@ -356,8 +356,8 @@ def _correlated_columns(  # noqa: C901 - traverse operands and predicates across
     ):
         read_predicate(predicate)
     if state.compound is not None:
-        columns.extend(_correlated_columns(state.compound.left, bound_models))
-        columns.extend(_correlated_columns(state.compound.right, bound_models))
+        columns.extend(correlated_columns(state.compound.left, bound_models))
+        columns.extend(correlated_columns(state.compound.right, bound_models))
     return tuple(columns)
 
 
@@ -382,12 +382,12 @@ def ensure_grouping_covers_projection(state: SelectState) -> None:
         elif isinstance(field, (Attr, _CteOutput)):
             inputs.append(field)
         elif isinstance(field, _Scalar):
-            inputs.extend(_correlated_columns(require_subquery_state(field.subquery)))
+            inputs.extend(correlated_columns(require_subquery_state(field.subquery)))
     predicates = list(state.having)
     while predicates:
         predicate = predicates.pop()
         for nested in predicate.__predicate_nested_selects__():
-            inputs.extend(_correlated_columns(require_subquery_state(nested)))
+            inputs.extend(correlated_columns(require_subquery_state(nested)))
         predicates.extend(
             _require_predicate_node(child)
             for child in predicate.__predicate_children__()
