@@ -117,8 +117,9 @@ guarantee.
 Because generated SQLite tables are always `STRICT`, an existing SQLite
 non-`STRICT` table is reported as a storage-option divergence; MariaDB likewise
 requires the `InnoDB` engine. Extra, missing, renamed, or uniqueness-changed
-indexes on managed tables are also schema drift. Both backends verify managed
-foreign-key targets and referential actions. MariaDB requires a supporting index
+indexes on managed tables are also schema drift. In SQLite, this includes
+implicit indexes created by `UNIQUE` constraints, but not primary-key backing
+indexes. Both backends verify managed foreign-key targets and referential actions. MariaDB requires a supporting index
 for every foreign key but does not record whether that index was implicit or
 explicit, so verification ignores an otherwise-unmanaged full-column BTREE index
 whose leading columns contain the complete ordered local tuple of a live foreign
