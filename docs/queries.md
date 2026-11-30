@@ -178,6 +178,11 @@ row. `DoUpdate` supports RETURNING for one row or a batch.
 
 SQLite targets the specified unique key. MariaDB checks **all** unique indexes
 and primary keys; passing a target does not narrow its conflict detection.
+`mariadb.DoNothing` uses a self-assignment in `ON DUPLICATE KEY UPDATE`.
+It does not copy values from the attempted insert, but it does run MariaDB's
+UPDATE triggers. A trigger can change the stored row or produce side effects
+even when the conflict matches the specified key. Do not use this action when
+you need a guarantee that no UPDATE triggers run.
 
 ## Build larger queries
 

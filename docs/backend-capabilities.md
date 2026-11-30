@@ -20,7 +20,7 @@ connection requirements and [tested environments](failure-matrix.md) for evidenc
 | Native JSON/decimal/UUID/date/datetime declarations | Not exported; supported logical types use codecs over SQLite storage | `Json`, `Decimal`, `Uuid`, `Date`, `DateTime`; also `Boolean`, `LongText` |
 | INSERT RETURNING, positional/named | Supported, including supported bulk forms | Supported, including supported bulk forms |
 | UPDATE/DELETE RETURNING | Supported | Rejected by the library, even where server syntax exists |
-| Conflict handling | Explicit conflict target; `DoNothing` or `DoUpdate` | Server chooses the matching unique conflict; no exact SQLite target equivalence |
+| Conflict handling | Explicit conflict target; `DoNothing` or `DoUpdate` | Server chooses the matching unique conflict; [`DoNothing`](queries.md#handle-a-unique-key-conflict) uses a self-assignment and runs UPDATE triggers |
 | RETURNING with `DoNothing` | Rejected because no row may be returned | Rejected by the library |
 | UPDATE affected count | Matched rows | Rows actually changed |
 | Savepoints | `begin_nested()` | `begin_nested()` |

@@ -973,7 +973,11 @@ class _OrderBy[OwnerT](OrderBy[OwnerT]):
 
 
 class DoNothing:
-    """Conflict action that discards an insert instead of raising.
+    """Conflict action that skips the insert on a matching unique-key conflict.
+
+    SQLite skips the conflicting row. MariaDB uses a self-assignment in
+    `ON DUPLICATE KEY UPDATE`: the server chooses the conflicting key and
+    UPDATE triggers can run and change the stored row.
 
     Pass the bare marker as an `on_conflict` action:
 
