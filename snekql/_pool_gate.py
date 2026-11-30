@@ -16,7 +16,7 @@ order alone:
 
 lazy import asyncio
 lazy import logging
-lazy from collections import deque
+lazy from collections import OrderedDict
 lazy from collections.abc import Callable
 lazy from typing import Literal
 
@@ -36,8 +36,8 @@ class FairAdmissionGate:
 
     ``admitted`` counts acquirers that hold an admission slot (a checked-out
     or about-to-be-checked-out connection) and is bounded by ``capacity``.
-    ``condition`` is public so pools can piggyback closing bookkeeping on the
-    gate's lock and wake parked acquirers to re-run the work check.
+    ``condition`` coordinates pool bookkeeping and shutdown. Acquirers wait
+    on individual events so a freed slot does not wake the entire queue.
     """
 
     admitted: int
@@ -57,17 +57,11 @@ class FairAdmissionGate:
         self.telemetry: Telemetry = Telemetry(backend)
         self.admitted: int = 0
         self.capacity: PositiveInt = capacity
-        # Both drivers run on asyncio. Its Condition restores lock ownership
-        # even when Task.cancel() interrupts wake-up, not only cancellation
-        # originating from an AnyIO scope.
         self.condition: asyncio.Condition = asyncio.Condition()
         self._check_accepting_work: Callable[[], None] = check_accepting_work
         self._log_label: str = log_label
-        # FIFO queue of waiting-acquirer ticket numbers. A parked acquirer may
-        # only claim a slot when its ticket is at the front, which stops a task
-        # that just released from barging ahead of earlier waiters.
-        self._waiters: deque[int] = deque()
-        self._next_ticket: int = 0
+        # Head lookup and cancellation of any ticket are both constant time.
+        self._waiters: OrderedDict[asyncio.Event, None] = OrderedDict()
 
     def snapshot(self, *, state: Literal["open", "closing", "closed"]) -> PoolStats:
         """Read admission state without yielding or reserving another slot."""
@@ -105,117 +99,62 @@ class FairAdmissionGate:
         acquisition_timeout: NonNegativeFloat,
         /,
     ) -> None:
-        """Take a FIFO admission slot, parking in arrival order under contention.
+        """Take a slot immediately or wait for the caller's FIFO turn.
 
-        Holds ``self.condition`` only while inspecting/claiming the gate; the
-        pool's checkout happens after this returns. Raises ``PoolTimeoutError``
-        once ``deadline`` passes, and always removes its ticket from the queue
-        on any exit while parked.
+        Queue and admission changes run synchronously on the pool's event loop.
+        In particular, cancellation can unlink a ticket without another wait.
         """
+        await checkpoint()
+        self._check_accepting_work()
+        if not self._waiters and self.admitted < self.capacity:
+            self.admitted += 1
+            return
 
-        ticket: int | None = None
+        remaining_timeout = deadline - anyio.current_time()
+        if remaining_timeout <= 0:
+            raise self._timeout_error(acquisition_timeout)
+        ready = asyncio.Event()
+        self._waiters[ready] = None
         try:
-            while True:
-                # Keep admission cancellable even when the asyncio lock is free.
-                await checkpoint()
-                async with self.condition:
+            with anyio.fail_after(remaining_timeout):
+                while True:
+                    await ready.wait()
                     self._check_accepting_work()
-                    if self._waiter_is_served_first(ticket) and (
+                    if deadline <= anyio.current_time():
+                        raise self._timeout_error(acquisition_timeout)
+                    if (
                         self.admitted < self.capacity
+                        and next(iter(self._waiters)) is ready
                     ):
-                        if ticket is not None:
-                            if deadline <= anyio.current_time():
-                                raise self._timeout_error(acquisition_timeout)
-                            _ = self._waiters.popleft()
-                            ticket = None
                         self.admitted += 1
-                        # Other notified tickets may already have re-parked before
-                        # this head ticket ran. Advancing the queue must wake its
-                        # new head if capacity remains; another release may never
-                        # occur when an acquirer retains several leases (#540).
-                        if self.admitted < self.capacity:
-                            self.condition.notify_all()
                         return
-                    ticket = self._enqueue_waiter(ticket)
-                    await self._wait_for_release(ticket, deadline, acquisition_timeout)
+                    # The pool's work state changed, without opening a slot.
+                    ready.clear()
+        except TimeoutError as error:
+            raise self._timeout_error(acquisition_timeout) from error
         finally:
-            # A notified waiter must acquire the condition again on its next
-            # loop iteration. Cancellation there is outside condition.wait(),
-            # but still owns a queued ticket that must never block successors.
-            # Cancellation reaches finally with the ticket still queued.
-            if ticket is not None:
-                with anyio.CancelScope(shield=True):
-                    async with self.condition:
-                        self._discard_waiter(ticket)
+            del self._waiters[ready]
+            # On cancellation or multiple returns, the next waiter may already
+            # be eligible. Do not wait for another release to let it proceed.
+            self._wake_next_waiter()
 
     async def release(self) -> None:
-        """Free an admission slot and wake the next FIFO waiter.
-
-        Shielded because it runs on cleanup paths (acquisition failure and
-        release): dropping the slot must complete even under cancellation, or a
-        parked FIFO waiter stalls until its own deadline.
-        """
-
+        """Free a slot, waking its FIFO successor and shutdown waiters."""
         with anyio.CancelScope(shield=True):
             async with self.condition:
                 self.admitted -= 1
+                self._wake_next_waiter()
                 self.condition.notify_all()
 
-    def _waiter_is_served_first(self, ticket: int | None) -> bool:
-        """Return whether this acquirer may claim a slot now.
+    def _wake_next_waiter(self) -> None:
+        if self.admitted < self.capacity and self._waiters:
+            next(iter(self._waiters)).set()
 
-        A fresh acquirer (no ticket yet) may proceed only when nobody is queued
-        ahead of it; a parked acquirer may proceed only at the front of the
-        queue. Must be called while holding ``self.condition``.
-        """
-
-        if ticket is None:
-            return not self._waiters
-        return bool(self._waiters) and self._waiters[0] == ticket
-
-    def _enqueue_waiter(self, ticket: int | None) -> int:
-        """Append a new FIFO ticket for a parking acquirer, or reuse its own.
-
-        Must be called while holding ``self.condition``.
-        """
-
-        if ticket is not None:
-            return ticket
-        ticket = self._next_ticket
-        self._next_ticket += 1
-        self._waiters.append(ticket)
-        return ticket
-
-    async def _wait_for_release(
-        self,
-        ticket: int,
-        deadline: float,
-        acquisition_timeout: NonNegativeFloat,
-    ) -> None:
-        """Wait for a slot to free up, or time out the acquisition.
-
-        Must be called while holding ``self.condition``; drops ``ticket`` and
-        raises ``PoolTimeoutError`` when the deadline passes.
-        """
-
-        remaining_timeout = deadline - anyio.current_time()
-        if remaining_timeout > 0:
-            try:
-                with anyio.fail_after(remaining_timeout):
-                    await self.condition.wait()
-            except TimeoutError as error:
-                self._discard_waiter(ticket)
-                raise self._timeout_error(acquisition_timeout) from error
-            except BaseException:
-                # Cancelled while parked: drop our ticket so later FIFO waiters
-                # are not blocked behind a dead acquirer. ``condition.wait`` has
-                # re-acquired the lock by the time it propagates, so this runs
-                # safely under cancellation.
-                self._discard_waiter(ticket)
-                raise
-            return
-        self._discard_waiter(ticket)
-        raise self._timeout_error(acquisition_timeout)
+    def notify_work_state_changed(self) -> None:
+        """Wake all waiters to recheck work acceptance, under the condition lock."""
+        for ready in self._waiters:
+            ready.set()
+        self.condition.notify_all()
 
     def _timeout_error(self, acquisition_timeout: NonNegativeFloat) -> PoolTimeoutError:
         logger.warning(
@@ -224,16 +163,6 @@ class FairAdmissionGate:
             acquisition_timeout,
         )
         return PoolTimeoutError("timed out acquiring database connection")
-
-    def _discard_waiter(self, ticket: int) -> None:
-        """Drop a no-longer-waiting ticket and let the next waiter retry.
-
-        Must be called while holding ``self.condition``.
-        """
-
-        if ticket in self._waiters:
-            self._waiters.remove(ticket)
-        self.condition.notify_all()
 
 
 __all__ = ["FairAdmissionGate"]

@@ -272,7 +272,7 @@ class SQLiteConnectionPool:
             async with self.gate.condition:
                 self._pending_close_connections.append(connection)
                 self.closing = True
-                self.gate.condition.notify_all()
+                self.gate.notify_work_state_changed()
             raise
         finally:
             await self.gate.release()
@@ -326,7 +326,7 @@ class SQLiteConnectionPool:
             self.closing = True
             idle_connections = list(self.idle_connections)
             self.idle_connections.clear()
-            self.gate.condition.notify_all()
+            self.gate.notify_work_state_changed()
         await self.close_connections(idle_connections)
 
         deadline = anyio.current_time() + close_timeout
@@ -339,7 +339,7 @@ class SQLiteConnectionPool:
                 remaining_timeout = deadline - anyio.current_time()
                 if remaining_timeout <= 0:
                     self.closing = bool(self._pending_close_connections)
-                    self.gate.condition.notify_all()
+                    self.gate.notify_work_state_changed()
                     logger.warning("sqlite database close timed out")
                     msg = "database close timed out"
                     raise DatabaseCloseTimeoutError(msg)
@@ -348,7 +348,7 @@ class SQLiteConnectionPool:
                         await self.gate.condition.wait()
                 except TimeoutError as error:
                     self.closing = bool(self._pending_close_connections)
-                    self.gate.condition.notify_all()
+                    self.gate.notify_work_state_changed()
                     logger.warning("sqlite database close timed out")
                     msg = "database close timed out"
                     raise DatabaseCloseTimeoutError(msg) from error
@@ -356,7 +356,7 @@ class SQLiteConnectionPool:
         async with self.gate.condition:
             self.closed = True
             self.closing = False
-            self.gate.condition.notify_all()
+            self.gate.notify_work_state_changed()
         logger.debug("sqlite database close completed")
 
     async def close_connections(self, connections: Sequence[Connection]) -> None:

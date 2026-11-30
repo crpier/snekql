@@ -540,7 +540,7 @@ class MariaDBConnectionPool:
             self.closing = True
             # Wake parked acquirers so they re-check ``check_accepting_work``
             # and fail fast instead of waiting out their own deadline.
-            self.gate.condition.notify_all()
+            self.gate.notify_work_state_changed()
         try:
             pool = cast("Any", self.pool)
             pool.close()

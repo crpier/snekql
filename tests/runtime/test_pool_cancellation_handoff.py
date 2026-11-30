@@ -167,3 +167,35 @@ async def queued_transactions_keep_fifo_order(
     await asyncio.gather(*queued)
 
     assert_eq(order, [0, 1, 2, 3])
+
+
+@test(
+    [
+        Param[Literal["sqlite", "mariadb"]]("sqlite", name="sqlite"),
+        Param[Literal["sqlite", "mariadb"]]("mariadb", name="mariadb"),
+    ],
+    mark="slow",
+)
+async def shutdown_rejects_all_parked_transactions_before_lease_return(
+    backend: Literal["sqlite", "mariadb"],
+) -> None:
+    """Closing rejects every queued caller even while no slot can open."""
+    database = await load_fixture(single_slot(backend))
+
+    async def contender() -> None:
+        async with database.transaction(timeout=30):
+            pass
+
+    async with database.transaction():
+        queued = [asyncio.create_task(contender()) for _ in range(3)]
+        await wait_all_tasks_blocked()
+        assert_eq(database.pool_stats().waiters, 3)
+        closing = asyncio.create_task(database.close())
+        with fail_after(5):
+            for waiter in queued:
+                with assert_raises(sqlite.DatabaseClosingError):
+                    await waiter
+        assert_eq(database.pool_stats().occupied, 1)
+    await closing
+
+    assert_eq(database.pool_stats().state, "closed")
