@@ -714,11 +714,21 @@ class MariaDBMigrationBackend:
             raise MigrationLockTimeoutError(msg)
         try:
             yield
-        finally:
-            with anyio.CancelScope(shield=True):
-                await self._release_lock()
-            self.connection_reusable = True
-            await checkpoint()
+        except anyio.get_cancelled_exc_class():
+            # Cancellation may have closed or desynchronized the driver socket.
+            # The runtime discards this session; the server then owns lock release.
+            raise
+        except BaseException:
+            await self._release_confirmed_lock()
+            raise
+        else:
+            await self._release_confirmed_lock()
+
+    async def _release_confirmed_lock(self) -> None:
+        with anyio.CancelScope(shield=True):
+            await self._release_lock()
+        self.connection_reusable = True
+        await checkpoint()
 
     async def _acquire_lock(self) -> bool:
         try:
@@ -771,10 +781,10 @@ async def _apply_body_and_history(
     await cast("Any", connection).begin()
     try:
         await _execute(connection, migration.sql)
+    except anyio.get_cancelled_exc_class():
+        raise
     except BaseException as error:
         await _rollback(connection)
-        if isinstance(error, anyio.get_cancelled_exc_class()):
-            raise
         msg = f"migration {migration.name!r} failed"
         raise MigrationError(msg) from error
     try:
@@ -794,10 +804,10 @@ async def _apply_body_and_history(
             await _fetch_history(connection), expected_history, require_head=True
         )
         await _commit(connection)
+    except anyio.get_cancelled_exc_class():
+        raise
     except BaseException as error:
         await _rollback(connection)
-        if isinstance(error, anyio.get_cancelled_exc_class()):
-            raise
         msg = f"could not record migration {migration.name!r}"
         raise MigrationHistoryError(msg) from error
 
@@ -832,6 +842,8 @@ async def apply_mariadb_migrations(
                 already_applied=already_applied,
                 legacy_adopted=legacy_adopted,
             )
+        except anyio.get_cancelled_exc_class():
+            raise
         except BaseException:
             await _rollback(backend.connection)
             raise
