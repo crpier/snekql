@@ -322,11 +322,13 @@ def _compile_ordering_sql(
     ordering: _OrderBy[Any],
     scope: ScopeResolver,
     dialect: QueryDialect,
+    *,
+    qualified: bool,
 ) -> str:
     ensure_ordering_targets_models(ordering, scope)
     selectable = require_selectable(ordering.column)
     column_name, params = _render_selectable(
-        selectable, dialect, qualified=scope.qualified, scope=scope
+        selectable, dialect, qualified=qualified, scope=scope
     )
     if params:
         msg = "dialect expressions with bound values cannot be used for ordering"
@@ -811,8 +813,10 @@ def _compile_select_state(
         sql_parts.append(f"HAVING {having_sql}")
         params = (*params, *having_params)
     if state.orderings:
+        # An output label can shadow a bare source reference in ORDER BY.
+        qualified = scope.qualified or state.named_projection is not None
         order_by = ", ".join(
-            _compile_ordering_sql(ordering, scope, dialect)
+            _compile_ordering_sql(ordering, scope, dialect, qualified=qualified)
             for ordering in state.orderings
         )
         sql_parts.append(f"ORDER BY {order_by}")
