@@ -1,10 +1,10 @@
 """Temporal declarations must state a meaning compatible with their storage."""
 
-from datetime import datetime
-from typing import Any, ClassVar
+from datetime import UTC, datetime
+from typing import Annotated, Any, ClassVar
 
 from pydantic import Json
-from snektest import assert_raises, test
+from snektest import assert_eq, assert_raises, test
 
 from snekql import mariadb, sqlite
 
@@ -31,6 +31,65 @@ def native_datetime_requires_an_explicit_meaning() -> None:
             at: mariadb.Col[datetime] = mariadb.DateTime()
 
         mariadb.scaffold([Ambiguous])
+
+
+@test(mark="fast")
+def named_instant_aliases_preserve_native_datetime_encoding() -> None:
+    """An optionally nullable alias does not erase the native storage meaning."""
+    type Instant = mariadb.UtcDatetime
+    type MaybeInstant = Instant | None
+
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        at: mariadb.Col[MaybeInstant] = mariadb.DateTime()
+
+    instant = mariadb.UtcDatetime(datetime(2026, 1, 2, 3, 4, 5, 654321, tzinfo=UTC))
+    assert_eq(
+        mariadb.insert(Entry(at=instant)).compile().params,
+        ("2026-01-02 03:04:05.654321",),
+    )
+
+
+@test(mark="fast")
+def a_named_bare_datetime_alias_does_not_opt_in_to_text_ordering() -> None:
+    """A different annotation spelling does not supply a temporal meaning."""
+    type Bare = datetime
+
+    with assert_raises(sqlite.ModelDeclarationError):
+
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            at: sqlite.Col[Bare] = sqlite.Text()
+
+        sqlite.scaffold([Entry])
+
+
+@test(mark="fast")
+def an_explicit_datetime_codec_marker_survives_the_alias() -> None:
+    """An alias may still carry an explicit promise about text ordering."""
+    type Explicit = Annotated[datetime, sqlite.OrderPreserving]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        at: sqlite.Col[Explicit] = sqlite.Text()
+
+    assert_eq(
+        sqlite.insert(Entry(at=datetime(2026, 1, 2, tzinfo=UTC))).compile().params,
+        ("2026-01-02T00:00:00Z",),
+    )
+
+
+@test(mark="fast")
+def named_zoned_alias_does_not_acquire_an_ordering() -> None:
+    """Zoned values remain unordered even when their logical name changes."""
+    type AppointmentTime = sqlite.ZonedDatetime
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        at: sqlite.Col[AppointmentTime] = sqlite.Text()
+
+    with assert_raises(sqlite.QueryConstructionError):
+        sqlite.select(Entry).order_by(Entry.at.asc()).compile()
 
 
 @test(mark="fast")

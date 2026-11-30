@@ -125,28 +125,52 @@ def _metadata_item_carries_marker(item: object, marker: type[Canonical]) -> bool
     return isinstance(item, type) and issubclass(item, marker)
 
 
-def _carries_canonical_marker(annotation: object) -> bool:
-    """Whether an annotation self-certifies canonical text storage."""
+def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
+    """Read a simple named alias without erasing metadata or forcing a cycle."""
+    if (
+        not isinstance(annotation, TypeAliasType)
+        or annotation.__type_params__
+        or id(annotation) in active
+    ):
+        return annotation
+    try:
+        return annotation.__value__
+    except NameError, TypeError, RecursionError:
+        return annotation
 
+
+def _carries_text_marker(
+    annotation: object,
+    marker: type[Canonical],
+    remaining: int = 64,
+    active: frozenset[int] = frozenset(),
+) -> bool:
+    if remaining <= 0:
+        return False
     metadata = getattr(annotation, "__metadata__", None)
     if metadata and any(
-        _metadata_item_carries_marker(item, Canonical) for item in metadata
+        _metadata_item_carries_marker(item, marker) for item in metadata
     ):
         return True
-    return any(_carries_canonical_marker(argument) for argument in get_args(annotation))
+    target = _scalar_alias_value(annotation, active)
+    if target is not annotation:
+        return _carries_text_marker(
+            target, marker, remaining - 1, active | {id(annotation)}
+        )
+    return any(
+        _carries_text_marker(argument, marker, remaining - 1, active)
+        for argument in get_args(annotation)
+    )
+
+
+def _carries_canonical_marker(annotation: object) -> bool:
+    """Whether an annotation self-certifies canonical text storage."""
+    return _carries_text_marker(annotation, Canonical)
 
 
 def _carries_order_preserving_marker(annotation: object) -> bool:
     """Whether an annotation self-certifies order-preserving text storage."""
-
-    metadata = getattr(annotation, "__metadata__", None)
-    if metadata and any(
-        _metadata_item_carries_marker(item, OrderPreserving) for item in metadata
-    ):
-        return True
-    return any(
-        _carries_order_preserving_marker(argument) for argument in get_args(annotation)
-    )
+    return _carries_text_marker(annotation, OrderPreserving)
 
 
 def _text_column_logical(column: Attr[Any, Any, Any, Any, Any]) -> object | None:
@@ -1133,13 +1157,26 @@ def _annotation_admits_none(
     return False
 
 
-def _annotation_core_types(annotation: object) -> list[object]:
-    """The non-``None`` member types of a (possibly union/Annotated) annotation."""
-
+def _annotation_core_types(
+    annotation: object,
+    remaining: int = 64,
+    active: frozenset[int] = frozenset(),
+) -> list[object]:
+    """Non-null field types, not arguments of a container or unknown alias."""
     annotation = _unwrap_annotated(annotation)
-    arguments = get_args(annotation)
-    members = list(arguments) if arguments else [annotation]
-    return [_unwrap_annotated(member) for member in members if member is not type(None)]
+    if remaining <= 0:
+        return [annotation]
+    target = _scalar_alias_value(annotation, active)
+    if target is not annotation:
+        return _annotation_core_types(target, remaining - 1, active | {id(annotation)})
+    if get_origin(annotation) is UnionType:
+        types: list[object] = []
+        for member in get_args(annotation):
+            for kind in _annotation_core_types(member, remaining - 1, active):
+                if kind not in types:
+                    types.append(kind)
+        return types
+    return [] if annotation is None or annotation is type(None) else [annotation]
 
 
 class Attr[
@@ -1638,7 +1675,9 @@ class Attr[
         )
         # A module-level forward reference can resolve after declaration.
         # Unknown is not a negative classification; retry it on the next use.
-        if not _contains_forward_ref(logical):
+        if not _contains_forward_ref(logical) and not any(
+            isinstance(kind, TypeAliasType | ForwardRef | str) for kind in types
+        ):
             self._temporal_type_cache = (result,)
         return result
 
