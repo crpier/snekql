@@ -1716,7 +1716,10 @@ class Transaction[FamilyT: BackendFamily]:
             fingerprint = (
                 "raw"
                 if diagnostics.raw
-                else fingerprint_sql(self.runtime.backend_family, diagnostics.sql)
+                else fingerprint_sql(
+                    self.runtime.backend_family,
+                    diagnostics.identity_sql or diagnostics.sql,
+                )
             )
         return self._telemetry.measure(
             kind, fingerprint=fingerprint, succeeded=succeeded

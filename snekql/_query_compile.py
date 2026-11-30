@@ -7,7 +7,7 @@ compilation).
 """
 
 lazy from collections.abc import Callable
-lazy from dataclasses import dataclass
+lazy from dataclasses import dataclass, replace
 lazy from typing import Any, cast
 
 lazy from snekql._aliases import _AliasRelation
@@ -820,7 +820,9 @@ def _compile_select_state(
             for ordering in state.orderings
         )
         sql_parts.append(f"ORDER BY {order_by}")
-    limit_parts, limit_params = _compile_limit_offset_sql(state, dialect)
+    limit_parts, limit_params = _compile_limit_offset_sql(
+        dialect, limit=state.limit_value, offset=state.offset_value
+    )
     sql_parts.extend(limit_parts)
     params = (*params, *limit_params)
     sql_parts.extend(_compile_locking_clause(state, dialect, nested=outer is not None))
@@ -828,21 +830,23 @@ def _compile_select_state(
 
 
 def _compile_limit_offset_sql(
-    state: SelectState,
     dialect: QueryDialect,
+    *,
+    limit: int | None,
+    offset: int | None,
 ) -> tuple[list[str], tuple[object, ...]]:
     """Bind explicit bounds and use dialect syntax when offset has no limit."""
 
     parts: list[str] = []
     params: tuple[object, ...] = ()
-    if state.limit_value is not None:
+    if limit is not None:
         parts.append(f"LIMIT {dialect.placeholder}")
-        params = (*params, state.limit_value)
-    if state.offset_value is not None:
-        if state.limit_value is None:
+        params = (*params, limit)
+    if offset is not None:
+        if limit is None:
             parts.append(dialect.offset_only_limit_sql)
         parts.append(f"OFFSET {dialect.placeholder}")
-        params = (*params, state.offset_value)
+        params = (*params, offset)
     return parts, params
 
 
@@ -887,6 +891,30 @@ def compile_select_sql_for_dialect(
         else "WITH"
     )
     return f"{prefix} {', '.join(parts)} {sql}", (*definition_params, *params)
+
+
+def compile_select_sql_with_cardinality_limit(
+    state: SelectState,
+    dialect: QueryDialect,
+    *,
+    limit: int,
+    joined_shape: JoinedRowShape | None,
+) -> tuple[str, tuple[object, ...], str | None]:
+    """Cap a nonlocking query's delivered rows, keeping its public SQL identity."""
+    if state.limit_value is not None:
+        # Only the bound value changes, not the SQL identity.
+        sql, params = compile_select_sql_for_dialect(
+            replace(state, limit_value=limit), dialect, joined_shape=joined_shape
+        )
+        return sql, params, None
+    offset = state.offset_value
+    base = state if offset is None else replace(state, offset_value=None)
+    sql, params = compile_select_sql_for_dialect(
+        base, dialect, joined_shape=joined_shape
+    )
+    bounded, bounds = _compile_limit_offset_sql(dialect, limit=limit, offset=offset)
+    original, _ = _compile_limit_offset_sql(dialect, limit=None, offset=offset)
+    return " ".join((sql, *bounded)), (*params, *bounds), " ".join((sql, *original))
 
 
 def compile_write_sql_for_dialect(

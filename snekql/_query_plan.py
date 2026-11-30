@@ -11,6 +11,7 @@ lazy from typing import Literal, cast
 
 lazy from snekql._query_compile import (
     compile_select_sql_for_dialect,
+    compile_select_sql_with_cardinality_limit,
     compile_write_sql_for_dialect,
 )
 lazy from snekql._query_dialect import QueryDialect
@@ -39,6 +40,8 @@ lazy from snekql.query import SelectValueQuery
 type SelectCardinality = Literal["one", "one_or_none", "many"]
 type WriteCardinality = Literal["none", "rowcount", "one", "many"]
 
+_CARDINALITY_LIMIT = 2
+
 
 @dataclass(frozen=True)
 class SelectPlan[ResultT]:
@@ -49,6 +52,7 @@ class SelectPlan[ResultT]:
     backend: BackendFamily
     cardinality: SelectCardinality
     _materialization: SelectMaterialization = field(repr=False)
+    _identity_sql: str | None = field(default=None, repr=False)
 
     @property
     def requires_write_transaction(self) -> bool:
@@ -59,13 +63,15 @@ class SelectPlan[ResultT]:
     def diagnostics(self) -> QueryDiagnostics:
         """Builder selects retain their existing SQL and parameter diagnostics."""
 
-        return QueryDiagnostics("select failed", self.params, self.sql)
+        return QueryDiagnostics(
+            "select failed", self.params, self.sql, identity_sql=self._identity_sql
+        )
 
     @property
     def fetch_limit(self) -> int | None:
         """Rows needed to distinguish zero, one, and excess results."""
 
-        return None if self.cardinality == "many" else 2
+        return None if self.cardinality == "many" else _CARDINALITY_LIMIT
 
     def materialize(self, rows: Sequence[Sequence[object]]) -> ResultT | None:
         """Materialize a capped result; many-row reads use `materialize_row`."""
@@ -187,15 +193,31 @@ def compile_select_plan_for_dialect(
     materialization = SelectMaterialization.for_state(
         state, backend=backend, validate=validate
     )
-    sql, params = compile_select_sql_for_dialect(
-        state, dialect, joined_shape=materialization.joined
-    )
+    identity_sql = None
+    if (
+        dialect.buffers_select_on_execute
+        and cardinality != "many"
+        and state.lock_wait is None
+        and (state.limit_value is None or state.limit_value > _CARDINALITY_LIMIT)
+    ):
+        # A fetchmany(2) cap is too late for backends that buffer on execute.
+        sql, params, identity_sql = compile_select_sql_with_cardinality_limit(
+            state,
+            dialect,
+            limit=_CARDINALITY_LIMIT,
+            joined_shape=materialization.joined,
+        )
+    else:
+        sql, params = compile_select_sql_for_dialect(
+            state, dialect, joined_shape=materialization.joined
+        )
     return SelectPlan(
         sql=sql,
         params=params,
         backend=backend,
         cardinality=cardinality,
         _materialization=materialization,
+        _identity_sql=identity_sql,
     )
 
 
