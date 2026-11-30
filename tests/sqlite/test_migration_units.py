@@ -86,7 +86,8 @@ async def trigger_body_preserves_internal_semicolons() -> None:
             UPDATE entries SET body = CASE WHEN NEW.body = 'a;b'
                 THEN 'quoted;''value' ELSE NEW.body END WHERE id = NEW.id;
             INSERT INTO audit VALUES ('END; -- not a comment');
-        END;
+        /* before the closing token ; */ eNd -- after the closing token ;
+        ;
         INSERT INTO entries VALUES (1, 'a;b');
         -- final comment without a following statement
     """
@@ -99,6 +100,26 @@ async def trigger_body_preserves_internal_semicolons() -> None:
             )
         )
     assert_eq(rows, [{"body": "quoted;'value", "audit": "END; -- not a comment"}])
+
+
+@test(mark="medium")
+async def quoted_sql_does_not_cut_migration_statements_short() -> None:
+    """All SQLite quote styles can contain a literal statement delimiter."""
+    database = await load_fixture(provide_database())
+    body = """
+        CREATE TABLE [entries; log] ("double;""quote" TEXT, `back;``tick` TEXT);
+        INSERT INTO [entries; log] VALUES ('a;/* not a comment */', 'b'';--still text')
+        -- The last statement need not end in a semicolon.
+    """
+
+    await database.migrate({"unit": body})
+    async with database.transaction() as transaction:
+        row = await transaction.fetch_one(
+            sqlite.raw(
+                'SELECT "double;""quote" AS first, `back;``tick` AS second FROM [entries; log]'
+            )
+        )
+    assert_eq(row, {"first": "a;/* not a comment */", "second": "b';--still text"})
 
 
 @test(
