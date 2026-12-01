@@ -6,6 +6,7 @@ from typing import Any
 
 from snektest import assert_eq, test
 
+from benchmarks.agent_eval.allocation_ledger import evaluate_allocation_ledger
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
 from benchmarks.agent_eval.status_upgrade import evaluate_status_upgrade
 from benchmarks.agent_eval.usage import measure_usage
@@ -122,3 +123,15 @@ def status_upgrade_rejects_success_without_a_durable_projection() -> None:
     assert_eq(groups["upgrade_preserves_legacy"].passed, False)
     assert_eq("status_head" in groups["upgrade_preserves_legacy"].detail, True)
     assert_eq(groups["freeze_snapshot_across_writes"].passed, False)
+
+
+@test(mark="fast")
+def greenfield_rejects_an_implementation_without_a_durable_ledger() -> None:
+    def no_op(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": None} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        report = evaluate_allocation_ledger(no_op, Path(temp))
+    groups = {case.name: case for case in report}
+    assert_eq(groups["relational_constraints"].passed, False)
+    assert_eq(groups["late_storage_failure_is_atomic"].passed, False)

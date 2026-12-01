@@ -55,6 +55,26 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
 Keep this separately from the original 12-attempt pilot. Treat repeated failures
 and ceiling candidates as calibration signals, not population estimates.
 
+## Hard greenfield SQLite calibration
+
+The `greenfield` suite has no starter implementation or schema. The agent builds
+an [expiring stock-allocation ledger](assets/allocation_ledger.md) with ordered
+atomic batches, FEFO reservations across lots, partial fulfillment, durable
+idempotency, exact integer arithmetic, and concurrent writers. The immutable
+journal must reconstruct inventory at a checkpoint *inside* a committed batch
+and support frozen pagination. The evaluator also probes SQLite constraints and
+injects a late journal write failure. Both stacks get the same eight groups,
+with three fresh Terra attempts each at the original 240-second cap.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite greenfield
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/greenfield-output --suite greenfield --jobs 3
+```
+
+Both references must pass all groups. Both deliberately faulty references treat
+a deadline as exclusive instead of inclusive and must fail the deadline and
+historical replay groups. Keep results separate from the other calibrations.
+
 ## Follow-up matrix (not part of these calibrations)
 
 The [next calibration design](follow-up.md) specifies real MariaDB parity cells,

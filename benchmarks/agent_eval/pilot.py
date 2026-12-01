@@ -18,6 +18,13 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from benchmarks.agent_eval.allocation_ledger import TASK as ALLOCATION_LEDGER
+from benchmarks.agent_eval.allocation_ledger import (
+    evaluate_allocation_ledger,
+)
+from benchmarks.agent_eval.allocation_ledger import (
+    install_reference as install_allocation_reference,
+)
 from benchmarks.agent_eval.environment import (
     ASSETS,
     ROOT,
@@ -54,7 +61,7 @@ DEFAULT_LIMIT = 240
 MAX_LIMIT = 3600
 REPLICATES = 3
 SEED = 617
-SUITES = {"pilot": TASKS, "hard": (STATUS_UPGRADE,)}
+SUITES = {"pilot": TASKS, "hard": (STATUS_UPGRADE,), "greenfield": (ALLOCATION_LEDGER,)}
 _WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
 
@@ -133,11 +140,13 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
     def client(db: str, *calls: Call) -> list[Result]:
         gate = (
             time.monotonic() + _WRITER_START_DELAY_SECONDS
-            if task == STATUS_UPGRADE and len(calls) > 1
+            if task in (STATUS_UPGRADE, ALLOCATION_LEDGER) and len(calls) > 1
             else None
         )
         return _capture_call(sandbox, data, db, *calls, gate=gate)
 
+    if task == ALLOCATION_LEDGER:
+        return evaluate_allocation_ledger(client, data)
     if task == STATUS_UPGRADE:
         return evaluate_status_upgrade(client, data)
     if task == "reservations":
@@ -178,6 +187,9 @@ def _prepare(workspace: Path, trial: Trial) -> str:
 
 
 def _reference(workspace: Path, trial: Trial, *, mutant: bool) -> None:
+    if trial.task == ALLOCATION_LEDGER:
+        install_allocation_reference(workspace, trial.stack, mutant=mutant)
+        return
     if trial.task == STATUS_UPGRADE:
         install_reference(workspace, trial.stack, mutant=mutant)
         return
@@ -215,6 +227,10 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
         "order_feed": {"keyset_pagination", "value_boundary_and_newer_insert"},
         "reservations": {"atomic_failure_and_key_reuse", "concurrent_last_unit"},
         STATUS_UPGRADE: {"freeze_snapshot_across_writes"},
+        ALLOCATION_LEDGER: {
+            "clock_expiry_and_durable_replay",
+            "history_is_replayable_mid_batch",
+        },
     }
     with TemporaryDirectory(prefix="agent-eval-selfcheck-") as temp:
         folder = Path(temp)
