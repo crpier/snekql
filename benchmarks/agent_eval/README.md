@@ -8,7 +8,10 @@ The [harder calibrations](../results/2026-12-01-agent-hard/README.md) include
 three greenfield revisions; only one of six submissions strictly passed the
 hardest working-set revision under the original ORM-only scoring. The
 [GPT-6.2 Sol rerun](../results/2026-12-01-agent-sol/README.md) compares both
-models' on-time behavior and allows SQLAlchemy Core operations.
+models' on-time behavior and allows SQLAlchemy Core operations. The
+[post-fix rerun](../results/2026-12-01-agent-postfix/README.md) repeats that
+comparison with the bundled quickstart, empty-safe membership, and clearer
+errors installed together.
 
 ## Pilot protocol
 
