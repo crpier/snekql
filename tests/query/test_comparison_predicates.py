@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import ClassVar, Literal, cast
 
-from snektest import assert_eq, assert_raises, test
+from snektest import assert_eq, assert_in, assert_raises, test
 
 from snekql import sqlite
 from snekql.expressions import BetweenPredicate, ComparisonPredicate
@@ -37,6 +37,54 @@ class Reading[S = Pending](Model[S]):
 
     id: Reading.GenCol[int] = Integer(primary_key=True, default=PENDING_GENERATION)
     value: Reading.Col[int] = Integer(nullable=False)
+
+
+@test(mark="fast")
+def scalar_comparison_with_column_suggests_column_method() -> None:
+    """The scalar call still fails at compile time but points to gt_col()."""
+
+    gt = cast("Callable[[object], Predicate[Reading]]", Reading.value.gt)
+    query = select(Reading).where(gt(Reading.id))
+
+    with assert_raises(sqlite.ModelValidationError) as error:
+        _ = query.compile()
+
+    assert_in("invalid model value for 'value'", str(error.exception))
+    assert_in("use .gt_col(", str(error.exception))
+
+    compiled = select(Reading.value).where(Reading.value.gt_col(Reading.id)).compile()
+    assert_eq(compiled.sql, 'SELECT "value" FROM "reading" WHERE ("value" > "id")')
+    assert_eq(compiled.params, ())
+
+
+@test(mark="fast")
+def expression_scalar_comparison_with_column_suggests_column_method() -> None:
+    """Native expression encoders retain their own exception class and domain check."""
+
+    expression = Reading.value.add(1)
+    eq = cast("Callable[[object], Predicate[Reading]]", expression.eq)
+    query = select(Reading).where(eq(Reading.id))
+
+    with assert_raises(QueryConstructionError) as error:
+        _ = query.compile()
+
+    assert_in(
+        "expression literal does not match the value domain", str(error.exception)
+    )
+    assert_in("use .eq_col(", str(error.exception))
+
+
+@test(mark="fast")
+def invalid_scalar_comparison_does_not_suggest_column_method() -> None:
+    """A wrong ordinary scalar is still validated and is not mistaken for a column."""
+
+    gt = cast("Callable[[object], Predicate[Reading]]", Reading.value.gt)
+    query = select(Reading).where(gt("five"))
+
+    with assert_raises(sqlite.ModelValidationError) as error:
+        _ = query.compile()
+
+    assert_eq(str(error.exception), "invalid model value for 'value'")
 
 
 @test(mark="fast")

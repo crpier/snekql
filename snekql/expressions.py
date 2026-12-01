@@ -16,7 +16,11 @@ lazy from typing import (
 
 lazy from snekql._output_label import _OutputLabel
 lazy from snekql._query_readiness import _ExecutableQuery
-lazy from snekql.errors import QueryCompilationError, QueryConstructionError
+lazy from snekql.errors import (
+    ModelValidationError,
+    QueryCompilationError,
+    QueryConstructionError,
+)
 
 type AggregateFunction = Literal["AVG", "COUNT", "MAX", "MIN", "SUM"]
 
@@ -277,9 +281,24 @@ class ComparisonPredicate[OwnerT, FamilyT = Any](_PredicateNode[OwnerT, FamilyT]
         rendered, operand_params = compiler.render_operand(self.operand)
         encode = compiler.value_encoder(self.operand)
         operator = _COMPARISON_SQL_OPERATORS[self.operator]
+        try:
+            encoded = encode(self.value)
+        except (ModelValidationError, QueryConstructionError) as error:
+            # Keep the encoder's validation, exception class, and cause intact.
+            if (
+                len(error.args) == 1
+                and isinstance(error.args[0], str)
+                and isinstance(self.value, ColumnRef)
+            ):
+                msg = (
+                    f"{error.args[0]}; {self.operator}() takes a scalar value; "
+                    f"use .{self.operator}_col(other) for a compatible column or expression"
+                )
+                error.args = (msg,)
+            raise
         return (
             f"{rendered} {operator} {compiler.placeholder}",
-            (*operand_params, encode(self.value)),
+            (*operand_params, encoded),
         )
 
 

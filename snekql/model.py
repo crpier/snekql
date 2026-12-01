@@ -223,15 +223,13 @@ class ModelMeta(type):
                 name,
                 namespace,
             )
-        model_metadata.__snekql_backend__ = ModelMeta._resolve_backend_family(
-            bases,
-            namespace,
-        )
+        backend = ModelMeta._resolve_backend_family(bases, namespace)
+        model_metadata.__snekql_backend__ = backend
         model_metadata.__snekql_localns__ = ModelMeta._capture_declaring_localns(
             is_model_base=is_model_base,
         )
         if not is_model_base:
-            ModelMeta._bind_row_type(model_class)
+            ModelMeta._bind_row_type(model_class, backend)
         columns = frozendict(ModelMeta._bind_columns(model_class))
         model_metadata.__snekql_columns__ = columns
         deferred = any(
@@ -279,23 +277,27 @@ class ModelMeta(type):
         return model_class
 
     @staticmethod
-    def _bind_row_type(model_class: type[object]) -> None:
+    def _bind_row_type(model_class: type[object], backend: BackendFamily) -> None:
         """Require the class-body declaration to name this model's Row state."""
+        name = model_class.__name__
+        guidance = (
+            f"declare __row_type__: ClassVar[{backend}.ReadType[{name}[{backend}.Row]]] "
+            f"in the {name} class body (import {backend} from snekql and ClassVar from typing)"
+        )
         try:
             annotation = _resolve_model_hint(model_class, "__row_type__")
-        except (NameError, TypeError) as error:
-            msg = "declare __row_type__: ClassVar[ReadType[ThisModel[Row]]]"
+        except (NameError, TypeError, ModelDeclarationError) as error:
+            msg = f"could not resolve __row_type__; {guidance}"
             raise ModelDeclarationError(msg) from error
         if get_origin(annotation) is not ClassVar:
-            msg = "declare __row_type__: ClassVar[ReadType[ThisModel[Row]]]"
-            raise ModelDeclarationError(msg)
+            raise ModelDeclarationError(guidance)
         declaration = get_args(annotation)[0]
         if get_origin(declaration) is not ReadType:
-            msg = "__row_type__ requires a ReadType annotation"
+            msg = f"__row_type__ requires a ReadType annotation; {guidance}"
             raise ModelDeclarationError(msg)
         result = get_args(declaration)[0]
         if get_origin(result) is not model_class or get_args(result) != (Row,):
-            msg = "__row_type__ must name this model's Row specialization"
+            msg = f"__row_type__ must name this model's Row specialization; {guidance}"
             raise ModelDeclarationError(msg)
         type.__setattr__(model_class, "__row_type__", ReadType())
 
