@@ -107,6 +107,7 @@ class FairAdmissionGate:
         await checkpoint()
         self._check_accepting_work()
         if not self._waiters and self.admitted < self.capacity:
+            self.check_deadline(deadline, acquisition_timeout)
             self.admitted += 1
             return
 
@@ -155,6 +156,13 @@ class FairAdmissionGate:
         for ready in self._waiters:
             ready.set()
         self.condition.notify_all()
+
+    def check_deadline(
+        self, deadline: float, acquisition_timeout: NonNegativeFloat, /
+    ) -> None:
+        """Reject exhausted positive budgets without removing zero-budget try-acquire."""
+        if acquisition_timeout > 0 and deadline <= anyio.current_time():
+            raise self._timeout_error(acquisition_timeout)
 
     def _timeout_error(self, acquisition_timeout: NonNegativeFloat) -> PoolTimeoutError:
         logger.warning(

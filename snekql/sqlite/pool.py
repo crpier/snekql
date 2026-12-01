@@ -148,7 +148,7 @@ class SQLiteConnectionPool:
             try:
                 with self.gate.telemetry.measure("pool_checkout"):
                     entered_checkout = True
-                    connection = await self._acquire(deadline)
+                    connection = await self._acquire(deadline, acquisition_timeout)
             except BaseException:
                 if connection is not None:
                     await self.discard(connection)
@@ -156,6 +156,11 @@ class SQLiteConnectionPool:
                     await self.gate.release()
                 raise
             else:
+                try:
+                    self.gate.check_deadline(deadline, acquisition_timeout)
+                except PoolTimeoutError:
+                    await self.release(connection)
+                    raise
                 return connection
         except BaseException as error:
             if isinstance(error, anyio.get_cancelled_exc_class()):
@@ -164,12 +169,16 @@ class SQLiteConnectionPool:
                 self.gate.acquisition_failures += 1
             raise
 
-    async def _acquire(self, deadline: float, /) -> Connection:
+    async def _acquire(
+        self, deadline: float, acquisition_timeout: NonNegativeFloat, /
+    ) -> Connection:
         """Acquire an existing or lazily-created connection within timeout."""
 
         opening: asyncio.Task[Connection] | None = None
         try:
             async with self.gate.condition:
+                self.check_accepting_work()
+                self.gate.check_deadline(deadline, acquisition_timeout)
                 if self.idle_connections:
                     connection = self.idle_connections.pop()
                     logger.debug("sqlite connection acquired from idle pool")

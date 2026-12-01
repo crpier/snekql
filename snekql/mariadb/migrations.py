@@ -859,6 +859,7 @@ async def verify_mariadb_migrations(
 
     if minimum_applied is None:
         minimum_applied = len(migrations)
+    cancelled = False
     try:
         shape = await _fetch_history_shape(connection)
         if shape == "absent":
@@ -880,8 +881,14 @@ async def verify_mariadb_migrations(
             history_present=True,
             pending=tuple(migration.name for migration in migrations[len(history) :]),
         )
+    except anyio.get_cancelled_exc_class():
+        # The driver may already have closed the socket. The runtime owns
+        # discarding this session; rollback would mask the cancellation.
+        cancelled = True
+        raise
     finally:
-        await _rollback(connection)
+        if not cancelled:
+            await _rollback(connection)
 
 
 __all__ = [
