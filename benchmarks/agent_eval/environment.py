@@ -14,6 +14,7 @@ ASSETS = PACKAGE / "assets"
 ROOT = PACKAGE.parent.parent
 STACKS = ("snekql", "sqlalchemy")
 TASKS = ("reservations", "order_feed")
+QUICKSTART_PATH = "/quickstart.md"
 _SANDBOX_TMP = "/tmp"  # noqa: S108 - fresh private tmpfs inside bwrap
 
 
@@ -71,6 +72,7 @@ class Sandbox:
     target: Path
     stack: str
     workspace: Path
+    quickstart: Path | None = None
 
     @property
     def docs(self) -> Path:
@@ -122,6 +124,8 @@ class Sandbox:
         ]
         if data is None:
             args += ["--bind", str(self.workspace), "/work"]
+            if self.quickstart is not None:
+                args += ["--ro-bind", str(self.quickstart), QUICKSTART_PATH]
         else:
             args += [
                 "--ro-bind",

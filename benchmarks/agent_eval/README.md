@@ -1,6 +1,6 @@
 # Coding-agent benchmark
 
-This measures the output of a coding agent, not the throughput of its submitted application. The first experiment is a **SQLite calibration pilot**, not a ranking. The comparison is snekql vs **async SQLAlchemy ORM**, not SQLAlchemy Core. Both arms use the same Python, SQLite and aiosqlite versions and the same public contracts and private test cases. The assigned persistence library, idiomatic starter implementation, and offline library documentation differ by arm.
+This measures the output of a coding agent, not the throughput of its submitted application. The first experiment is a **SQLite calibration pilot**, not a ranking. The SQLAlchemy arm starts with **async SQLAlchemy ORM**. The first pilot used an ORM-only audit; in current behavioral comparisons, SQLAlchemy Core operations are allowed. Both arms use the same Python, SQLite and aiosqlite versions and the same public contracts and private test cases. The assigned persistence library, idiomatic starter implementation, and offline library documentation differ by arm.
 
 The [December 1, 2026 pilot report](../results/2026-12-01-agent-sqlite/README.md)
 retains all 12 results and the Pi usage evidence. Both stacks hit the ceiling.
@@ -102,6 +102,51 @@ full-tenant reference passes the first ten and must fail the new group.
 uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite greenfield-skew
 uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/skew-output --suite greenfield-skew --jobs 3
 ```
+
+## Isolate the effect of a quickstart
+
+`--docs-experiment /path/to/guide.md` compares **snekql against itself**. Each
+matched pair uses the same model, task, starter files, installed release,
+full offline docs, grader and budget. Only the treatment gets a read-only
+copy of the candidate guide and a prompt line pointing to it. The guide is
+frozen byte-for-byte in the output with its SHA-256 in the manifest; both
+arms record hashes of their actual prompts and initial starter files. Use
+an example that works with the staged release and is independent of the
+benchmark application. The evaluator does not receive the guide.
+
+```sh
+# Freeze and inspect the schedule and guide without making model calls.
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/plan \
+  --suite greenfield-skew --docs-experiment /path/to/guide.md --replicates 6 \
+  --model openai/gpt-6.2-sol --seed 617 --jobs 1 --plan-only
+# Use the same options and a different output path without --plan-only to run.
+```
+
+First position is balanced within each task (off by at most one for an odd
+replicate count). Pick the task, seed, model, replication count, and budget
+before looking at results. Repeat with a held-out task or suite to test whether
+the guide helps outside the task that inspired it. Do not mix in a new snekql
+wheel or modified evaluator; those are separate interventions. Use independent
+fresh trials and report both arms, including unfinished attempts. Provider cache
+reuse and service load are not controlled by the seed; keep cache usage and wall
+time visible separately.
+
+The primary score is `behavior_pass` (all groups **on time**), distinct from
+`saved_workspace_pass` (all groups on submitted code **or** a timeout snapshot).
+Report infrastructure errors separately. `summary.by_condition` keeps the arms
+separate; `summary.docs_pairs` reports treatment minus baseline for each complete
+pair. Time deltas are only calculated when both passed on time; the individual
+trial durations still include failures. Cost deltas require complete priced
+usage on both arms. `recorded_pi_estimated_usd` can include partial spend, while
+`pi_estimated_usd` is unknown if any included trial lacks complete priced usage.
+
+Trial `activity` records assistant messages and completed, failed, and unfinished
+bash calls. Failed bash calls are a repair signal, not a count of bugs. The
+optional smoke timing is measured between Pi's first user message and the first
+successful standalone `python smoke.py` or `python3 smoke.py` tool result;
+both docs arms ask for a standalone run. Compound commands are not inferred,
+and a missing observation is `null`, not a smoke failure. This self-check is not
+a substitute for the private grader or the monotonic wall-time measurement.
 
 ## Follow-up matrix (not part of these calibrations)
 

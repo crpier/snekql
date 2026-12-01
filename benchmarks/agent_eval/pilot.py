@@ -13,11 +13,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from benchmarks.agent_eval.activity import measure_activity
 from benchmarks.agent_eval.allocation_ledger import SCALE_TASK as ALLOCATION_SCALE
 from benchmarks.agent_eval.allocation_ledger import SKEW_TASK as ALLOCATION_SKEW
 from benchmarks.agent_eval.allocation_ledger import TASK as ALLOCATION_LEDGER
@@ -30,6 +32,7 @@ from benchmarks.agent_eval.allocation_ledger import (
 )
 from benchmarks.agent_eval.environment import (
     ASSETS,
+    QUICKSTART_PATH,
     ROOT,
     STACKS,
     TASKS,
@@ -63,7 +66,10 @@ THINKING = "low"
 DEFAULT_LIMIT = 240
 MAX_LIMIT = 3600
 REPLICATES = 3
+MAX_REPLICATES = 100
 SEED = 617
+DOCS_BASELINE = "docs-baseline"
+DOCS_QUICKSTART = "docs-quickstart"
 SUITES = {
     "pilot": TASKS,
     "hard": (STATUS_UPGRADE,),
@@ -82,29 +88,61 @@ class Trial:
     task: str
     stack: str
     replicate: int
+    condition: str = "standard"
 
     @property
     def id(self) -> str:
-        return f"{self.task}-{self.replicate}-{self.stack}"
+        id_ = f"{self.task}-{self.replicate}-{self.stack}"
+        return id_ if self.condition == "standard" else f"{id_}-{self.condition}"
 
 
-def schedule(seed: int, tasks: tuple[str, ...] = TASKS) -> list[Trial]:
+def schedule(
+    seed: int,
+    tasks: tuple[str, ...] = TASKS,
+    *,
+    replicates: int = REPLICATES,
+    docs_experiment: bool = False,
+) -> list[Trial]:
     randomizer = random.Random(seed)
     pairs = [
-        (task, replicate) for task in tasks for replicate in range(1, REPLICATES + 1)
+        (task, replicate) for task in tasks for replicate in range(1, replicates + 1)
     ]
     randomizer.shuffle(pairs)
+    if docs_experiment:
+        return _docs_schedule(randomizer, pairs, tasks, replicates)
     trials: list[Trial] = []
     for task, replicate in pairs:
         arms = list(STACKS)
         randomizer.shuffle(arms)
         trials.extend(Trial(task, stack, replicate) for stack in arms)
     if (
-        tasks in ((ALLOCATION_SCALE,), (ALLOCATION_SKEW,))
+        replicates > 1
+        and tasks in ((ALLOCATION_SCALE,), (ALLOCATION_SKEW,))
         and len({trial.stack for trial in trials[::2]}) == 1
     ):
         middle = len(trials) // 4 * 2
         trials[middle : middle + 2] = reversed(trials[middle : middle + 2])
+    return trials
+
+
+def _docs_schedule(
+    randomizer: random.Random,
+    pairs: list[tuple[str, int]],
+    tasks: tuple[str, ...],
+    replicates: int,
+) -> list[Trial]:
+    first_arms = {}
+    for task in tasks:
+        arms = [DOCS_BASELINE, DOCS_QUICKSTART] * (replicates // 2)
+        if replicates % 2:
+            arms.append(randomizer.choice((DOCS_BASELINE, DOCS_QUICKSTART)))
+        randomizer.shuffle(arms)
+        first_arms[task] = arms
+    trials = []
+    for task, replicate in pairs:
+        first = first_arms[task][replicate - 1]
+        second = DOCS_QUICKSTART if first == DOCS_BASELINE else DOCS_BASELINE
+        trials.extend(Trial(task, "snekql", replicate, arm) for arm in (first, second))
     return trials
 
 
@@ -317,27 +355,40 @@ def _invoke_pi(
 
 
 def _attempt(
-    target: Path, root: Path, trial: Trial, credentials: Path, limit: float
+    target: Path,
+    root: Path,
+    trial: Trial,
+    credentials: Path,
+    campaign: Campaign,
 ) -> Report:
     folder = root / trial.id
     folder.mkdir()
     workspace = folder / "submission"
     prompt = _prepare(workspace, trial)
+    quickstart = None
+    if trial.condition != "standard":
+        prompt += "\nRun the provided `python smoke.py` as a standalone command at least once; add other checks as needed.\n"
+    if trial.condition == DOCS_QUICKSTART:
+        quickstart = root / "quickstart.md"
+        prompt += f"\nBefore coding, read the runnable snekql quickstart at {QUICKSTART_PATH}.\n"
     (folder / "prompt.md").write_text(prompt)
-    sandbox = Sandbox(target, trial.stack, workspace)
+    starter_sha256 = {file.name: _sha256(file) for file in sorted(workspace.iterdir())}
+    sandbox = Sandbox(target, trial.stack, workspace, quickstart=quickstart)
     pi_files = folder / "pi-host"
     command = isolated_pi(sandbox, pi_files, credentials)
     try:
         code, elapsed, timed_out = _invoke_pi(
-            [*command, "--model", MODEL, "--thinking", THINKING, prompt],
+            [*command, "--model", campaign.model, "--thinking", THINKING, prompt],
             workspace,
             folder,
-            limit,
+            campaign.limit,
         )
     finally:
         shutil.rmtree(pi_files)
     with (folder / "events.jsonl").open("rb") as events:
         usage = measure_usage(events, completed=not timed_out and code == 0)
+        events.seek(0)
+        activity = measure_activity(events)
     status = "submitted"
     if timed_out:
         status = "timeout"
@@ -345,7 +396,7 @@ def _attempt(
         code
         or not usage.settled
         or usage.assistant_error
-        or usage.assistant_models != (MODEL,)
+        or usage.assistant_models != (campaign.model,)
     ):
         status = "infrastructure_error"
     checks = (
@@ -353,14 +404,19 @@ def _attempt(
         if status != "infrastructure_error"
         else []
     )
+    saved_workspace_pass = bool(checks) and all(check.passed for check in checks)
     report = {
         **asdict(trial),
         "status": status,
         "seconds": elapsed,
         "pi_exit": code,
+        "prompt_sha256": _sha256(folder / "prompt.md"),
+        "starter_sha256": starter_sha256,
         "usage": asdict(usage),
+        "activity": asdict(activity),
         "groups": [asdict(check) for check in checks],
-        "behavior_pass": status == "submitted" and all(c.passed for c in checks),
+        "saved_workspace_pass": saved_workspace_pass,
+        "behavior_pass": status == "submitted" and saved_workspace_pass,
     }
     _write_json(folder / "trial.json", report)
     print(
@@ -374,43 +430,103 @@ def _attempt(
     return report
 
 
-def summarize(reports: list[Report]) -> Report:
-    by_stack = {}
-    for stack in STACKS:
-        rows = [report for report in reports if report["stack"] == stack]
-        passes = sum(row["behavior_pass"] for row in rows)
-        spends = [row["usage"]["cost_usd"]["total"] for row in rows]
-        cost = (
-            sum(spends)
-            if rows
-            and None not in spends
-            and all(row["usage"]["complete"] for row in rows)
-            else None
+def _sha256(path: Path) -> str:
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def _summarize_arm(rows: list[Report]) -> Report:
+    passes = sum(row["behavior_pass"] for row in rows)
+    spends = [row["usage"]["cost_usd"]["total"] for row in rows]
+    recorded = [spend for spend in spends if spend is not None]
+    cost = (
+        sum(recorded)
+        if rows
+        and len(recorded) == len(rows)
+        and all(row["usage"]["complete"] for row in rows)
+        else None
+    )
+    return {
+        "attempts": len(rows),
+        "behavior_passes": passes,
+        "saved_workspace_passes": sum(row["saved_workspace_pass"] for row in rows),
+        "timeouts": sum(row["status"] == "timeout" for row in rows),
+        "infrastructure_errors": sum(
+            row["status"] == "infrastructure_error" for row in rows
+        ),
+        "recorded_pi_estimated_usd": sum(recorded) if recorded else None,
+        "pi_estimated_usd": cost,
+        "estimated_usd_per_behavior_pass": cost / passes
+        if cost is not None and passes
+        else None,
+        "median_seconds": median(row["seconds"] for row in rows) if rows else None,
+    }
+
+
+def _docs_pair_deltas(reports: list[Report]) -> list[Report]:
+    pairs: dict[tuple[str, int], dict[str, Report]] = {}
+    for row in reports:
+        pairs.setdefault((row["task"], row["replicate"]), {})[row["condition"]] = row
+    result: list[Report] = []
+    for (task, replicate), arms in pairs.items():
+        if DOCS_BASELINE not in arms or DOCS_QUICKSTART not in arms:
+            continue
+        baseline, quickstart = arms[DOCS_BASELINE], arms[DOCS_QUICKSTART]
+        baseline_pass, quickstart_pass = (
+            baseline["behavior_pass"],
+            quickstart["behavior_pass"],
         )
-        by_stack[stack] = {
-            "attempts": len(rows),
-            "behavior_passes": passes,
-            "pi_estimated_usd": cost,
-            "estimated_usd_per_behavior_pass": cost / passes
-            if cost is not None and passes
-            else None,
-            "median_seconds": median(row["seconds"] for row in rows) if rows else None,
-        }
+        valid = all(row["status"] != "infrastructure_error" for row in arms.values())
+        base_cost, guide_cost = (
+            row["usage"]["cost_usd"]["total"] if row["usage"]["complete"] else None
+            for row in (baseline, quickstart)
+        )
+        result.append(
+            {
+                "task": task,
+                "replicate": replicate,
+                "on_time_pass_delta": int(quickstart_pass) - int(baseline_pass)
+                if valid
+                else None,
+                "elapsed_delta_seconds_both_passed": quickstart["seconds"]
+                - baseline["seconds"]
+                if baseline_pass and quickstart_pass
+                else None,
+                "pi_estimated_usd_delta": guide_cost - base_cost
+                if valid and guide_cost is not None and base_cost is not None
+                else None,
+            }
+        )
+    return result
+
+
+def summarize(reports: list[Report], *, replicates: int = REPLICATES) -> Report:
+    docs_experiment = any(
+        row.get("condition", "standard") != "standard" for row in reports
+    )
+    key, arms = (
+        ("condition", (DOCS_BASELINE, DOCS_QUICKSTART))
+        if docs_experiment
+        else ("stack", STACKS)
+    )
+    by_arm = {}
     extremes = {}
-    for task in dict.fromkeys(row["task"] for row in reports):
-        for stack in STACKS:
-            rows = [
-                row for row in reports if row["task"] == task and row["stack"] == stack
-            ]
-            if len(rows) == REPLICATES and all(
+    for arm in arms:
+        arm_rows = [row for row in reports if row[key] == arm]
+        by_arm[arm] = _summarize_arm(arm_rows)
+        for task in dict.fromkeys(row["task"] for row in arm_rows):
+            rows = [row for row in arm_rows if row["task"] == task]
+            if len(rows) == replicates and all(
                 row["status"] == "submitted" for row in rows
             ):
                 passes = sum(row["behavior_pass"] for row in rows)
-                if passes in (0, REPLICATES):
-                    extremes[f"{task}/{stack}"] = (
+                if passes in (0, replicates):
+                    extremes[f"{task}/{arm}"] = (
                         "ceiling candidate" if passes else "floor candidate"
                     )
-    return {"by_stack": by_stack, "calibration_flags": extremes}
+    result = {f"by_{key}": by_arm, "calibration_flags": extremes}
+    if docs_experiment:
+        result["docs_pairs"] = _docs_pair_deltas(reports)
+    return result
 
 
 @dataclass(frozen=True)
@@ -418,19 +534,37 @@ class Campaign:
     limit: float
     jobs: int
     suite: str
+    model: str
+    seed: int = SEED
+    replicates: int = REPLICATES
+    quickstart: Path | None = None
+    plan_only: bool = False
 
 
 def pilot(target: Path, output: Path, credentials: Path, campaign: Campaign) -> None:
     output.mkdir(mode=0o700)
-    trials = schedule(SEED, SUITES[campaign.suite])
+    trials = schedule(
+        campaign.seed,
+        SUITES[campaign.suite],
+        replicates=campaign.replicates,
+        docs_experiment=campaign.quickstart is not None,
+    )
+    guide_sha256 = None
+    if campaign.quickstart is not None:
+        frozen_guide = output / "quickstart.md"
+        shutil.copyfile(campaign.quickstart, frozen_guide)
+        guide_sha256 = _sha256(frozen_guide)
     _write_json(
         output / "manifest.json",
         {
-            "model": MODEL,
+            "model": campaign.model,
             "thinking": THINKING,
             "retry": False,
             "limit_seconds": campaign.limit,
-            "schedule_seed": SEED,
+            "schedule_seed": campaign.seed,
+            "replicates_per_arm": campaign.replicates,
+            "quickstart_sha256": guide_sha256,
+            "plan_only": campaign.plan_only,
             "suite": campaign.suite,
             "pi": run(
                 ["pi", "--version"], capture_output=True, text=True
@@ -440,31 +574,34 @@ def pilot(target: Path, output: Path, credentials: Path, campaign: Campaign) -> 
             "revision": run(
                 ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
             ).stdout.strip(),
-            "schedule": [asdict(trial) for trial in trials],
+            "schedule": [{**asdict(trial), "id": trial.id} for trial in trials],
             "parallel_pairs": campaign.jobs,
         },
     )
+    if campaign.plan_only:
+        return
 
-    def paired(first: Trial, second: Trial) -> list[Report]:
+    def paired(first: Trial, second: Trial) -> list[tuple[str, Report]]:
         return [
-            _attempt(target, output, trial, credentials, campaign.limit)
+            (trial.id, _attempt(target, output, trial, credentials, campaign))
             for trial in (first, second)
         ]
 
-    completed: dict[tuple[str, str, int], Report] = {}
+    completed: dict[str, Report] = {}
     with ThreadPoolExecutor(max_workers=campaign.jobs) as pool:
         pairs = [
             pool.submit(paired, a, b)
             for a, b in zip(trials[::2], trials[1::2], strict=True)
         ]
         for pair in as_completed(pairs):
-            for report in pair.result():
-                completed[report["task"], report["stack"], report["replicate"]] = report
-            keys = [(trial.task, trial.stack, trial.replicate) for trial in trials]
-            reports = [completed[key] for key in keys if key in completed]
+            completed.update(pair.result())
+            reports = [completed[trial.id] for trial in trials if trial.id in completed]
             _write_json(
                 output / "results.json",
-                {"summary": summarize(reports), "trials": reports},
+                {
+                    "summary": summarize(reports, replicates=campaign.replicates),
+                    "trials": reports,
+                },
             )
 
 
@@ -482,6 +619,19 @@ def main() -> None:
     running.add_argument("output", type=Path)
     running.add_argument("--suite", choices=SUITES, default="pilot")
     running.add_argument("--limit-seconds", type=float, default=DEFAULT_LIMIT)
+    running.add_argument("--model", default=MODEL, help="Pi provider/model ID")
+    running.add_argument("--replicates", type=int, default=REPLICATES)
+    running.add_argument("--seed", type=int, default=SEED)
+    running.add_argument(
+        "--docs-experiment",
+        type=Path,
+        help="pair standard snekql docs with the same docs plus this guide",
+    )
+    running.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="freeze the schedule, without starting agent sessions",
+    )
     running.add_argument(
         "--jobs",
         type=int,
@@ -503,11 +653,27 @@ def main() -> None:
     else:
         if not 0 < args.limit_seconds <= MAX_LIMIT:
             parser.error("--limit-seconds must be positive and no more than 3600")
+        if not 1 <= args.replicates <= MAX_REPLICATES:
+            parser.error(f"--replicates must be between 1 and {MAX_REPLICATES}")
+        if "/" not in args.model:
+            parser.error("--model must be a Pi provider/model ID")
+        quickstart = args.docs_experiment.resolve() if args.docs_experiment else None
+        if quickstart is not None and not quickstart.is_file():
+            parser.error("--docs-experiment must point to a readable guide file")
         pilot(
             target,
             args.output.resolve(),
             args.credentials.resolve(),
-            Campaign(args.limit_seconds, args.jobs, args.suite),
+            Campaign(
+                args.limit_seconds,
+                args.jobs,
+                args.suite,
+                args.model,
+                args.seed,
+                args.replicates,
+                quickstart,
+                args.plan_only,
+            ),
         )
 
 
