@@ -14,8 +14,34 @@ comparison with the bundled quickstart, empty-safe membership, and clearer
 errors installed together. The [expanded greenfield calibration](../results/2026-12-01-agent-greenfield-expanded/README.md)
 retains the Terra results and separate Astra code grades for the new schema
 and reporting tasks. The [differentiator design](differentiator-design.md)
-proposes a separate suite for guarantees snekql supplies natively and an
-application can assemble on SQLAlchemy. These tasks have not been scored.
+describes a separate suite for guarantees snekql supplies natively and an
+application can assemble on SQLAlchemy. The first is the strict export below.
+
+## Strict result-contract export
+
+`strict-export` adds the [reconciliation export contract](assets/reconciliation_export.md).
+Both stacks get the same read-only Pydantic `Line` and a deployment-supplied SQL
+catalog. The grader checks strict buffered rows, duplicate names on empty
+results, incremental chunk-atomic streaming, resource release, and redacted
+errors. A separate pinned `ty` lane checks exact consumer types and targeted
+negative calls without changing the behavioral score. SQLAlchemy Core and
+`text()` are allowed. The pilot is SQLite only.
+
+Use a freshly staged runtime: older stages did not include Pydantic in the
+SQLAlchemy arm. The offline shared validation note and both libraries' docs
+are mounted read-only. The runner records their hashes, installed dependency
+versions, checker binary hash, and prompt/starter hashes.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite strict-export
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/export-run --suite strict-export --jobs 2
+uv run --locked python -m benchmarks.agent_eval.code_grade /path/to/export-run /path/to/export-code-grades
+```
+
+Both references must pass all five behavioral groups and both static checks.
+Tests detect lax coercion, dropped extra fields, ignored duplicate metadata,
+wrong chunk boundaries, eager streaming, leaked diagnostics, and erased APIs.
+The provider-backed commands run only after that selfcheck.
 
 ## Pilot protocol
 

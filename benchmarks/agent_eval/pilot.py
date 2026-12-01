@@ -43,6 +43,11 @@ from benchmarks.agent_eval.environment import (
     stage,
     stage_workspace,
 )
+from benchmarks.agent_eval.export_reconciliation import TASK as EXPORT
+from benchmarks.agent_eval.export_reconciliation import (
+    evaluate_export,
+    evaluate_export_types,
+)
 from benchmarks.agent_eval.grade import (
     FEED_LINES,
     FEED_ORDERS,
@@ -86,8 +91,18 @@ SUITES = {
     "greenfield-report": (SESSION_REPORT,),
     "greenfield-report-scale": (SESSION_SCALE,),
     "greenfield-expanded": (MANIFEST, SESSION_REPORT),
+    "strict-export": (EXPORT,),
 }
 _EXTRA_CONTROLS = {
+    EXPORT: (
+        ("coerce", {"strict_values_and_shape"}),
+        ("drop_extra", {"strict_values_and_shape"}),
+        ("ignore_empty_duplicates", {"empty_duplicate_aliases"}),
+        ("split_chunk", {"streaming_failure_and_cleanup"}),
+        ("eager_stream", {"streaming_failure_and_cleanup"}),
+        ("leak_diagnostic", {"redacted_diagnostics"}),
+        ("type_erased", set()),
+    ),
     SESSION_SCALE: (("python_full_facts", {"bounded_fact_transfers"}),),
     MANIFEST: (
         ("missing_fk", {"database_enforced_relationships"}),
@@ -109,6 +124,7 @@ _FIXTURE_GRADERS = {
     MANIFEST: evaluate_manifest,
     SESSION_REPORT: evaluate_sessions,
     SESSION_SCALE: partial(evaluate_sessions, bounded=True),
+    EXPORT: evaluate_export,
 }
 _WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
@@ -216,6 +232,13 @@ def _capture_call(
             return [{"error": "BadProtocol"} for _ in calls]
     except (ValueError, subprocess.TimeoutExpired) as exc:
         return [{"error": type(exc).__name__, "detail": str(exc)[:700]} for _ in calls]
+    if sandbox.strict_export:
+        for result in results:
+            if (
+                isinstance(result.get("result"), dict)
+                and "diagnostics" in result["result"]
+            ):
+                result["result"]["diagnostics"] += process.stderr
     return results
 
 
@@ -286,7 +309,13 @@ def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") 
         source = SESSION_REPORT if trial.task == SESSION_SCALE else trial.task
         shared = (ASSETS / f"reference-{source}-common.py.txt").read_text()
         stack = (ASSETS / f"reference-{source}-{trial.stack}.py.txt").read_text()
-        with (workspace / "app.py").open("a") as stream:
+        if trial.task == EXPORT and fault == "type_erased":
+            stack = stack.replace(
+                "account: str) -> list[Line]:", "account: str) -> Any:"
+            )
+        with (workspace / "app.py").open(
+            "w" if trial.task == EXPORT else "a"
+        ) as stream:
             stream.write(f"\n\n_FAULT = {fault!r}\n\n{shared}\n\n{stack}")
         return
     if trial.task in _LEDGER_TASKS:
@@ -365,9 +394,24 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
                     # A valid submission may log on stdout, including at import time.
                     with (workspace / "app.py").open("a") as source:
                         source.write('\nprint("application log")\n')
-                    checks = evaluate(
-                        Sandbox(target, stack, workspace), task, folder / f"{name}-db"
+                    sandbox = Sandbox(
+                        target, stack, workspace, strict_export=task == EXPORT
                     )
+                    checks = evaluate(sandbox, task, folder / f"{name}-db")
+                    if task == EXPORT and variant in ("reference", "type_erased"):
+                        static = evaluate_export_types(
+                            sandbox, folder / f"{name}-typing"
+                        )
+                        print(
+                            name,
+                            [(case.name, case.passed) for case in static],
+                            flush=True,
+                        )
+                        if any(
+                            case.passed != (variant == "reference") for case in static
+                        ):
+                            message = f"Unexpected typing outcome: {name}: {static}"
+                            raise ValueError(message)
                     print(
                         name, [(case.name, case.passed) for case in checks], flush=True
                     )
@@ -423,7 +467,13 @@ def _attempt(
         prompt += f"\nBefore coding, read the runnable snekql quickstart at {QUICKSTART_PATH}.\n"
     (folder / "prompt.md").write_text(prompt)
     starter_sha256 = {file.name: _sha256(file) for file in sorted(workspace.iterdir())}
-    sandbox = Sandbox(target, trial.stack, workspace, quickstart=quickstart)
+    sandbox = Sandbox(
+        target,
+        trial.stack,
+        workspace,
+        quickstart=quickstart,
+        strict_export=trial.task == EXPORT,
+    )
     pi_files = folder / "pi-host"
     command = isolated_pi(sandbox, pi_files, credentials)
     try:
@@ -468,6 +518,18 @@ def _attempt(
         "saved_workspace_pass": saved_workspace_pass,
         "behavior_pass": status == "submitted" and saved_workspace_pass,
     }
+    if trial.task == EXPORT:
+        static = (
+            evaluate_export_types(sandbox, folder / "evaluation-typing")
+            if checks
+            else []
+        )
+        static_pass = bool(static) and all(check.passed for check in static)
+        report.update(
+            static_groups=[asdict(check) for check in static],
+            static_workspace_pass=static_pass,
+            static_on_time_pass=status == "submitted" and static_pass,
+        )
     _write_json(folder / "trial.json", report)
     print(
         trial.id,
@@ -482,6 +544,39 @@ def _attempt(
 
 def _sha256(path: Path) -> str:
     return sha256(path.read_bytes()).hexdigest()
+
+
+def _export_provenance(target: Path) -> Report:
+    def docs_digest(root: Path) -> str:
+        files = sorted(path for path in root.rglob("*") if path.is_file())
+        manifest = {str(path.relative_to(root)): _sha256(path) for path in files}
+        return sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+
+    return {
+        "public_support_sha256": {
+            name: _sha256(ASSETS / name)
+            for name in (
+                "export_contract.py.txt",
+                "export-validation.md",
+                "export-ty.toml",
+            )
+        },
+        "driver_sha256": _sha256(ASSETS / "driver.py.txt"),
+        "checker_sha256": _sha256(Path(sys.executable).with_name("ty")),
+        "wheel_sha256": {
+            file.name: _sha256(file) for file in (target / "wheels").glob("*.whl")
+        },
+        "installed_distributions": {
+            stack: sorted(
+                file.name.removesuffix(".dist-info")
+                for file in (target / stack).glob("*.dist-info")
+            )
+            for stack in STACKS
+        },
+        "offline_docs_sha256": {
+            stack: docs_digest(Sandbox(target, stack, target).docs) for stack in STACKS
+        },
+    }
 
 
 def _summarize_arm(rows: list[Report]) -> Report:
@@ -629,6 +724,11 @@ def pilot(target: Path, output: Path, credentials: Path, campaign: Campaign) -> 
             ).stdout.strip(),
             "schedule": [{**asdict(trial), "id": trial.id} for trial in trials],
             "parallel_pairs": campaign.jobs,
+            **(
+                {"strict_export_inputs": _export_provenance(target)}
+                if campaign.suite == "strict-export"
+                else {}
+            ),
         },
     )
     if campaign.plan_only:

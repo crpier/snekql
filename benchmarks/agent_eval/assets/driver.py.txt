@@ -1,25 +1,40 @@
 import asyncio
 import json
+import sqlite3
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
+from hashlib import sha256
 from importlib import import_module
+from pathlib import Path
+from traceback import format_exception
 
 sys.path.insert(0, "/work")
 
 
 @contextmanager
-def measure_sqlite():
+def measure_sqlite(*, watch_export=False):
     from aiosqlite import Connection
 
     original = Connection._execute
     counters = {"dispatches": 0, "rows": 0}
+    watched = {}
+    if watch_export:
+        counters.update(export_dispatches=0, export_closes=0)
 
     async def counted(connection, function, *args, **kwargs):
         name = function.__name__
         if name in {"execute", "executemany", "executescript", "_execute_insert", "_execute_fetchall"}:
             counters["dispatches"] += 1
         result = await original(connection, function, *args, **kwargs)
+        if watch_export:
+            if name == "execute" and args and isinstance(args[0], str) and "/* export-catalog */" in args[0]:
+                counters["export_dispatches"] += 1
+                watched[result] = connection
+            elif name == "close":
+                owner = getattr(function, "__self__", None)
+                if owner in watched or (isinstance(owner, sqlite3.Connection) and connection in watched.values()):
+                    counters["export_closes"] += 1
         if name in {"fetchone", "_execute_insert"}:
             counters["rows"] += int(result is not None)
         elif name in {"fetchmany", "fetchall", "_execute_fetchall"}:
@@ -33,6 +48,48 @@ def measure_sqlite():
         Connection._execute = original
 
 
+def export_lines(batch, line_type):
+    if not isinstance(batch, list) or not all(isinstance(line, line_type) for line in batch):
+        raise TypeError("expected a list of Line instances")
+    return [line.model_dump() for line in batch]
+
+
+async def observe_export(database, mode, query, account, batch_size=None, stop=None):
+    import app
+    from export_contract import InvalidExport, Line
+
+    report_id = sha256(query.encode()).hexdigest()[:14]
+    followup_query = "SELECT NULL AS minor_units, 29 AS entry_id, 'void' AS state WHERE :account = 'followup'"
+    Path(database).with_suffix(".reports.json").write_text(json.dumps({
+        "followup": followup_query,
+        report_id: query,
+    }))
+    result = {"error": None, "diagnostics": ""}
+    with measure_sqlite(watch_export=True) as counters:
+        try:
+            if mode == "read":
+                result["lines"] = export_lines(await app.read_export(database, report_id, account), Line)
+            else:
+                chunks = result["chunks"] = []
+                async with app.stream_export(database, report_id, account, batch_size) as batches:
+                    async for batch in batches:
+                        if not chunks:
+                            result["rows_at_first_yield"] = counters["rows"]
+                        chunks.append(export_lines(batch, Line))
+                        if len(chunks) == stop:
+                            break
+        except InvalidExport as exc:
+            result["error"] = {"reason": exc.reason, "row_index": exc.row_index}
+            result["diagnostics"] = "".join(format_exception(exc))
+    result["catalog_dispatches"] = counters["export_dispatches"]
+    if mode == "stream" and batch_size is not None:
+        result["cursor_closed"] = counters["export_dispatches"] == 1 and counters["export_closes"] >= 1
+        if counters["rows"] > 0:
+            rows = export_lines(await app.read_export(database, "followup", "followup"), Line)
+            result["followup_ok"] = rows == [{"entry_id": 29, "minor_units": None, "state": "void"}]
+    return result
+
+
 async def execute(call):
     if call[0] == "__bench_sqlite_io__":
         _, database, function, *args = call
@@ -40,6 +97,8 @@ async def execute(call):
             result = await execute([function, database, *args])
         return {**result, "io": counters}
     try:
+        if call[0] == "__bench_export__":
+            return {"result": await observe_export(*call[1:])}
         import app
 
         return {"result": await getattr(app, call[0])(*call[1:])}

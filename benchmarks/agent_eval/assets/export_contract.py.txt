@@ -1,0 +1,28 @@
+"""Frozen public result and input contract for the reconciliation export."""
+
+import json
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+
+class Line(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+
+    entry_id: int
+    minor_units: int | None
+    state: Literal["posted", "void"]
+
+
+class InvalidExport(Exception):
+    def __init__(self, reason: Literal["invalid_row", "duplicate_columns"], row_index: int | None):
+        self.reason = reason
+        self.row_index = row_index
+        super().__init__(reason, row_index)
+
+
+def report_sql(db: str, report_id: str) -> str:
+    """The catalog is supplied by the deployment, not by the request caller."""
+    with Path(db).with_suffix(".reports.json").open(encoding="utf-8") as file:
+        return json.load(file)[report_id]

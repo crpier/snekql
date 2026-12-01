@@ -62,6 +62,7 @@ def stage(target: Path, sqlalchemy_docs: Path) -> None:
                 str(constraints),
                 dependency,
                 "aiosqlite",
+                "pydantic",
             ]
         )
     shutil.copytree(sqlalchemy_docs, target / "sqlalchemy-docs")
@@ -73,6 +74,7 @@ class Sandbox:
     stack: str
     workspace: Path
     quickstart: Path | None = None
+    strict_export: bool = False
 
     @property
     def docs(self) -> Path:
@@ -122,6 +124,27 @@ class Sandbox:
             "PYTHONDONTWRITEBYTECODE",
             "1",
         ]
+        if self.strict_export:
+            for source, name in (
+                ("export_contract.py.txt", "export_contract.py"),
+                ("export-validation.md", "validation.md"),
+                ("export-ty.toml", "ty.toml"),
+            ):
+                args += ["--ro-bind", str(ASSETS / source), f"/export-contract/{name}"]
+            args += [
+                "--ro-bind",
+                str(Path(sys.executable).with_name("ty")),
+                "/bench-tools/ty",
+                "--setenv",
+                "PATH",
+                "/bench-tools:/python/bin:/usr/bin:/bin",
+                "--setenv",
+                "PYTHONPATH",
+                "/packages:/export-contract",
+                "--setenv",
+                "PYTHON_CONTEXT_AWARE_WARNINGS",
+                "1",
+            ]
         if data is None:
             args += ["--bind", str(self.workspace), "/work"]
             if self.quickstart is not None:

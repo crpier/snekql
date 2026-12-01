@@ -1,0 +1,48 @@
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing, asynccontextmanager
+from typing import Any
+
+from export_contract import InvalidExport, Line, report_sql
+from pydantic import ConfigDict
+
+
+class _Coerce(Line):
+    model_config = ConfigDict(strict=False, frozen=True, extra="forbid")
+
+
+class _DropExtra(Line):
+    model_config = ConfigDict(strict=True, frozen=True, extra="ignore")
+
+
+_CONTRACT = {"coerce": _Coerce, "drop_extra": _DropExtra}.get(_FAULT, Line)
+
+
+def _bad_row(index: int, account: str) -> InvalidExport:
+    if _FAULT == "leak_diagnostic":
+        print(f"Failed settlement export for {account}")
+    return InvalidExport("invalid_row", index)
+
+
+async def _mutant_preload(source: AsyncIterator[list[Line]]) -> AsyncGenerator[list[Line]]:
+    ready = []
+    failure = None
+    try:
+        async for batch in source:
+            ready.append(batch)
+    except InvalidExport as exc:
+        failure = exc
+    for batch in ready:
+        yield batch
+    if failure is not None:
+        raise failure
+
+
+@asynccontextmanager
+async def stream_export(db: str, report_id: str, account: str, batch_size: int) -> AsyncIterator[AsyncIterator[list[Line]]]:
+    size = 1 if _FAULT == "split_chunk" else batch_size
+    async with aclosing(_batches(db, report_id, account, size)) as source:
+        if _FAULT == "eager_stream":
+            async with aclosing(_mutant_preload(source)) as preloaded:
+                yield preloaded
+        else:
+            yield source

@@ -1,0 +1,14 @@
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
+
+from export_contract import Line
+
+
+async def read_export(db: str, report_id: str, account: str) -> list[Line]:
+    raise NotImplementedError
+
+
+def stream_export(
+    db: str, report_id: str, account: str, batch_size: int
+) -> AbstractAsyncContextManager[AsyncIterator[list[Line]]]:
+    raise NotImplementedError

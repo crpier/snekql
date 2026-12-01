@@ -1,0 +1,29 @@
+import asyncio
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app import read_export, stream_export
+from export_contract import Line
+
+
+async def main():
+    with TemporaryDirectory() as folder:
+        db = Path(folder) / "demo.db"
+        with closing(sqlite3.connect(db)) as con, con:
+            con.executescript("""
+                CREATE TABLE export_source (entry_id INTEGER, account TEXT, amount ANY, state TEXT) STRICT;
+                INSERT INTO export_source VALUES (1, 'main', NULL, 'void'), (2, 'main', 7, 'posted');
+            """)
+        db.with_suffix(".reports.json").write_text(json.dumps({
+            "demo": "SELECT entry_id, amount AS minor_units, state FROM export_source WHERE account = :account ORDER BY entry_id",
+        }))
+        expected = [Line(entry_id=1, minor_units=None, state="void"), Line(entry_id=2, minor_units=7, state="posted")]
+        assert await read_export(str(db), "demo", "main") == expected
+        async with stream_export(str(db), "demo", "main", 1) as batches:
+            assert [batch async for batch in batches] == [[expected[0]], [expected[1]]]
+
+
+asyncio.run(main())

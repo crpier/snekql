@@ -12,6 +12,7 @@ from benchmarks.agent_eval.activity import measure_activity
 from benchmarks.agent_eval.allocation_ledger import evaluate_allocation_ledger
 from benchmarks.agent_eval.code_grade import build_packet, validate_grade
 from benchmarks.agent_eval.environment import Sandbox
+from benchmarks.agent_eval.export_reconciliation import evaluate_export
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
 from benchmarks.agent_eval.manifest import evaluate_manifest
 from benchmarks.agent_eval.pilot import SEED, SUITES, schedule, summarize
@@ -199,6 +200,18 @@ def constant_empty_feed_does_not_pass_real_fixtures() -> None:
     assert_eq(groups["unknown_tenant"], True)
     assert_eq(groups["aggregation_and_isolation"], False)
     assert_eq(groups["keyset_pagination"], False)
+
+
+@test(mark="fast")
+def empty_export_cannot_pass_valid_rows_or_duplicate_metadata() -> None:
+    def always_empty(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": {"lines": [], "error": None}} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        checks = evaluate_export(always_empty, Path(temp))
+    groups = {check.name: check.passed for check in checks}
+    assert_eq(groups["binding_and_valid_reads"], False)
+    assert_eq(groups["empty_duplicate_aliases"], False)
 
 
 @test(mark="fast")
