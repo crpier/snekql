@@ -1,0 +1,31 @@
+import asyncio
+import sqlite3
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+import app
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as directory:
+        db = str(Path(directory) / "smoke.db")
+        with closing(sqlite3.connect(db)) as connection:
+            connection.executescript(Path("schema.sql").read_text())
+        order_id = await app.create_order(db, "demo", 100, [[2, 35]])
+        assert await app.list_orders(db, "demo", None, 10) == [
+            {"id": order_id, "created_at": 100, "line_count": 1, "total_cents": 70}
+        ]
+        await app.upgrade_status(db)
+        await app.upgrade_status(db)
+        change = {"order_id": order_id, "request_key": "demo-1", "occurred_at": 300, "state": "paid"}
+        [added] = await app.record_status_batch(db, "demo", [change])
+        assert [added] == await app.record_status_batch(db, "demo", [change])
+        assert await app.status_page(db, "demo", "paid", None, 1) == {
+            "items": [{"id": order_id, "created_at": 100, "line_count": 1, "total_cents": 70,
+                       "state": "paid", "event_id": added}],
+            "next": None,
+        }
+
+
+asyncio.run(main())

@@ -1,0 +1,94 @@
+from contextlib import asynccontextmanager
+
+from sqlalchemy import inspect, text
+
+
+class Event(Base):
+    __tablename__ = "status_events"
+    event_id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    request_key: Mapped[str | None]
+    occurred_at: Mapped[int]
+    state: Mapped[str]
+    expected_state: Mapped[str | None]
+
+
+class Head(Base):
+    __tablename__ = "status_head"
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    state: Mapped[str]
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("status_events.event_id"))
+
+
+class _ORMStore:
+    def __init__(self, session):
+        self.session = session
+
+    async def migration(self, statement):
+        await self.session.execute(text(statement))
+
+    async def add_order(self, tenant, ts, lines):
+        order = Order(tenant=tenant, created_at=ts)
+        self.session.add(order)
+        await self.session.flush()
+        for quantity, unit_cents in lines:
+            self.session.add(Line(order_id=order.id, quantity=quantity, unit_cents=unit_cents))
+        return order.id
+
+    async def has_head(self):
+        return await self.session.run_sync(lambda sync: inspect(sync.connection()).has_table("status_head"))
+
+    async def insert_pending(self, order_id):
+        self.session.add(Head(order_id=order_id, state="pending", event_id=None))
+
+    async def has_order(self, order_id, tenant):
+        return await self.session.scalar(select(Order.id).where(Order.id == order_id, Order.tenant == tenant)) is not None
+
+    async def request(self, order_id, key):
+        return await self.session.scalar(select(Event).where(Event.order_id == order_id, Event.request_key == key))
+
+    async def head(self, order_id):
+        return await self.session.get(Head, order_id)
+
+    async def event(self, event_id):
+        return await self.session.get(Event, event_id)
+
+    async def add_event(self, order_id, key, ts, state, expected):
+        event = Event(order_id=order_id, request_key=key, occurred_at=ts, state=state, expected_state=expected)
+        self.session.add(event)
+        await self.session.flush()
+        return event.event_id
+
+    async def set_head(self, head, state, event_id):
+        head.state, head.event_id = state, event_id
+        await self.session.flush()
+
+    async def watermarks(self):
+        order = await self.session.scalar(select(Order.id).order_by(Order.id.desc()).limit(1))
+        event = await self.session.scalar(select(Event.event_id).order_by(Event.event_id.desc()).limit(1))
+        return (0 if order is None else order, 0 if event is None else event)
+
+    async def orders(self, tenant, max_order, boundary):
+        query = select(Order).where(Order.tenant == tenant, Order.id <= max_order)
+        if boundary is not None:
+            ts, id_ = boundary
+            query = query.where((Order.created_at < ts) | ((Order.created_at == ts) & (Order.id < id_)))
+        return await self.session.scalars(query.order_by(Order.created_at.desc(), Order.id.desc()))
+
+    async def last_event(self, order_id, max_event):
+        return await self.session.scalar(select(Event).where(Event.order_id == order_id, Event.event_id <= max_event)
+                                         .order_by(Event.occurred_at.desc(), Event.event_id.desc()).limit(1))
+
+    async def lines(self, order_id):
+        return (await self.session.scalars(select(Line).where(Line.order_id == order_id))).all()
+
+
+@asynccontextmanager
+async def _open_store(db, *, write=False):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}", connect_args={"timeout": 8})
+    try:
+        async with async_sessionmaker(engine).begin() as session:
+            await session.execute(text("BEGIN IMMEDIATE" if write else "BEGIN"))
+            yield _ORMStore(session)
+    finally:
+        await engine.dispose()

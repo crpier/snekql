@@ -33,7 +33,29 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
 
 `stage` uses the project's locked dependencies to construct two separate sandboxes; `selfcheck` makes no model calls. All four reference solutions must pass all five groups; each corresponding deliberately faulty variant must fail the intended groups. It also checks that application logging does not corrupt result parsing. `run` costs model usage. It writes a manifest, each prompt and trial report, raw event streams, read-only-graded submissions, and an aggregate `results.json`. Raw transcripts/submissions are local evidence, not intended for automatic publication.
 
-## Follow-up matrix (not part of this pilot)
+## Harder SQLite calibration
+
+The optional `hard` suite runs one matched brownfield task on SQLite, three fresh
+Terra attempts per stack, with the original 240-second cap and low thinking.
+The [status-history upgrade contract](assets/status_upgrade.md) adds an atomic
+upgrade of a populated database, legacy caller and audit preservation, ordered
+idempotent compare-and-set batches, rollback of a late write failure, and
+snapshot pagination across intervening writes. The two arms have equivalent
+working legacy applications and receive the same public smoke example. Six
+hidden behavior groups score independently. Concurrent checks launch separate
+clients at the same scheduled monotonic time, not a proof of every transaction
+interleaving. The reference variants with a live instead of frozen cursor
+must fail the snapshot group on both stacks.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite hard
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/hard-output --suite hard --jobs 3
+```
+
+Keep this separately from the original 12-attempt pilot. Treat repeated failures
+and ceiling candidates as calibration signals, not population estimates.
+
+## Follow-up matrix (not part of these calibrations)
 
 The [next calibration design](follow-up.md) specifies real MariaDB parity cells,
 ports in both directions on each backend, and harder revisions for saturated

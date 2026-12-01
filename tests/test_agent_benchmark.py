@@ -1,10 +1,13 @@
 import json
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from snektest import assert_eq, test
 
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
+from benchmarks.agent_eval.status_upgrade import evaluate_status_upgrade
 from benchmarks.agent_eval.usage import measure_usage
 
 
@@ -106,3 +109,16 @@ def constant_empty_feed_does_not_pass_real_fixtures() -> None:
     assert_eq(groups["unknown_tenant"], True)
     assert_eq(groups["aggregation_and_isolation"], False)
     assert_eq(groups["keyset_pagination"], False)
+
+
+@test(mark="fast")
+def status_upgrade_rejects_success_without_a_durable_projection() -> None:
+    def no_op(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": None} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        report = evaluate_status_upgrade(no_op, Path(temp))
+    groups = {case.name: case for case in report}
+    assert_eq(groups["upgrade_preserves_legacy"].passed, False)
+    assert_eq("status_head" in groups["upgrade_preserves_legacy"].detail, True)
+    assert_eq(groups["freeze_snapshot_across_writes"].passed, False)

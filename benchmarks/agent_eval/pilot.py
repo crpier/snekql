@@ -38,6 +38,14 @@ from benchmarks.agent_eval.grade import (
     grade_order_feed,
     grade_reservations,
 )
+from benchmarks.agent_eval.status_upgrade import (
+    TASK as STATUS_UPGRADE,
+)
+from benchmarks.agent_eval.status_upgrade import (
+    evaluate_status_upgrade,
+    install_reference,
+    stage_status_workspace,
+)
 from benchmarks.agent_eval.usage import measure_usage
 
 MODEL = "openai/gpt-6.1-terra"
@@ -46,6 +54,8 @@ DEFAULT_LIMIT = 240
 MAX_LIMIT = 3600
 REPLICATES = 3
 SEED = 617
+SUITES = {"pilot": TASKS, "hard": (STATUS_UPGRADE,)}
+_WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
 
 
@@ -60,10 +70,10 @@ class Trial:
         return f"{self.task}-{self.replicate}-{self.stack}"
 
 
-def schedule(seed: int) -> list[Trial]:
+def schedule(seed: int, tasks: tuple[str, ...] = TASKS) -> list[Trial]:
     randomizer = random.Random(seed)
     pairs = [
-        (task, replicate) for task in TASKS for replicate in range(1, REPLICATES + 1)
+        (task, replicate) for task in tasks for replicate in range(1, REPLICATES + 1)
     ]
     randomizer.shuffle(pairs)
     trials = []
@@ -78,19 +88,22 @@ def _write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n")
 
 
-def _capture_call(sandbox: Sandbox, data: Path, db: str, *calls: Call) -> list[Result]:
+def _capture_call(
+    sandbox: Sandbox, data: Path, db: str, *calls: Call, gate: float | None = None
+) -> list[Result]:
     if len(calls) > 1:
         # Independent interpreters: a process-local lock cannot stand in for DB concurrency.
         with ThreadPoolExecutor(max_workers=len(calls)) as executor:
             futures = [
-                executor.submit(_capture_call, sandbox, data, db, call)
+                executor.submit(_capture_call, sandbox, data, db, call, gate=gate)
                 for call in calls
             ]
             return [future.result()[0] for future in futures]
     requests = [[name, f"/data/{db}.db", *args] for name, *args in calls]
+    start = [str(gate)] if gate is not None else []
     try:
         process = subprocess.run(  # noqa: S603
-            sandbox.command("python", "/driver.py", data=data),
+            sandbox.command("python", "/driver.py", *start, data=data),
             input=json.dumps(requests),
             capture_output=True,
             timeout=16,
@@ -118,8 +131,15 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
     data.mkdir()
 
     def client(db: str, *calls: Call) -> list[Result]:
-        return _capture_call(sandbox, data, db, *calls)
+        gate = (
+            time.monotonic() + _WRITER_START_DELAY_SECONDS
+            if task == STATUS_UPGRADE and len(calls) > 1
+            else None
+        )
+        return _capture_call(sandbox, data, db, *calls, gate=gate)
 
+    if task == STATUS_UPGRADE:
+        return evaluate_status_upgrade(client, data)
     if task == "reservations":
         return grade_reservations(client)
 
@@ -151,7 +171,16 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
     return grade_order_feed(client, seed, snapshot)
 
 
+def _prepare(workspace: Path, trial: Trial) -> str:
+    if trial.task == STATUS_UPGRADE:
+        return stage_status_workspace(workspace, trial.stack)
+    return stage_workspace(workspace, trial.task, trial.stack)
+
+
 def _reference(workspace: Path, trial: Trial, *, mutant: bool) -> None:
+    if trial.task == STATUS_UPGRADE:
+        install_reference(workspace, trial.stack, mutant=mutant)
+        return
     app = workspace / "app.py"
     start = app.read_text()
     body = (ASSETS / f"reference-{trial.task}-{trial.stack}.py.txt").read_text()
@@ -181,16 +210,21 @@ def _reference(workspace: Path, trial: Trial, *, mutant: bool) -> None:
         )
 
 
-def selfcheck(target: Path) -> None:
+def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
+    expected_mutant_failures = {
+        "order_feed": {"keyset_pagination", "value_boundary_and_newer_insert"},
+        "reservations": {"atomic_failure_and_key_reuse", "concurrent_last_unit"},
+        STATUS_UPGRADE: {"freeze_snapshot_across_writes"},
+    }
     with TemporaryDirectory(prefix="agent-eval-selfcheck-") as temp:
         folder = Path(temp)
-        for task in TASKS:
+        for task in tasks:
             for stack in STACKS:
                 for mutant in (False, True):
                     trial = Trial(task, stack, 1)
                     name = f"{task}-{stack}-{'mutant' if mutant else 'reference'}"
                     workspace = folder / name
-                    stage_workspace(workspace, task, stack)
+                    _prepare(workspace, trial)
                     _reference(workspace, trial, mutant=mutant)
                     # A valid submission may log on stdout, including at import time.
                     with (workspace / "app.py").open("a") as source:
@@ -201,11 +235,7 @@ def selfcheck(target: Path) -> None:
                     print(
                         name, [(case.name, case.passed) for case in checks], flush=True
                     )
-                    expected = (
-                        {"keyset_pagination", "value_boundary_and_newer_insert"}
-                        if task == "order_feed"
-                        else {"atomic_failure_and_key_reuse", "concurrent_last_unit"}
-                    )
+                    expected = expected_mutant_failures[task]
                     failed = {case.name for case in checks if not case.passed}
                     if (not mutant and failed) or (mutant and failed != expected):
                         message = f"Unexpected evaluator outcome: {name}: {checks}"
@@ -245,7 +275,7 @@ def _attempt(
     folder = root / trial.id
     folder.mkdir()
     workspace = folder / "submission"
-    prompt = stage_workspace(workspace, trial.task, trial.stack)
+    prompt = _prepare(workspace, trial)
     (folder / "prompt.md").write_text(prompt)
     sandbox = Sandbox(target, trial.stack, workspace)
     pi_files = folder / "pi-host"
@@ -320,7 +350,7 @@ def summarize(reports: list[Report]) -> Report:
             "median_seconds": median(row["seconds"] for row in rows) if rows else None,
         }
     extremes = {}
-    for task in TASKS:
+    for task in dict.fromkeys(row["task"] for row in reports):
         for stack in STACKS:
             rows = [
                 row for row in reports if row["task"] == task and row["stack"] == stack
@@ -336,19 +366,25 @@ def summarize(reports: list[Report]) -> Report:
     return {"by_stack": by_stack, "calibration_flags": extremes}
 
 
-def pilot(
-    target: Path, output: Path, credentials: Path, limit: float, jobs: int
-) -> None:
+@dataclass(frozen=True)
+class Campaign:
+    limit: float
+    jobs: int
+    suite: str
+
+
+def pilot(target: Path, output: Path, credentials: Path, campaign: Campaign) -> None:
     output.mkdir(mode=0o700)
-    trials = schedule(SEED)
+    trials = schedule(SEED, SUITES[campaign.suite])
     _write_json(
         output / "manifest.json",
         {
             "model": MODEL,
             "thinking": THINKING,
             "retry": False,
-            "limit_seconds": limit,
+            "limit_seconds": campaign.limit,
             "schedule_seed": SEED,
+            "suite": campaign.suite,
             "pi": run(
                 ["pi", "--version"], capture_output=True, text=True
             ).stdout.strip(),
@@ -358,18 +394,18 @@ def pilot(
                 ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
             ).stdout.strip(),
             "schedule": [asdict(trial) for trial in trials],
-            "parallel_pairs": jobs,
+            "parallel_pairs": campaign.jobs,
         },
     )
 
     def paired(first: Trial, second: Trial) -> list[Report]:
         return [
-            _attempt(target, output, trial, credentials, limit)
+            _attempt(target, output, trial, credentials, campaign.limit)
             for trial in (first, second)
         ]
 
     completed: dict[tuple[str, str, int], Report] = {}
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
+    with ThreadPoolExecutor(max_workers=campaign.jobs) as pool:
         pairs = [
             pool.submit(paired, a, b)
             for a, b in zip(trials[::2], trials[1::2], strict=True)
@@ -393,9 +429,11 @@ def main() -> None:
     staging.add_argument("--sqlalchemy-docs", type=Path, required=True)
     checking = commands.add_parser("selfcheck")
     checking.add_argument("target", type=Path)
+    checking.add_argument("--suite", choices=SUITES, default="pilot")
     running = commands.add_parser("run")
     running.add_argument("target", type=Path)
     running.add_argument("output", type=Path)
+    running.add_argument("--suite", choices=SUITES, default="pilot")
     running.add_argument("--limit-seconds", type=float, default=DEFAULT_LIMIT)
     running.add_argument(
         "--jobs",
@@ -414,7 +452,7 @@ def main() -> None:
     if args.command == "stage":
         stage(target, args.sqlalchemy_docs.resolve())
     elif args.command == "selfcheck":
-        selfcheck(target)
+        selfcheck(target, SUITES[args.suite])
     else:
         if not 0 < args.limit_seconds <= MAX_LIMIT:
             parser.error("--limit-seconds must be positive and no more than 3600")
@@ -422,8 +460,7 @@ def main() -> None:
             target,
             args.output.resolve(),
             args.credentials.resolve(),
-            args.limit_seconds,
-            args.jobs,
+            Campaign(args.limit_seconds, args.jobs, args.suite),
         )
 
 

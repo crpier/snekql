@@ -1,0 +1,95 @@
+from contextlib import asynccontextmanager
+
+
+class Event[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "status_events"
+    __row_type__: ClassVar[sqlite.ReadType[Event[sqlite.Row]]]
+    event_id: sqlite.GenCol[int] = sqlite.Integer(primary_key=True, default=sqlite.PENDING_GENERATION)
+    order_id: sqlite.Col[int] = sqlite.Integer()
+    request_key: sqlite.Col[str | None] = sqlite.Text()
+    occurred_at: sqlite.Col[int] = sqlite.Integer()
+    state: sqlite.Col[str] = sqlite.Text()
+    expected_state: sqlite.Col[str | None] = sqlite.Text()
+
+
+class Head[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "status_head"
+    __row_type__: ClassVar[sqlite.ReadType[Head[sqlite.Row]]]
+    order_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    state: sqlite.Col[str] = sqlite.Text()
+    event_id: sqlite.Col[int | None] = sqlite.Integer()
+
+
+class TableName[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "sqlite_master"
+    __row_type__: ClassVar[sqlite.ReadType[TableName[sqlite.Row]]]
+    name: sqlite.Col[str] = sqlite.Text()
+
+
+class _QueryStore:
+    def __init__(self, tx):
+        self.tx = tx
+
+    async def migration(self, statement):
+        await self.tx.execute(sqlite.raw(statement))
+
+    async def add_order(self, tenant, ts, lines):
+        order = await self.tx.execute(sqlite.insert(Order(tenant=tenant, created_at=ts)).returning())
+        for quantity, unit_cents in lines:
+            await self.tx.execute(sqlite.insert(Line(order_id=order.id, quantity=quantity, unit_cents=unit_cents)))
+        return order.id
+
+    async def has_head(self):
+        query = sqlite.select(TableName.name).where(TableName.name.eq("status_head"))
+        return bool(await self.tx.fetch_all(query))
+
+    async def insert_pending(self, order_id):
+        await self.tx.execute(sqlite.insert(Head(order_id=order_id, state="pending", event_id=None)))
+
+    async def has_order(self, order_id, tenant):
+        query = sqlite.select(Order.id).where(Order.id.eq(order_id), Order.tenant.eq(tenant))
+        return bool(await self.tx.fetch_all(query))
+
+    async def request(self, order_id, key):
+        return await self.tx.fetch_one_or_none(sqlite.select(Event).where(Event.order_id.eq(order_id), Event.request_key.eq(key)))
+
+    async def head(self, order_id):
+        return await self.tx.fetch_one(sqlite.select(Head).where(Head.order_id.eq(order_id)))
+
+    async def event(self, event_id):
+        return await self.tx.fetch_one(sqlite.select(Event).where(Event.event_id.eq(event_id)))
+
+    async def add_event(self, order_id, key, ts, state, expected):
+        event = await self.tx.execute(sqlite.insert(Event(order_id=order_id, request_key=key, occurred_at=ts,
+                                                         state=state, expected_state=expected)).returning())
+        return event.event_id
+
+    async def set_head(self, head, state, event_id):
+        await self.tx.execute(sqlite.update(Head).set(Head.state.to(state), Head.event_id.to(event_id)).where(Head.order_id.eq(head.order_id)))
+
+    async def watermarks(self):
+        order = await self.tx.fetch_all(sqlite.select(Order.id).order_by(Order.id.desc()).limit(1))
+        event = await self.tx.fetch_all(sqlite.select(Event.event_id).order_by(Event.event_id.desc()).limit(1))
+        return (order[0] if order else 0, event[0] if event else 0)
+
+    async def orders(self, tenant, max_order, boundary):
+        query = sqlite.select(Order).where(Order.tenant.eq(tenant), Order.id.lte(max_order))
+        if boundary is not None:
+            ts, id_ = boundary
+            query = query.where(Order.created_at.lt(ts) | (Order.created_at.eq(ts) & Order.id.lt(id_)))
+        return await self.tx.fetch_all(query.order_by(Order.created_at.desc(), Order.id.desc()))
+
+    async def last_event(self, order_id, max_event):
+        query = (sqlite.select(Event).where(Event.order_id.eq(order_id), Event.event_id.lte(max_event))
+                 .order_by(Event.occurred_at.desc(), Event.event_id.desc()).limit(1))
+        return await self.tx.fetch_one_or_none(query)
+
+    async def lines(self, order_id):
+        return await self.tx.fetch_all(sqlite.select(Line).where(Line.order_id.eq(order_id)))
+
+
+@asynccontextmanager
+async def _open_store(db, *, write=False):
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction(mode="immediate" if write else "deferred") as tx:
+            yield _QueryStore(tx)
