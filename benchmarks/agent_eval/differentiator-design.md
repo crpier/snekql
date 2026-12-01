@@ -2,7 +2,10 @@
 
 Issue [#617](https://github.com/crpier/snekql/issues/617). The strict export was
 implemented and scored in the [SQLite calibration](../results/2026-12-01-agent-strict-export/README.md).
-The other designs have not been implemented or scored.
+A follow-up [brownfield maintenance calibration](../results/2026-12-01-agent-guarded-maintenance/README.md)
+scored preservation of an existing scoped write guard with Terra and Sol. It
+is separate from implementing the guard from scratch as proposed below. The
+schema and temporal designs have not been scored.
 
 ## What the comparison should answer
 

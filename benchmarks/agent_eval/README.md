@@ -71,7 +71,8 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
 This is a maintenance calibration, not evidence about all safe write paths or
 concurrent scheduling. Structured writes are the existing codebase convention
 in both arms. snekql's mutation check cannot protect a syntactically valid but
-incomplete business predicate.
+incomplete business predicate. The [Terra and Sol results](../results/2026-12-01-agent-guarded-maintenance/README.md)
+publish all 16 attempts and separate source reviews.
 
 ## Pilot protocol
 
