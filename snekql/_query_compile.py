@@ -284,9 +284,26 @@ class _PredicateCompileContext:
             if single_column
             else require_subquery_state(subquery)
         )
+        wrap_membership = (
+            single_column
+            and self.dialect.wrap_paginated_membership
+            and (state.limit_value is not None or state.offset_value is not None)
+        )
+        if wrap_membership and correlated_columns(state):
+            msg = "MariaDB cannot compile a correlated membership subquery with LIMIT or OFFSET"
+            raise QueryCompilationError(msg)
         if self.include_ctes:
-            return compile_select_sql_for_dialect(state, self.dialect, outer=self.scope)
-        return _compile_select_state(state, self.dialect, outer=self.scope)
+            sql, params = compile_select_sql_for_dialect(
+                state, self.dialect, outer=self.scope
+            )
+        else:
+            sql, params = _compile_select_state(state, self.dialect, outer=self.scope)
+        if wrap_membership:
+            # MariaDB rejects LIMIT on the immediate right-hand SELECT of IN.
+            # An independent derived table keeps the selected subset and NULLs.
+            alias = self.dialect.quote_identifier("_snekql_membership")
+            sql = f"SELECT * FROM ({sql}) AS {alias}"  # noqa: S608 - compiler-owned SELECT
+        return sql, params
 
     def compile(self, predicate: Predicate[Any]) -> tuple[str, tuple[object, ...]]:
         """Compile a nested predicate (a compound/negated node's child)."""

@@ -117,6 +117,7 @@ def _integer_literal_sql(placeholder: str) -> str:
 
 MARIADB_QUERY_DIALECT = QueryDialect(
     buffers_select_on_execute=True,
+    wrap_paginated_membership=True,
     integer_literal_sql=_integer_literal_sql,
     char_length_function="CHAR_LENGTH",
     conflict_do_nothing_sql=_conflict_do_nothing_sql,

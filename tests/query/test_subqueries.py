@@ -14,7 +14,7 @@ aligned on both SQLite and MariaDB.
 
 from __future__ import annotations
 
-from snektest import assert_eq, assert_raises, test
+from snektest import assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
 from snekql.sqlite import (
@@ -26,7 +26,7 @@ from snekql.sqlite import (
     scalar,
     select,
 )
-from tests.helpers import initialized_database
+from tests.helpers import initialized_database, provide_mariadb_server
 from tests.query.subquery_models import MariaOrder, MariaUser, Order, User
 
 # --- Slice 1: column-to-column comparison -----------------------------------
@@ -331,6 +331,53 @@ def mariadb_in_subquery_preserves_outer_and_inner_parameter_order() -> None:
 
 
 # --- Runtime ----------------------------------------------------------------
+
+
+@test(mark="medium")
+async def mariadb_membership_subquery_keeps_pagination() -> None:
+    server = await load_fixture(provide_mariadb_server())
+    async with (
+        await initialized_database(
+            server.config(), models=[MariaUser, MariaOrder]
+        ) as db,
+        db.transaction() as tx,
+    ):
+        await tx.execute(mariadb.insert(MariaUser(id=1, country="FO")))
+        await tx.execute(mariadb.insert(MariaUser(id=2, country="FO")))
+        await tx.execute(mariadb.insert(MariaOrder(user_id=1, amount=50)))
+        await tx.execute(mariadb.insert(MariaOrder(user_id=2, amount=100)))
+        inner = (
+            mariadb.select(MariaOrder.user_id)
+            .where(MariaOrder.amount.gt(10))
+            .order_by(MariaOrder.amount.asc())
+        )
+        users = mariadb.select(MariaUser.id).where(MariaUser.country.eq("FO"))
+        assert_eq(
+            await tx.fetch_all(users.where(MariaUser.id.in_subquery(inner.limit(1)))),
+            [1],
+        )
+        assert_eq(
+            await tx.fetch_all(
+                users.where(MariaUser.id.not_in_subquery(inner.limit(1)))
+            ),
+            [2],
+        )
+        assert_eq(
+            await tx.fetch_all(users.where(MariaUser.id.in_subquery(inner.offset(1)))),
+            [2],
+        )
+
+
+@test(mark="fast")
+def mariadb_correlated_paginated_membership_reports_unsupported_scope() -> None:
+    inner = (
+        mariadb.select(MariaOrder.user_id)
+        .where(MariaOrder.user_id.eq_col(MariaUser.id))
+        .limit(1)
+    )
+    query = mariadb.select(MariaUser.id).where(MariaUser.id.in_subquery(inner))
+    with assert_raises(QueryCompilationError):
+        query.compile()
 
 
 @test(mark="medium")
