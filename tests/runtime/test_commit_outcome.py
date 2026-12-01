@@ -303,6 +303,33 @@ async def constraint_code_without_active_transaction_does_not_prove_rejection() 
 
 
 @test(mark="medium")
+async def scope_cancellation_during_rejected_commit_keeps_rejection() -> None:
+    case = await load_fixture(provide_nested_case("sqlite"))
+    await case.database.migrate(
+        {
+            "001_entries": "CREATE TABLE nested_entries (value INTEGER PRIMARY KEY)",
+            "002_children": "CREATE TABLE children (parent INTEGER REFERENCES nested_entries(value) DEFERRABLE INITIALLY DEFERRED)",
+        }
+    )
+    native_execute = Connection.execute
+    transaction = case.database.transaction()
+    scope = CancelScope()
+
+    async def cancel_before_native_commit(
+        self: Connection, sql: str, parameters: Iterable[object] | None = None
+    ) -> Cursor:
+        if sql == "COMMIT":
+            scope.cancel()
+        return await native_execute(self, sql, parameters)
+
+    with patch.object(Connection, "execute", cancel_before_native_commit), scope:
+        async with transaction:
+            await transaction.execute(sqlite.raw("INSERT INTO children VALUES (99)"))
+
+    assert_eq((scope.cancelled_caught, transaction.commit_outcome), (True, "rejected"))
+
+
+@test(mark="medium")
 async def scope_cancellation_after_commit_keeps_acknowledgement() -> None:
     case = await load_fixture(provide_nested_case("sqlite"))
     native_execute = Connection.execute

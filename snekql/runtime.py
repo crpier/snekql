@@ -437,11 +437,18 @@ class ChunkStream[RowT]:
                 if cursor is not None:
                     # A builder cursor is opened only after its SelectPlan is stored.
                     plan = cast("SelectPlan[object]", self._plan)
-                    await self._transaction._run_query_operation(  # noqa: SLF001
-                        "cursor close",
-                        cursor.close,
-                        plan.diagnostics,
-                    )
+                    with anyio.CancelScope(shield=True):
+                        try:
+                            await self._transaction._run_query_operation(  # noqa: SLF001
+                                "cursor close",
+                                cursor.close,
+                                plan.diagnostics,
+                            )
+                        except Exception:
+                            if exc_value is None or isinstance(exc_value, Exception):
+                                raise
+            if exc_value is None:
+                await anyio.lowlevel.checkpoint_if_cancelled()
         except BaseException as error:
             pending = error
             raise
@@ -557,8 +564,10 @@ async def _pending_transaction_cancellation() -> asyncio.CancelledError | None:
     return None
 
 
-async def _join_transaction_cleanup(task: asyncio.Task[BaseException | None]) -> None:
-    """Settle owned cleanup before propagating a native cancellation or failure."""
+async def _join_transaction_cleanup(
+    task: asyncio.Task[BaseException | None], *, check_scope: bool
+) -> None:
+    """Settle owned cleanup before propagating cancellation or failure."""
     cancellation: asyncio.CancelledError | None = None
     cleanup_error: BaseException | None = None
     with anyio.CancelScope(shield=True):
@@ -572,6 +581,13 @@ async def _join_transaction_cleanup(task: asyncio.Task[BaseException | None]) ->
                 cancellation = error
     if cancellation is not None:
         raise cancellation
+    if check_scope and (cleanup_error is None or isinstance(cleanup_error, Exception)):
+        # Observe a scope cancellation deferred by the shield, regardless of
+        # whether cleanup succeeded. Driver evidence has already settled.
+        try:
+            await anyio.lowlevel.checkpoint_if_cancelled()
+        except asyncio.CancelledError as error:
+            raise error from cleanup_error
     if cleanup_error is not None:
         raise cleanup_error
 
@@ -621,13 +637,12 @@ class _NestedTransaction(AbstractAsyncContextManager[None]):
         cleanup_type = type(pending) if pending is not None else exc_type
         # Validate ownership in the caller, but let a retained task settle the
         # savepoint before cancellation can unwind the enclosing context.
-        await _join_transaction_cleanup(asyncio.create_task(self._finish(cleanup_type)))
+        await _join_transaction_cleanup(
+            asyncio.create_task(self._finish(cleanup_type)),
+            check_scope=cleanup_type is None,
+        )
         if pending is not None:
             raise pending
-        if exc_type is None:
-            # Cancellation may have arrived while releasing the savepoint.
-            # Let the enclosing transaction see it before considering COMMIT.
-            await anyio.lowlevel.checkpoint_if_cancelled()
 
     async def _finish(
         self, exc_type: type[BaseException] | None
@@ -898,13 +913,9 @@ class Transaction[FamilyT: BackendFamily]:
         # Join owned cleanup even after repeated cancellation; its driver calls
         # retain their deadlines, and commit evidence settles before returning.
         self._close_task = asyncio.create_task(finish())
-        await _join_transaction_cleanup(self._close_task)
+        await _join_transaction_cleanup(self._close_task, check_scope=exc_type is None)
         if cancellation is not None:
             raise cancellation
-        if exc_type is None:
-            # The shield may have postponed a scope cancellation during
-            # cleanup. Propagate it without changing settled commit evidence.
-            await anyio.lowlevel.checkpoint_if_cancelled()
 
     async def _close(  # noqa: PLR0912 - retain lease ownership across all cleanup paths
         self, exc_type: type[BaseException] | None, *, owner_task: int

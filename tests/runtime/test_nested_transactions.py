@@ -449,6 +449,36 @@ if TYPE_CHECKING:
 
 
 @test(mark="medium")
+async def cancellation_between_typed_stream_batches_preserves_the_outer_transaction() -> (
+    None
+):
+    case = await load_fixture(provide_nested_case("sqlite"))
+
+    class NestedEntries[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[NestedEntries[sqlite.Row]]]
+        value: NestedEntries.Col[int] = sqlite.Integer(primary_key=True)
+
+    transaction = case.database.transaction()
+    query = sqlite.select(NestedEntries.value).order_by(NestedEntries.value.asc())
+    async with transaction:
+        await transaction.execute(sqlite.insert(NestedEntries(value=1)))
+        with CancelScope() as scope:
+            async with transaction.begin_nested():
+                await transaction.execute(sqlite.insert(NestedEntries(value=2)))
+                async with transaction.fetch_chunks(query, size=1) as stream:
+                    assert_eq(await anext(stream), [1])
+                    scope.cancel()
+                    await lowlevel.checkpoint()
+        assert scope.cancelled_caught
+        await transaction.execute(sqlite.insert(NestedEntries(value=3)))
+
+    assert_eq(transaction.commit_outcome, "committed")
+    assert_eq(case.database.pool_stats().discarded_connections, 0)
+    async with case.database.transaction() as reader:
+        assert_eq(await reader.fetch_all(query), [1, 3])
+
+
+@test(mark="medium")
 async def nested_typed_stream_rejects_cross_task_consumption() -> None:
     """Builder streams obey the savepoint owner just like buffered queries."""
     case = await load_fixture(provide_nested_case("sqlite"))
