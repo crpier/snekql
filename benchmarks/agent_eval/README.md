@@ -13,7 +13,9 @@ models' on-time behavior and allows SQLAlchemy Core operations. The
 comparison with the bundled quickstart, empty-safe membership, and clearer
 errors installed together. The [expanded greenfield calibration](../results/2026-12-01-agent-greenfield-expanded/README.md)
 retains the Terra results and separate Astra code grades for the new schema
-and reporting tasks.
+and reporting tasks. The [differentiator design](differentiator-design.md)
+proposes a separate suite for guarantees snekql supplies natively and an
+application can assemble on SQLAlchemy. These tasks have not been scored.
 
 ## Pilot protocol
 
