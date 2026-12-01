@@ -8,6 +8,7 @@ from snektest import assert_eq, test
 
 from benchmarks.agent_eval.allocation_ledger import evaluate_allocation_ledger
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
+from benchmarks.agent_eval.pilot import SEED, SUITES, schedule
 from benchmarks.agent_eval.status_upgrade import evaluate_status_upgrade
 from benchmarks.agent_eval.usage import measure_usage
 
@@ -135,3 +136,21 @@ def greenfield_rejects_an_implementation_without_a_durable_ledger() -> None:
     groups = {case.name: case for case in report}
     assert_eq(groups["relational_constraints"].passed, False)
     assert_eq(groups["late_storage_failure_is_atomic"].passed, False)
+
+
+@test(mark="fast")
+def scalable_greenfield_does_not_accept_missing_database_measurements() -> None:
+    def no_op(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": None} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        report = evaluate_allocation_ledger(no_op, Path(temp), bounded=True)
+    groups = {case.name: case for case in report}
+    assert_eq(groups["bounded_mixed_batch"].passed, False)
+    assert_eq(groups["bounded_history_and_journal"].passed, False)
+
+
+@test(mark="fast")
+def scalable_greenfield_schedules_each_library_first_at_least_once() -> None:
+    trials = schedule(SEED, SUITES["greenfield-scale"])
+    assert_eq({t.stack for t in trials[::2]}, {"snekql", "sqlalchemy"})

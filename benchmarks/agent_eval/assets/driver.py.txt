@@ -2,13 +2,43 @@ import asyncio
 import json
 import sys
 import time
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from importlib import import_module
 
 sys.path.insert(0, "/work")
 
 
+@contextmanager
+def measure_sqlite():
+    from aiosqlite import Connection
+
+    original = Connection._execute
+    counters = {"dispatches": 0, "rows": 0}
+
+    async def counted(connection, function, *args, **kwargs):
+        name = function.__name__
+        if name in {"execute", "executemany", "executescript", "_execute_insert", "_execute_fetchall"}:
+            counters["dispatches"] += 1
+        result = await original(connection, function, *args, **kwargs)
+        if name in {"fetchone", "_execute_insert"}:
+            counters["rows"] += int(result is not None)
+        elif name in {"fetchmany", "fetchall", "_execute_fetchall"}:
+            counters["rows"] += len(result)
+        return result
+
+    Connection._execute = counted
+    try:
+        yield counters
+    finally:
+        Connection._execute = original
+
+
 async def execute(call):
+    if call[0] == "__bench_sqlite_io__":
+        _, database, function, *args = call
+        with measure_sqlite() as counters:
+            result = await execute([function, database, *args])
+        return {**result, "io": counters}
     try:
         import app
 

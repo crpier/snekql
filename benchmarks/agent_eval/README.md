@@ -75,6 +75,18 @@ Both references must pass all groups. Both deliberately faulty references treat
 a deadline as exclusive instead of inclusive and must fail the deadline and
 historical replay groups. Keep results separate from the other calibrations.
 
+The `greenfield-scale` revision adds [bounded database I/O](assets/allocation_scale.md)
+to the same greenfield contract. It counts dispatches and fetched rows at the
+pinned, shared aiosqlite boundary; it doesn't use SQL runtime or reduce the agent's
+240-second cap. In this revision the behavior-only references are deliberately
+slow controls: they must still pass all eight behavior groups and fail both
+scaling groups. At least one matched pair starts with each stack.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite greenfield-scale
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/scale-output --suite greenfield-scale --jobs 3
+```
+
 ## Follow-up matrix (not part of these calibrations)
 
 The [next calibration design](follow-up.md) specifies real MariaDB parity cells,

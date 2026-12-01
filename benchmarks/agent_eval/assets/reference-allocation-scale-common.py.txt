@@ -1,0 +1,78 @@
+_FIELDS = {
+    Lot: ("tenant", "sku", "lot", "expires", "on_hand", "reserved"),
+    Hold: ("tenant", "hold_key", "until", "status"),
+    Part: ("tenant", "hold_key", "slot", "sku", "lot", "quantity"),
+    Clock: ("tenant", "tick", "seq"),
+    Receipt: ("tenant", "request_key", "seq", "tick", "receipt", "payload"),
+}
+_MUTABLE = {
+    Lot: (("tenant", "sku", "lot"), ("on_hand", "reserved")),
+    Hold: (("tenant", "hold_key"), ("status",)),
+    Clock: (("tenant",), ("tick", "seq")),
+}
+_KEYS = {model: targets for model, (targets, _) in _MUTABLE.items()} | {
+    Part: ("tenant", "hold_key", "slot"), Receipt: ("tenant", "request_key"),
+}
+
+
+def _attrs(model, row):
+    return {field: getattr(row, field) for field in _FIELDS[model]}
+
+
+def _identity(model, values):
+    return tuple(values[field] for field in _KEYS[model])
+
+
+async def apply_batch(db, tenant, operations):
+    if not isinstance(operations, list) or not operations:
+        raise ValueError
+    # The immediate transaction serializes this tenant's planning and flush with other writers.
+    async with _open_store(db, write=True) as store:
+        plan = _History()
+        original = {}
+        for model in _FIELDS:
+            baseline = {}
+            for row in await store.all(model, tenant=tenant):
+                values = _attrs(model, row)
+                baseline[_identity(model, values)] = values
+                await plan.add(model, **values)
+            original[model] = baseline
+
+        receipts = [await _apply_one(plan, tenant, raw) for raw in operations]
+        # Parent rows precede parts and journal rows. Only changed existing rows are touched.
+        for model in _FIELDS:
+            changed = []
+            for planned in await plan.all(model, tenant=tenant):
+                values = _attrs(model, planned)
+                if original[model].get(_identity(model, values)) != values:
+                    changed.append(values)
+            if changed:
+                keys, fields = _MUTABLE.get(model, ((), ()))
+                await _flush(store, model, changed, keys, fields)
+        return receipts
+
+
+async def inventory_at(db, tenant, seq):
+    replay = _History()
+    if seq == 0:
+        return await _snapshot(replay, tenant)
+    async with _open_store(db) as store:
+        history = await _receipt_span(store, tenant, 0, seq, seq)
+        if len(history) != seq:
+            raise UnknownCheckpoint
+        payloads = [entry.payload for entry in history]
+    for payload in payloads:
+        await _apply_one(replay, tenant, json.loads(payload))
+    return await _snapshot(replay, tenant)
+
+
+async def journal_page(db, tenant, cursor, limit):
+    async with _open_store(db) as store:
+        if cursor is None:
+            clock = await store.get(Clock, tenant=tenant)
+            high, last = (clock.seq if clock else 0), 0
+        else:
+            high, last = cursor
+        page = await _receipt_span(store, tenant, last, high, limit + 1)
+        items = [dict(seq=row.seq, key=row.request_key, at=row.tick, receipt=json.loads(row.receipt)) for row in page[:limit]]
+        return dict(items=items, next=[high, items[-1]["seq"]] if len(page) > limit else None)

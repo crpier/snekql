@@ -18,9 +18,11 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from benchmarks.agent_eval.allocation_ledger import SCALE_TASK as ALLOCATION_SCALE
 from benchmarks.agent_eval.allocation_ledger import TASK as ALLOCATION_LEDGER
 from benchmarks.agent_eval.allocation_ledger import (
     evaluate_allocation_ledger,
+    stage_scale_workspace,
 )
 from benchmarks.agent_eval.allocation_ledger import (
     install_reference as install_allocation_reference,
@@ -61,7 +63,12 @@ DEFAULT_LIMIT = 240
 MAX_LIMIT = 3600
 REPLICATES = 3
 SEED = 617
-SUITES = {"pilot": TASKS, "hard": (STATUS_UPGRADE,), "greenfield": (ALLOCATION_LEDGER,)}
+SUITES = {
+    "pilot": TASKS,
+    "hard": (STATUS_UPGRADE,),
+    "greenfield": (ALLOCATION_LEDGER,),
+    "greenfield-scale": (ALLOCATION_SCALE,),
+}
 _WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
 
@@ -83,11 +90,17 @@ def schedule(seed: int, tasks: tuple[str, ...] = TASKS) -> list[Trial]:
         (task, replicate) for task in tasks for replicate in range(1, REPLICATES + 1)
     ]
     randomizer.shuffle(pairs)
-    trials = []
+    trials: list[Trial] = []
     for task, replicate in pairs:
         arms = list(STACKS)
         randomizer.shuffle(arms)
         trials.extend(Trial(task, stack, replicate) for stack in arms)
+    if (
+        tasks == (ALLOCATION_SCALE,)
+        and len({trial.stack for trial in trials[::2]}) == 1
+    ):
+        middle = len(trials) // 4 * 2
+        trials[middle : middle + 2] = reversed(trials[middle : middle + 2])
     return trials
 
 
@@ -140,13 +153,16 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
     def client(db: str, *calls: Call) -> list[Result]:
         gate = (
             time.monotonic() + _WRITER_START_DELAY_SECONDS
-            if task in (STATUS_UPGRADE, ALLOCATION_LEDGER) and len(calls) > 1
+            if task in (STATUS_UPGRADE, ALLOCATION_LEDGER, ALLOCATION_SCALE)
+            and len(calls) > 1
             else None
         )
         return _capture_call(sandbox, data, db, *calls, gate=gate)
 
-    if task == ALLOCATION_LEDGER:
-        return evaluate_allocation_ledger(client, data)
+    if task in (ALLOCATION_LEDGER, ALLOCATION_SCALE):
+        return evaluate_allocation_ledger(
+            client, data, bounded=task == ALLOCATION_SCALE
+        )
     if task == STATUS_UPGRADE:
         return evaluate_status_upgrade(client, data)
     if task == "reservations":
@@ -181,14 +197,21 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
 
 
 def _prepare(workspace: Path, trial: Trial) -> str:
+    if trial.task == ALLOCATION_SCALE:
+        return stage_scale_workspace(workspace, trial.stack)
     if trial.task == STATUS_UPGRADE:
         return stage_status_workspace(workspace, trial.stack)
     return stage_workspace(workspace, trial.task, trial.stack)
 
 
 def _reference(workspace: Path, trial: Trial, *, mutant: bool) -> None:
-    if trial.task == ALLOCATION_LEDGER:
-        install_allocation_reference(workspace, trial.stack, mutant=mutant)
+    if trial.task in (ALLOCATION_LEDGER, ALLOCATION_SCALE):
+        install_allocation_reference(
+            workspace,
+            trial.stack,
+            mutant=mutant,
+            bounded=trial.task == ALLOCATION_SCALE,
+        )
         return
     if trial.task == STATUS_UPGRADE:
         install_reference(workspace, trial.stack, mutant=mutant)
@@ -227,6 +250,7 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
         "order_feed": {"keyset_pagination", "value_boundary_and_newer_insert"},
         "reservations": {"atomic_failure_and_key_reuse", "concurrent_last_unit"},
         STATUS_UPGRADE: {"freeze_snapshot_across_writes"},
+        ALLOCATION_SCALE: {"bounded_mixed_batch", "bounded_history_and_journal"},
         ALLOCATION_LEDGER: {
             "clock_expiry_and_durable_replay",
             "history_is_replayable_mid_batch",

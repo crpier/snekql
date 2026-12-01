@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from benchmarks.agent_eval.environment import ASSETS
+from benchmarks.agent_eval.environment import ASSETS, stage_workspace
 from benchmarks.agent_eval.grade import (
     API,
     Check,
@@ -18,16 +18,31 @@ from benchmarks.agent_eval.grade import (
 )
 
 TASK = "allocation_ledger"
+SCALE_TASK = "allocation_scale"
 TENANT = "Main'EU"
 OTHER = "main'eu"
 
 
-def install_reference(workspace: Path, stack: str, *, mutant: bool) -> None:
+def stage_scale_workspace(workspace: Path, stack: str) -> str:
+    base = stage_workspace(workspace, TASK, stack)
+    return base + "\n" + (ASSETS / f"{SCALE_TASK}.md").read_text()
+
+
+def install_reference(
+    workspace: Path, stack: str, *, mutant: bool, bounded: bool = False
+) -> None:
     app = workspace / "app.py"
     store = (ASSETS / f"reference-allocation-{stack}.py.txt").read_text()
     common = (ASSETS / "reference-allocation-common.py.txt").read_text()
-    if mutant:
+    if mutant and not bounded:
         common = common.replace("item.until <= at", "item.until < at")
+    elif bounded and not mutant:
+        store += (
+            "\n\n" + (ASSETS / f"reference-allocation-scale-{stack}.py.txt").read_text()
+        )
+        common += (
+            "\n\n" + (ASSETS / "reference-allocation-scale-common.py.txt").read_text()
+        )
     app.write_text(app.read_text() + "\n\n" + store + "\n\n" + common)
 
 
@@ -482,7 +497,118 @@ def _frozen_journal_pagination(fixture: _Fixture) -> None:
         _need(normalized, [(3,)])
 
 
-def evaluate_allocation_ledger(client: Client, data: Path) -> list[Check]:
+def _instrument(api: API, name: str, *args: Any, metric: str, cap: int) -> Any:
+    [actual] = api.client(api.db, ("__bench_sqlite_io__", name, *args))
+    if "result" not in actual:
+        message = f"{name} failed: {actual!r}"
+        raise ContractMismatchError(message)
+    counts = actual.get("io", {})
+    count = counts.get(metric)
+    if type(count) is not int or not 0 < count <= cap:
+        message = f"{name}: expected at most {cap} SQLite {metric}, got {count}"
+        raise ContractMismatchError(message)
+    return actual["result"]
+
+
+def _bounded_mixed_batch(fixture: _Fixture) -> None:
+    api = fixture.start("bulk-io")
+    _apply(
+        api,
+        _receive("sentinel-keep", "sentinel", 100, 1, sku="untouched"),
+        _receive("base", "old", 60, 3),
+        _op("hold", "give-back", 1, until=4, lines=[["ink", 2]]),
+    )
+    with fixture.connect(api) as conn:
+        conn.execute("""
+            CREATE TRIGGER reject_untouched_lot BEFORE UPDATE ON stock_lots
+            WHEN OLD.sku = 'untouched' BEGIN
+                SELECT RAISE(ABORT, 'fixture: untouched row was rewritten');
+            END
+        """)
+    operations = []
+    expected = []
+    for number in range(24):
+        sku = f"sku-{number:02}"
+        key = f"reservation-{number}"
+        source = _receive(f"receive-{number}", "fresh", 40, 4, sku=sku, at=6)
+        operations.extend(
+            [
+                source,
+                _op("hold", key, 6, until=30, lines=[[sku, 3]]),
+                _op("capture", f"sell-{number}", 6, hold=key, lines=[[sku, 1]]),
+                source,
+            ]
+        )
+        received = {"kind": "receive", "sku": sku, "lot": "fresh", "on_hand": 4}
+        expected.extend(
+            [
+                received,
+                {
+                    "kind": "hold",
+                    "hold": key,
+                    "until": 30,
+                    "parts": [[sku, "fresh", 3]],
+                },
+                {"kind": "capture", "hold": key, "captured": [[sku, "fresh", 1]]},
+                received,
+            ]
+        )
+    _need(
+        _instrument(
+            api, "apply_batch", TENANT, operations, metric="dispatches", cap=22
+        ),
+        expected,
+    )
+    result = _inventory(api)
+    _need(
+        result["lots"],
+        [
+            _lot("old", 60, 3),
+            *[_lot("fresh", 40, 3, sku=f"sku-{i:02}") for i in range(24)],
+            _lot("sentinel", 100, 1, sku="untouched"),
+        ],
+    )
+    _need(
+        [hold["status"] for hold in result["holds"]], ["expired", *(["captured"] * 24)]
+    )
+
+
+def _bounded_history_and_journal(fixture: _Fixture) -> None:
+    api = fixture.start("read-io")
+    operations = [_op("advance", f"advance-{i}", i) for i in range(1, 129)]
+    _apply(api, *operations)
+    expected_prefix = [
+        {
+            "seq": i,
+            "key": f"advance-{i}",
+            "at": i,
+            "receipt": {"kind": "advance", "expired": []},
+        }
+        for i in (1, 2, 3)
+    ]
+    _need(
+        _instrument(api, "journal_page", TENANT, None, 3, metric="rows", cap=12),
+        {"items": expected_prefix, "next": [128, 3]},
+    )
+    _need(
+        _instrument(api, "inventory_at", TENANT, 2, metric="rows", cap=12),
+        {"tick": 2, "lots": [], "holds": []},
+    )
+
+
+def _evaluate_bounded(fixture: _Fixture) -> list[Check]:
+    def bounded_mixed_batch() -> None:
+        _bounded_mixed_batch(fixture)
+
+    def bounded_history_and_journal() -> None:
+        _bounded_history_and_journal(fixture)
+
+    return _cases(bounded_mixed_batch, bounded_history_and_journal)
+
+
+def evaluate_allocation_ledger(
+    client: Client, data: Path, *, bounded: bool = False
+) -> list[Check]:
     fixture = _Fixture(client, data)
 
     def fefo_and_partial_capture() -> None:
@@ -509,7 +635,7 @@ def evaluate_allocation_ledger(client: Client, data: Path) -> list[Check]:
     def frozen_journal_pagination() -> None:
         _frozen_journal_pagination(fixture)
 
-    return _cases(
+    behavior = _cases(
         fefo_and_partial_capture,
         clock_expiry_and_durable_replay,
         reject_invalid_and_preserve_first_failure,
@@ -519,3 +645,4 @@ def evaluate_allocation_ledger(client: Client, data: Path) -> list[Check]:
         history_is_replayable_mid_batch,
         frozen_journal_pagination,
     )
+    return behavior + (_evaluate_bounded(fixture) if bounded else [])
