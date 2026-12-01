@@ -1,7 +1,8 @@
 # Benchmark design: guarantees beyond ordinary persistence
 
-Issue [#617](https://github.com/crpier/snekql/issues/617). Design and SQLite
-feasibility checks only; these tasks have not been implemented or scored.
+Issue [#617](https://github.com/crpier/snekql/issues/617). The strict export was
+implemented and scored in the [SQLite calibration](../results/2026-12-01-agent-strict-export/README.md).
+The other designs have not been implemented or scored.
 
 ## What the comparison should answer
 

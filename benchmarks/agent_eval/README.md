@@ -41,7 +41,9 @@ uv run --locked python -m benchmarks.agent_eval.code_grade /path/to/export-run /
 Both references must pass all five behavioral groups and both static checks.
 Tests detect lax coercion, dropped extra fields, ignored duplicate metadata,
 wrong chunk boundaries, eager streaming, leaked diagnostics, and erased APIs.
-The provider-backed commands run only after that selfcheck.
+Run the provider-backed commands only after that selfcheck. The [first Terra
+calibration](../results/2026-12-01-agent-strict-export/README.md) records all
+six attempts and the separate Astra grades.
 
 ## Pilot protocol
 
