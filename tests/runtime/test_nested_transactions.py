@@ -3,11 +3,12 @@
 import asyncio
 from collections.abc import AsyncGenerator, Iterable
 from contextlib import AbstractAsyncContextManager
-from typing import TYPE_CHECKING, ClassVar, assert_type
+from typing import TYPE_CHECKING, Annotated, ClassVar, TypedDict, assert_type
 from unittest.mock import patch
 
 from aiosqlite import Connection, Cursor
 from anyio import CancelScope, lowlevel
+from pydantic import AfterValidator
 from snektest import Param, assert_eq, assert_raises, fixture, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -552,6 +553,68 @@ async def savepoint_exit_observes_cancellation_at_the_release_boundary(
     assert_eq(
         rows, [{"value": value} for value in ([1, 2, 3] if after_release else [1, 3])]
     )
+
+
+@test(
+    [
+        Param("native", name="native"),
+        Param("scope", name="scope"),
+        Param("none", name="validation-only"),
+    ],
+    mark="medium",
+)
+async def raw_stream_validation_failure_settles_before_propagating(
+    cancellation: str,
+) -> None:
+    case = await load_fixture(provide_nested_case("sqlite"))
+    scope = CancelScope()
+
+    def reject(value: int) -> int:
+        if cancellation == "native":
+            task = asyncio.current_task()
+            assert task is not None
+            task.cancel()
+        elif cancellation == "scope":
+            scope.cancel()
+        msg = f"unsupported example value {value}"
+        raise ValueError(msg)
+
+    class RejectedRow(TypedDict):
+        value: Annotated[int, AfterValidator(reject)]
+
+    transaction = case.database.transaction()
+    statement = sqlite.raw(
+        "INSERT INTO nested_entries VALUES (2) RETURNING value", validate=RejectedRow
+    )
+    observed = None
+    async with transaction:
+        await transaction.execute(sqlite.raw("INSERT INTO nested_entries VALUES (1)"))
+        with scope:
+            try:
+                async with (
+                    transaction.begin_nested(),
+                    transaction.fetch_chunks(statement, size=1) as stream,
+                ):
+                    await anext(stream)
+            except asyncio.CancelledError:
+                if cancellation != "native":
+                    raise
+                task = asyncio.current_task()
+                assert task is not None
+                task.uncancel()
+                observed = "native"
+            except sqlite.RawResultValidationError:
+                observed = "none"
+        assert_eq("scope" if scope.cancelled_caught else observed, cancellation)
+        await transaction.execute(sqlite.raw("INSERT INTO nested_entries VALUES (3)"))
+
+    assert_eq(transaction.commit_outcome, "committed")
+    assert_eq(case.database.pool_stats().discarded_connections, 0)
+    async with case.database.transaction() as reader:
+        rows = await reader.fetch_all(
+            sqlite.raw("SELECT value FROM nested_entries ORDER BY value")
+        )
+    assert_eq(rows, [{"value": 1}, {"value": 3}])
 
 
 @test(mark="medium")

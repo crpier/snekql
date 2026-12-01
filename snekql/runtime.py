@@ -408,7 +408,7 @@ class ChunkStream[RowT]:
             pending = error
             try:
                 if isinstance(self._plan, RawPlan):
-                    await self._finish_raw(error)
+                    await self._settle_cursor(error)
             except BaseException as cleanup_error:
                 pending = cleanup_error
                 raise
@@ -432,10 +432,7 @@ class ChunkStream[RowT]:
         )
         pending = exc_value if cancellation is None else cancellation
         try:
-            await _join_transaction_cleanup(
-                asyncio.create_task(self._finish_cursor(pending)),
-                check_scope=pending is None,
-            )
+            await self._settle_cursor(pending)
         except BaseException as error:
             pending = error
             raise
@@ -446,10 +443,18 @@ class ChunkStream[RowT]:
         if cancellation is not None:
             raise cancellation
 
+    async def _settle_cursor(self, pending: BaseException | None = None) -> None:
+        """Join cursor finalization on every terminal stream path."""
+        if self._cursor is not None:
+            await _join_transaction_cleanup(
+                asyncio.create_task(self._finish_cursor(pending)),
+                check_scope=pending is None or isinstance(pending, Exception),
+            )
+
     async def _finish_cursor(
         self, pending: BaseException | None
     ) -> BaseException | None:
-        """Settle cursor I/O in a retained task; the caller owns the lock."""
+        """Perform cursor I/O in a retained task; the caller owns the lock."""
         try:
             if isinstance(self._plan, RawPlan):
                 await self._finish_raw(pending)
@@ -494,15 +499,8 @@ class ChunkStream[RowT]:
         plan = self._plan
         if cursor is None or not isinstance(plan, RawPlan):
             return
-        control_flow = pending is not None and not isinstance(pending, Exception)
-        try:
-            with anyio.CancelScope(shield=True):
-                await self._transaction._complete_raw_cursor(cursor, plan)  # noqa: SLF001
-        except BaseException:
-            if not control_flow:
-                raise
-            return
-        if not control_flow:
+        await self._transaction._complete_raw_cursor(cursor, plan)  # noqa: SLF001
+        if pending is None or isinstance(pending, Exception):
             try:
                 with self._transaction._measure("materialization", plan.diagnostics):  # noqa: SLF001
                     plan.check_shape()
@@ -530,7 +528,7 @@ class ChunkStream[RowT]:
             )
             if not rows:
                 if isinstance(plan, RawPlan):
-                    await self._finish_raw()
+                    await self._settle_cursor()
                 raise StopAsyncIteration  # noqa: TRY301 - cleanup precedes iteration termination
             if logger.isEnabledFor(logging.DEBUG):
                 logger.debug(
@@ -554,7 +552,7 @@ class ChunkStream[RowT]:
             if not isinstance(error, StopAsyncIteration):
                 self._failed = True
             if isinstance(plan, RawPlan):
-                await self._finish_raw(error)
+                await self._settle_cursor(error)
             raise
 
 
