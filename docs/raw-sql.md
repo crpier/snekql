@@ -6,8 +6,8 @@ not support, such as window functions.
 
 Keep the SQL text trusted and bind user values as parameters. `raw` passes native
 driver parameters through: it does not rewrite placeholders, encode values using
-model columns, or decode results using those columns. Choose an explicit result
-model when you want [validated results](#result-contracts).
+model columns, or decode results using those columns. For typed rows, chunk streaming, and
+redacted failure handling, run the [validated raw-read example](validated-raw-reads.md).
 
 ```python
 import asyncio
