@@ -4,6 +4,9 @@ This measures the output of a coding agent, not the throughput of its submitted 
 
 The [December 1, 2026 pilot report](../results/2026-12-01-agent-sqlite/README.md)
 retains all 12 results and the Pi usage evidence. Both stacks hit the ceiling.
+The [harder calibrations](../results/2026-12-01-agent-hard/README.md) include
+three greenfield revisions; only one of six submissions strictly passed the
+hardest working-set revision.
 
 ## Pilot protocol
 
