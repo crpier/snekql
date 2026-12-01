@@ -535,6 +535,75 @@ async def native_cancellation_between_operations_rolls_back_nested_work(
         Param[BackendFamily](value="sqlite", name="sqlite"),
         Param[BackendFamily](value="mariadb", name="mariadb"),
     ],
+    [Param("outer", name="outer"), Param("nested", name="nested")],
+    mark="slow",
+)
+async def pending_scope_cancellation_prevents_commit(
+    backend: BackendFamily, stage: str
+) -> None:
+    """Exiting immediately after requesting cancellation must not commit writes."""
+    case = await load_fixture(provide_nested_case(backend))
+    transaction = case.database.transaction()
+    write = case.namespace.raw("INSERT INTO nested_entries VALUES (1)")
+    with CancelScope() as scope:
+        async with transaction:
+            if stage == "nested":
+                async with transaction.begin_nested():
+                    await transaction.execute(write)
+                    scope.cancel()
+            else:
+                await transaction.execute(write)
+                scope.cancel()
+
+    assert_eq(
+        (scope.cancelled_caught, transaction.commit_outcome), (True, "not_attempted")
+    )
+    async with case.database.transaction() as reader:
+        assert_eq(
+            await reader.fetch_all(
+                case.namespace.raw("SELECT value FROM nested_entries")
+            ),
+            [],
+        )
+
+
+@test(
+    [
+        Param[BackendFamily](value="sqlite", name="sqlite"),
+        Param[BackendFamily](value="mariadb", name="mariadb"),
+    ],
+    mark="slow",
+)
+async def pending_native_cancellation_prevents_commit(backend: BackendFamily) -> None:
+    case = await load_fixture(provide_nested_case(backend))
+    transaction = case.database.transaction()
+
+    async def work() -> None:
+        async with transaction:
+            await transaction.execute(
+                case.namespace.raw("INSERT INTO nested_entries VALUES (1)")
+            )
+            task = asyncio.current_task()
+            assert task is not None
+            task.cancel()
+
+    with assert_raises(asyncio.CancelledError):
+        await asyncio.create_task(work())
+    assert_eq(transaction.commit_outcome, "not_attempted")
+    async with case.database.transaction() as reader:
+        assert_eq(
+            await reader.fetch_all(
+                case.namespace.raw("SELECT value FROM nested_entries")
+            ),
+            [],
+        )
+
+
+@test(
+    [
+        Param[BackendFamily](value="sqlite", name="sqlite"),
+        Param[BackendFamily](value="mariadb", name="mariadb"),
+    ],
     mark="slow",
 )
 async def repeated_native_cancellation_unwinds_both_savepoints(

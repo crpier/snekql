@@ -179,8 +179,12 @@ another task is still closing the Transaction.
 `rejected` currently includes SQLite BUSY or deferred foreign-key errors while
 the native connection remains in its transaction, and MariaDB's InnoDB deadlock
 response. A generic error or serialization SQLSTATE alone does not prove COMMIT
-rejection. Lost acknowledgements, deadlines, and cancellation before an observed
-acknowledgement remain `unknown`.
+rejection. If COMMIT was attempted and no stronger evidence survives cleanup,
+the outcome remains `unknown`.
+
+Cancellation already pending at normal context exit causes rollback rather
+than an attempt to commit. Once transaction cleanup has started, cancellation
+is propagated after cleanup settles and does not erase the final outcome.
 
 A SQLite cursor-close or policy-restoration failure **after acknowledgement**
 leaves `committed`, including restoration timeout or cancellation. Such failures

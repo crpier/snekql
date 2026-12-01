@@ -542,6 +542,21 @@ class ChunkStream[RowT]:
             raise
 
 
+async def _pending_transaction_cancellation() -> asyncio.CancelledError | None:
+    """Deliver pending cancellation before shielding a normal exit."""
+    task = asyncio.current_task()
+    try:
+        if task is not None and task.cancelling():
+            # A native cancellation is only delivered at a suspension point;
+            # the count alone can also reflect a cancellation already caught.
+            await anyio.lowlevel.checkpoint()
+        else:
+            await anyio.lowlevel.checkpoint_if_cancelled()
+    except asyncio.CancelledError as error:
+        return error
+    return None
+
+
 async def _join_transaction_cleanup(task: asyncio.Task[BaseException | None]) -> None:
     """Settle owned cleanup before propagating a native cancellation or failure."""
     cancellation: asyncio.CancelledError | None = None
@@ -600,9 +615,19 @@ class _NestedTransaction(AbstractAsyncContextManager[None]):
         if not transaction._nested_stack or transaction._nested_stack[-1] is not self:  # noqa: SLF001
             msg = "nested transaction contexts must exit once in stack order"
             raise TransactionStateError(msg)
+        pending = (
+            await _pending_transaction_cancellation() if exc_type is None else None
+        )
+        cleanup_type = type(pending) if pending is not None else exc_type
         # Validate ownership in the caller, but let a retained task settle the
         # savepoint before cancellation can unwind the enclosing context.
-        await _join_transaction_cleanup(asyncio.create_task(self._finish(exc_type)))
+        await _join_transaction_cleanup(asyncio.create_task(self._finish(cleanup_type)))
+        if pending is not None:
+            raise pending
+        if exc_type is None:
+            # Cancellation may have arrived while releasing the savepoint.
+            # Let the enclosing transaction see it before considering COMMIT.
+            await anyio.lowlevel.checkpoint_if_cancelled()
 
     async def _finish(
         self, exc_type: type[BaseException] | None
@@ -846,6 +871,11 @@ class Transaction[FamilyT: BackendFamily]:
             msg = "transaction is already closing or closed"
             raise TransactionClosedError(msg)
         owner_task = anyio.get_current_task().id
+        cancellation = (
+            await _pending_transaction_cancellation() if exc_type is None else None
+        )
+        if cancellation is not None:
+            exc_type, exc_value = type(cancellation), cancellation
 
         async def finish() -> BaseException | None:
             """Keep process-control failures in the caller, not a background Task."""
@@ -869,6 +899,12 @@ class Transaction[FamilyT: BackendFamily]:
         # retain their deadlines, and commit evidence settles before returning.
         self._close_task = asyncio.create_task(finish())
         await _join_transaction_cleanup(self._close_task)
+        if cancellation is not None:
+            raise cancellation
+        if exc_type is None:
+            # The shield may have postponed a scope cancellation during
+            # cleanup. Propagate it without changing settled commit evidence.
+            await anyio.lowlevel.checkpoint_if_cancelled()
 
     async def _close(  # noqa: PLR0912 - retain lease ownership across all cleanup paths
         self, exc_type: type[BaseException] | None, *, owner_task: int
