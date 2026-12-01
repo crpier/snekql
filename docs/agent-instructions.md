@@ -38,8 +38,8 @@ to the installed docs as well.
 
 ## Copy into your project's instructions
 
-For batch writes, the instruction points directly to the runnable
-[SQLite batch writer](sqlite-batch-writer.md).
+The instruction points directly to runnable examples for [batch writes](sqlite-batch-writer.md)
+and [validated raw reads](validated-raw-reads.md).
 
 ````markdown
 ## snekql
@@ -62,6 +62,7 @@ by replacing `README.md` in the command above with its filename:
 - Models/columns: `models.md`, `storage.md`.
 - Queries/results: `queries.md`, `results.md`, `api-reference.md`.
 - Connections/transactions/shutdown: `transactions.md`, `connection-lifecycle.md`.
+- Raw SQL reads with validation or streaming: `validated-raw-reads.md` (runnable SQLite example).
 - Raw-SQL migrations/upgrades: `migrations.md`, `class-body-migration.md`,
   `compatibility.md`.
 - Experimental recorded packages, original plans, lifetime joins or recovery:
