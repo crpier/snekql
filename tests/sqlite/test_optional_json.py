@@ -5,7 +5,15 @@ from __future__ import annotations
 from typing import Annotated, ClassVar
 
 from annotated_types import MinLen
-from pydantic import AfterValidator, BeforeValidator, Json, PlainSerializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    Json,
+    PlainSerializer,
+    computed_field,
+)
 from snektest import assert_eq, assert_raises, test
 
 from snekql import sqlite
@@ -171,6 +179,62 @@ async def nested_payload_json_items_round_trip() -> None:
             await tx.execute(sqlite.insert(pending))
         async with database.transaction() as tx:
             assert_eq(await tx.fetch_one(sqlite.select(Nested.payload)), [1])
+
+
+@test(mark="medium")
+async def json_without_nested_json_preserves_computed_wire_fields() -> None:
+    """Old and new writes of the same logical model keep equal SQLite JSON text."""
+
+    class Payload(BaseModel):
+        n: int
+
+        @computed_field
+        @property
+        def twice(self) -> int:
+            return self.n * 2
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+        payload: sqlite.Col[Json[Payload]] = sqlite.Text()
+
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(
+            sqlite.raw("INSERT INTO entry VALUES (1, ?)", params=('{"n":3,"twice":6}',))
+        )
+        await tx.execute(sqlite.insert(Entry(id=2, payload=Payload(n=3))))
+        query = (
+            sqlite.select(Entry.id)
+            .where(Entry.payload.eq(Payload(n=3)))
+            .order_by(Entry.id.asc())
+        )
+        assert_eq(await tx.fetch_all(query), [1, 2])
+
+
+@test(mark="medium")
+async def json_with_pydantic_field_alias_reads_its_own_stored_payload() -> None:
+    """Accept alias-based input and decode the persisted field-name JSON."""
+
+    class Payload(BaseModel):
+        n: int = Field(alias="value")
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        payload: sqlite.Col[Json[Payload]] = sqlite.Text()
+
+    payload = Payload(value=3)
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(sqlite.insert(Entry(payload=payload)))
+        assert_eq(await tx.fetch_one(sqlite.select(Entry.payload)), payload)
+        assert_eq(
+            await tx.fetch_one(sqlite.select(Entry.payload), validate=False), {"n": 3}
+        )
 
 
 @test(mark="fast")

@@ -93,6 +93,48 @@ def named_zoned_alias_does_not_acquire_an_ordering() -> None:
 
 
 @test(mark="fast")
+def generic_scalar_aliases_preserve_temporal_meaning() -> None:
+    """Follow specialized alias bodies rather than treating arguments as field types."""
+    type Identity[T] = T
+    type Maybe[T] = Identity[T] | None
+
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        at: mariadb.Col[Maybe[Identity[mariadb.UtcDatetime]]] = mariadb.DateTime()
+
+    instant = mariadb.UtcDatetime(datetime(2026, 1, 2, tzinfo=UTC))
+    assert_eq(
+        mariadb.insert(Entry(at=instant)).compile().params,
+        ("2026-01-02 00:00:00.000000",),
+    )
+    assert_eq(mariadb.insert(Entry(at=None)).compile().params, (None,))
+
+
+@test(mark="fast")
+def generic_scalar_alias_does_not_make_bare_datetime_orderable() -> None:
+    type Identity[T] = T
+    with assert_raises(sqlite.ModelDeclarationError):
+
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            at: sqlite.Col[Identity[datetime]] = sqlite.Text()
+
+        sqlite.scaffold([Entry])
+
+
+@test(mark="fast")
+def generic_scalar_alias_does_not_make_zoned_datetime_orderable() -> None:
+    type Identity[T] = T
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        at: sqlite.Col[Identity[sqlite.ZonedDatetime]] = sqlite.Text()
+
+    with assert_raises(sqlite.QueryConstructionError):
+        sqlite.select(Entry).order_by(Entry.at.asc()).compile()
+
+
+@test(mark="fast")
 def native_date_rejects_an_incompatible_logical_type() -> None:
     """DATE cannot silently strip time fields or reinterpret arbitrary strings."""
     with assert_raises(mariadb.ModelDeclarationError):
@@ -116,6 +158,29 @@ def a_server_clock_cannot_supply_a_local_civil_value() -> None:
             )
 
         sqlite.scaffold([Wrong])
+
+
+@test(mark="fast")
+def json_text_cannot_use_an_unquoted_server_clock_default() -> None:
+    with assert_raises(sqlite.ModelDeclarationError):
+
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            at: sqlite.GenCol[Json[sqlite.UtcDatetime]] = sqlite.Text(
+                default=sqlite.CurrentTimestamp
+            )
+
+        sqlite.scaffold([Entry])
+
+
+@test(mark="fast")
+def json_text_cannot_use_an_unquoted_server_clock_assignment() -> None:
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        at: mariadb.Col[Json[mariadb.UtcDatetime]] = mariadb.Text()
+
+    with assert_raises(mariadb.QueryConstructionError):
+        mariadb.update(Entry).set(Entry.at.to(mariadb.CurrentTimestamp)).all().compile()
 
 
 @test(mark="fast")

@@ -17,6 +17,12 @@ Only wrappers around that field marker are traversed. Nested payload annotations
 such as `Json[list[Json[int]]]` retain Pydantic's nested JSON parsing semantics.
 Type-alias resolution beyond the existing resolver is not expanded here.
 
+Validated reads accept Pydantic field names as well as validation aliases, so
+models with aliased inputs can read JSON written with Python field names.
+Serialization still follows the payload's Pydantic configuration. Round-trip
+serialization is used for payload types with nested `Json` values, so those
+values are written as JSON strings for the nested parser.
+
 A mixed field union such as `Json[list[int]] | str` cannot select a consistent
 wire convention and raises `ModelDeclarationError` when resolved. The same
 restriction applies to multiple marked alternatives. Put one marker around the

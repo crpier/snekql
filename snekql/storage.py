@@ -125,18 +125,38 @@ def _metadata_item_carries_marker(item: object, marker: type[Canonical]) -> bool
     return isinstance(item, type) and issubclass(item, marker)
 
 
+def _alias_origin(annotation: object) -> TypeAliasType | None:
+    if isinstance(annotation, TypeAliasType):
+        return annotation
+    origin = get_origin(annotation)
+    return origin if isinstance(origin, TypeAliasType) else None
+
+
 def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
-    """Read a simple named alias without erasing metadata or forcing a cycle."""
-    if (
-        not isinstance(annotation, TypeAliasType)
-        or annotation.__type_params__
-        or id(annotation) in active
+    """Expand simple and fixed-arity aliases without erasing their metadata."""
+    alias = _alias_origin(annotation)
+    if alias is None or id(annotation) in active:
+        return annotation
+    arguments = get_args(annotation)
+    parameters = alias.__type_params__
+    if len(arguments) != len(parameters) or not all(
+        isinstance(parameter, TypeVar) for parameter in parameters
     ):
         return annotation
     try:
-        return annotation.__value__
+        value = alias.__value__
+        if parameters:
+            bindings = dict(zip(parameters, arguments, strict=True))
+            if isinstance(value, TypeVar):
+                value = bindings.get(value, value)
+            elif body_parameters := getattr(value, "__parameters__", ()):
+                value = value[
+                    tuple(bindings.get(item, item) for item in body_parameters)
+                ]
     except NameError, TypeError, RecursionError:
         return annotation
+    else:
+        return value
 
 
 def _carries_text_marker(
@@ -1157,6 +1177,33 @@ def _annotation_admits_none(
     return False
 
 
+def _schema_has_json(schema: object) -> bool:
+    """Find a nested Pydantic JSON validator without rewalking schemas per write."""
+    pending = [schema]
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        seen.add(id(item))
+        if isinstance(item, dict):
+            kind = item.get("type")
+            if kind == "json":
+                return True
+            if isinstance(kind, str):
+                pending.extend(
+                    value
+                    for key, value in item.items()
+                    if key not in ("metadata", "serialization", "config")
+                )
+            else:
+                # Field-name and tagged-union maps need all their entries.
+                pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+    return False
+
+
 def _annotation_core_types(
     annotation: object,
     remaining: int = 64,
@@ -1279,6 +1326,7 @@ class Attr[
             self.storage_type_name: str = storage_type_name
         self.unique: bool = unique
         self._logical_adapter_cache: TypeAdapter[Any] | None = None
+        self._json_round_trip_cache: bool | None = None
         self._is_json_cache: bool | None = None
         self._resolved_logical_type_cache: tuple[object, bool | None] | None = None
         self._temporal_type_cache: (
@@ -1497,6 +1545,7 @@ class Attr[
         frozen = getattr(self, "_snekql_metadata_frozen", False)
         if not frozen or name in (
             "_logical_adapter_cache",
+            "_json_round_trip_cache",
             "_is_json_cache",
             "_resolved_logical_type_cache",
             "_temporal_type_cache",
@@ -1602,7 +1651,9 @@ class Attr[
                 msg = f"{self._require_name()!r} database value is not valid JSON"
                 raise ModelValidationError(msg) from error
         try:
-            return self._logical_adapter().validate_json(text)
+            # Pydantic's default JSON serialization uses field names, even
+            # when those fields require aliases for ordinary validation.
+            return self._logical_adapter().validate_json(text, by_name=True)
         except ValidationError:
             msg = f"{self._require_name()!r} failed type validation"
             raise ModelValidationError(msg) from None
@@ -1676,7 +1727,8 @@ class Attr[
         # A module-level forward reference can resolve after declaration.
         # Unknown is not a negative classification; retry it on the next use.
         if not _contains_forward_ref(logical) and not any(
-            isinstance(kind, TypeAliasType | ForwardRef | str) for kind in types
+            _alias_origin(kind) is not None or isinstance(kind, ForwardRef | str)
+            for kind in types
         ):
             self._temporal_type_cache = (result,)
         return result
@@ -1692,8 +1744,14 @@ class Attr[
         ):
             msg = "native temporal storage requires MariaDB and a non-JSON logical type"
             raise ModelDeclarationError(msg)
-        if is_json:
-            return
+        if self.server_default is CurrentTimestamp and (
+            error := self._timestamp_declaration_error()
+        ):
+            raise ModelDeclarationError(error)
+        if not is_json:
+            self._validate_scalar_temporal_declaration(logical)
+
+    def _validate_scalar_temporal_declaration(self, logical: object) -> None:
         types = _annotation_core_types(logical)
         temporal = self._temporal_type()
         if temporal is not None and types != [temporal]:
@@ -1722,15 +1780,18 @@ class Attr[
         ):
             msg = "datetime values require canonical text or compatible native DateTime storage"
             raise ModelDeclarationError(msg)
-        if self.server_default is CurrentTimestamp and temporal is not UtcDatetime:
-            msg = "CurrentTimestamp requires a UtcDatetime column"
-            raise ModelDeclarationError(msg)
+
+    def _timestamp_declaration_error(self) -> str | None:
+        if self._is_json_column():
+            return "CurrentTimestamp cannot generate a JSON column value"
+        if self._temporal_type() is not UtcDatetime:
+            return "CurrentTimestamp requires a UtcDatetime column"
+        return None
 
     def require_current_timestamp(self) -> None:
         """A server clock supplies an instant, never civil fields or a timezone identity."""
-        if self._temporal_type() is not UtcDatetime:
-            msg = "CurrentTimestamp requires a UtcDatetime column"
-            raise QueryConstructionError(msg)
+        if error := self._timestamp_declaration_error():
+            raise QueryConstructionError(error)
 
     def _decode_native_datetime(self, value: object, codec: _BackendCodec) -> object:
         """A native DATETIME carries fields; the annotation supplies their meaning."""
@@ -1919,16 +1980,20 @@ class Attr[
         symmetric: any annotation pydantic can validate it can also serialize
         (``datetime``, pydantic models, ``list[Model]``, ...), and native
         ``dict``/``list``/primitive payloads still emit the compact, byte-stable
-        text the stdlib ``json`` writer produced before. Round-trip mode keeps
-        nested ``Json`` values in the wire form the logical adapter accepts.
+        text the stdlib ``json`` writer produced before. Use round-trip mode
+        only for nested ``Json``; it otherwise changes persisted payloads by
+        omitting computed fields and altering custom serializer behavior.
         """
 
+        adapter = self._logical_adapter()
+        round_trip = self._json_round_trip_cache
+        if round_trip is None:
+            round_trip = _schema_has_json(adapter.core_schema)
+            self._json_round_trip_cache = round_trip
         try:
-            return (
-                self._logical_adapter()
-                .dump_json(value, round_trip=True, warnings="error")
-                .decode()
-            )
+            return adapter.dump_json(
+                value, round_trip=round_trip, warnings="error"
+            ).decode()
         except PydanticSerializationError:
             msg = f"{self._require_name()!r} is not JSON serializable"
             raise ModelValidationError(msg) from None
