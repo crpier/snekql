@@ -1,10 +1,12 @@
 """Nested transaction contexts share their outer Transaction's connection."""
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterable
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, ClassVar, assert_type
+from unittest.mock import patch
 
+from aiosqlite import Connection, Cursor
 from anyio import CancelScope, lowlevel
 from snektest import Param, assert_eq, assert_raises, fixture, load_fixture, test
 
@@ -448,10 +450,16 @@ if TYPE_CHECKING:
             await transaction.execute(sqlite.raw("SELECT 1"))  # ty: ignore[no-matching-overload]
 
 
-@test(mark="medium")
-async def cancellation_between_typed_stream_batches_preserves_the_outer_transaction() -> (
-    None
-):
+@test(
+    [Param("typed", name="typed"), Param("raw", name="raw")],
+    [Param("scope", name="scope"), Param("native", name="native")],
+    mark="medium",
+)
+async def cancellation_between_stream_batches_preserves_the_outer_transaction(
+    query_kind: str, cancellation_kind: str
+) -> None:
+    raw = query_kind == "raw"
+    native = cancellation_kind == "native"
     case = await load_fixture(provide_nested_case("sqlite"))
 
     class NestedEntries[S = sqlite.Pending](sqlite.Model[S]):
@@ -460,22 +468,90 @@ async def cancellation_between_typed_stream_batches_preserves_the_outer_transact
 
     transaction = case.database.transaction()
     query = sqlite.select(NestedEntries.value).order_by(NestedEntries.value.asc())
+    stream_query = (
+        sqlite.raw("SELECT value FROM nested_entries ORDER BY value") if raw else query
+    )
     async with transaction:
         await transaction.execute(sqlite.insert(NestedEntries(value=1)))
+        native_caught = False
         with CancelScope() as scope:
-            async with transaction.begin_nested():
-                await transaction.execute(sqlite.insert(NestedEntries(value=2)))
-                async with transaction.fetch_chunks(query, size=1) as stream:
-                    assert_eq(await anext(stream), [1])
-                    scope.cancel()
-                    await lowlevel.checkpoint()
-        assert scope.cancelled_caught
+            try:
+                async with transaction.begin_nested():
+                    await transaction.execute(sqlite.insert(NestedEntries(value=2)))
+                    async with transaction.fetch_chunks(stream_query, size=1) as stream:
+                        assert_eq(await anext(stream), [{"value": 1}] if raw else [1])
+                        if native:
+                            task = asyncio.current_task()
+                            assert task is not None
+                            task.cancel()
+                        else:
+                            scope.cancel()
+                            await lowlevel.checkpoint()
+            except asyncio.CancelledError:
+                if not native:
+                    raise
+                task = asyncio.current_task()
+                assert task is not None
+                task.uncancel()
+                native_caught = True
+        assert native_caught if native else scope.cancelled_caught
         await transaction.execute(sqlite.insert(NestedEntries(value=3)))
 
     assert_eq(transaction.commit_outcome, "committed")
     assert_eq(case.database.pool_stats().discarded_connections, 0)
     async with case.database.transaction() as reader:
         assert_eq(await reader.fetch_all(query), [1, 3])
+
+
+@test(
+    [
+        Param("queued", name="queued-before-release"),
+        Param("after", name="after-release"),
+    ],
+    mark="medium",
+)
+async def savepoint_exit_observes_cancellation_at_the_release_boundary(
+    timing: str,
+) -> None:
+    after_release = timing == "after"
+    case = await load_fixture(provide_nested_case("sqlite"))
+    transaction = case.database.transaction()
+    native_execute = Connection.execute
+    scope = CancelScope()
+
+    async def cancel_after_release(
+        self: Connection, sql: str, parameters: Iterable[object] | None = None
+    ) -> Cursor:
+        cursor = await native_execute(self, sql, parameters)
+        if after_release and sql.startswith("RELEASE SAVEPOINT"):
+            scope.cancel()
+        return cursor
+
+    with patch.object(Connection, "execute", cancel_after_release):
+        async with transaction:
+            await transaction.execute(
+                sqlite.raw("INSERT INTO nested_entries VALUES (1)")
+            )
+            with scope:
+                async with transaction.begin_nested():
+                    await transaction.execute(
+                        sqlite.raw("INSERT INTO nested_entries VALUES (2)")
+                    )
+                    if not after_release:
+                        asyncio.get_running_loop().call_soon(scope.cancel)
+            assert scope.cancelled_caught
+            await transaction.execute(
+                sqlite.raw("INSERT INTO nested_entries VALUES (3)")
+            )
+
+    assert_eq(transaction.commit_outcome, "committed")
+    async with case.database.transaction() as reader:
+        rows = await reader.fetch_all(
+            sqlite.raw("SELECT value FROM nested_entries ORDER BY value")
+        )
+    assert_eq(
+        rows, [{"value": value} for value in ([1, 2, 3] if after_release else [1, 3])]
+    )
 
 
 @test(mark="medium")

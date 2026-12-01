@@ -427,28 +427,15 @@ class ChunkStream[RowT]:
         _ = exc_type
         _ = traceback
         self._check_owner()
-        pending = exc_value
+        cancellation = (
+            await _pending_transaction_cancellation() if exc_value is None else None
+        )
+        pending = exc_value if cancellation is None else cancellation
         try:
-            if isinstance(self._plan, RawPlan):
-                await self._finish_raw(exc_value)
-            else:
-                cursor = self._cursor
-                self._cursor = None
-                if cursor is not None:
-                    # A builder cursor is opened only after its SelectPlan is stored.
-                    plan = cast("SelectPlan[object]", self._plan)
-                    with anyio.CancelScope(shield=True):
-                        try:
-                            await self._transaction._run_query_operation(  # noqa: SLF001
-                                "cursor close",
-                                cursor.close,
-                                plan.diagnostics,
-                            )
-                        except Exception:
-                            if exc_value is None or isinstance(exc_value, Exception):
-                                raise
-            if exc_value is None:
-                await anyio.lowlevel.checkpoint_if_cancelled()
+            await _join_transaction_cleanup(
+                asyncio.create_task(self._finish_cursor(pending)),
+                check_scope=pending is None,
+            )
         except BaseException as error:
             pending = error
             raise
@@ -456,6 +443,28 @@ class ChunkStream[RowT]:
             self._transaction._stream_owner = None  # noqa: SLF001
             self._lock.release()
             self._finish_lifetime(pending)
+        if cancellation is not None:
+            raise cancellation
+
+    async def _finish_cursor(
+        self, pending: BaseException | None
+    ) -> BaseException | None:
+        """Settle cursor I/O in a retained task; the caller owns the lock."""
+        try:
+            if isinstance(self._plan, RawPlan):
+                await self._finish_raw(pending)
+            else:
+                cursor, self._cursor = self._cursor, None
+                if cursor is not None:
+                    plan = cast("SelectPlan[object]", self._plan)
+                    await self._transaction._run_query_operation(  # noqa: SLF001
+                        "cursor close", cursor.close, plan.diagnostics
+                    )
+        except Exception as error:
+            return error if pending is None or isinstance(pending, Exception) else None
+        except BaseException as error:
+            return error
+        return None
 
     def _finish_lifetime(self, pending: BaseException | None) -> None:
         """Release the measurement after the cursor and transaction lock."""
@@ -550,15 +559,12 @@ class ChunkStream[RowT]:
 
 
 async def _pending_transaction_cancellation() -> asyncio.CancelledError | None:
-    """Deliver pending cancellation before shielding a normal exit."""
-    task = asyncio.current_task()
+    """Observe pending or queued cancellation before committing to cleanup."""
     try:
-        if task is not None and task.cancelling():
-            # A native cancellation is only delivered at a suspension point;
-            # the count alone can also reflect a cancellation already caught.
-            await anyio.lowlevel.checkpoint()
-        else:
-            await anyio.lowlevel.checkpoint_if_cancelled()
+        # Yield in the calling task before starting shielded finalization.
+        # A queued scope cancellation may run before AnyIO delivers it.
+        await anyio.lowlevel.checkpoint()
+        await anyio.lowlevel.checkpoint_if_cancelled()
     except asyncio.CancelledError as error:
         return error
     return None

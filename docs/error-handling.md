@@ -483,8 +483,12 @@ lock. Builder and raw streams both respect savepoint ownership.
 Application exceptions, including materialization/validation errors after driver
 completion, can roll back nested work without losing earlier outer writes.
 Cancellation between driver calls also unwinds the nested context with shielded
-cleanup. Cancellation still propagates; this is not automatic cancellation
-suppression or a retry policy.
+cleanup, including an open chunk stream. On normal savepoint exit, the runtime
+checks for cancellation before starting the shielded release. Cancellation
+that arrives after finalization starts still propagates, but a successful
+release keeps the nested writes in the outer transaction. If the caller catches
+that cancellation and commits the outer transaction, those writes can commit
+as well. This is not automatic cancellation suppression or a retry policy.
 
 Recognized immediate constraint failures can recover at savepoint exit. The
 supported cases are primary/unique keys, NOT NULL, CHECK, and foreign keys,
