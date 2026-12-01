@@ -371,6 +371,58 @@ async def tagged_union_round_trip_uses_serialized_discriminator_key() -> None:
 
 
 @test(mark="medium")
+async def nested_tagged_union_round_trip_uses_both_serialized_discriminator_keys() -> (
+    None
+):
+    class Delivery(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True, extra="forbid")
+        days: int
+
+    class Ground(Delivery):
+        kind: Literal["parcel"] = Field(serialization_alias="family")
+        rate: Literal["ground"] = Field(serialization_alias="service")
+
+    class Overnight(Delivery):
+        kind: Literal["parcel"] = Field(serialization_alias="family")
+        rate: Literal["overnight"] = Field(serialization_alias="service")
+
+    class Bicycle(Delivery):
+        kind: Literal["courier"] = Field(serialization_alias="family")
+        rate: Literal["bicycle"] = Field(serialization_alias="service")
+
+    class Van(Delivery):
+        kind: Literal["courier"] = Field(serialization_alias="family")
+        rate: Literal["van"] = Field(serialization_alias="service")
+
+    type Parcel = Annotated[Ground | Overnight, Field(discriminator="rate")]
+    type Courier = Annotated[Bicycle | Van, Field(discriminator="rate")]
+    type Dispatch = Annotated[Parcel | Courier, Field(discriminator="kind")]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+        payload: sqlite.Col[Json[Dispatch]] = sqlite.Text()
+
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        ground = Ground(kind="parcel", rate="ground", days=2)
+        bicycle = Bicycle(kind="courier", rate="bicycle", days=1)
+        await tx.execute(sqlite.insert(Entry(id=1, payload=ground)))
+        await tx.execute(sqlite.insert(Entry(id=2, payload=bicycle)))
+        query = sqlite.select(Entry.payload).order_by(Entry.id.asc())
+        assert_eq(
+            await tx.fetch_all(query, validate=False),
+            [
+                {"days": 2, "family": "parcel", "service": "ground"},
+                {"days": 1, "family": "courier", "service": "bicycle"},
+            ],
+        )
+        assert_eq(await tx.fetch_all(query), [ground, bicycle])
+
+
+@test(mark="medium")
 async def json_round_trip_prefers_each_models_serialized_field_keys() -> None:
     class ByName(BaseModel):
         primary: int = Field(alias="a")

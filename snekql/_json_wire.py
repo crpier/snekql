@@ -1,6 +1,6 @@
 """Pydantic's JSON wire contract for a declared column payload."""
 
-lazy from collections.abc import Mapping
+lazy from collections.abc import Iterable, Iterator, Mapping
 lazy from dataclasses import dataclass, field
 lazy from typing import Any, cast
 
@@ -142,11 +142,7 @@ class _JsonSchemaPlan:
             return discriminator
         # Pydantic tests the tag before calling any branch validator. Use the
         # same stored keys here as in the branches, retaining older input tags.
-        keys = dict.fromkeys(
-            key
-            for branch in schema["choices"].values()
-            if (key := self._branch_tag_key(branch, name)) is not None
-        )
+        keys = dict.fromkeys(self._branch_tag_keys(schema["choices"].values(), name))
         stored_paths = [[key] for key in keys]
         if stored_paths and stored_paths != paths[: len(stored_paths)]:
             self.reader_changed = True
@@ -156,31 +152,34 @@ class _JsonSchemaPlan:
             ]
         return discriminator
 
-    def _branch_tag_key(self, schema: dict[str, Any], name: str) -> str | None:
-        config: dict[str, Any] = {}
+    def _branch_tag_keys(
+        self, choices: Iterable[dict[str, Any]], name: str
+    ) -> Iterator[str]:
+        """Follow nested discriminators and schema references to the records."""
+        pending: list[tuple[dict[str, Any] | None, Mapping[str, Any]]] = [
+            (choice, {}) for choice in reversed(tuple(choices))
+        ]
         seen: set[int] = set()
-        while isinstance(schema, dict) and schema and id(schema) not in seen:
+        while pending:
+            schema, config = pending.pop()
+            if not isinstance(schema, dict) or id(schema) in seen:
+                continue
             seen.add(id(schema))
-            match schema.get("type"):
-                case "model" | "typed-dict" | "dataclass":
-                    config = schema.get("config") or {}
-                case "definition-ref":
-                    schema = self.definitions.get(schema["schema_ref"], {})
-                    continue
-            if schema.get("type") in ("model-fields", "typed-dict", "dataclass-args"):
-                fields = schema["fields"]
-                field = (
-                    next((field for field in fields if field["name"] == name), {})
-                    if isinstance(fields, list)
-                    else fields.get(name, {})
-                )
-                if field:
-                    return _wire_key(
+            kind = schema.get("type")
+            if kind in ("model", "typed-dict", "dataclass"):
+                config = schema.get("config") or {}
+            if kind == "definition-ref":
+                pending.append((self.definitions.get(schema["schema_ref"]), config))
+            elif kind == "tagged-union":
+                branches = schema["choices"].values()
+                pending.extend((branch, {}) for branch in reversed(tuple(branches)))
+            elif kind in ("model-fields", "typed-dict", "dataclass-args"):
+                if field := _record_field(schema["fields"], name):
+                    yield _wire_key(
                         name, field, by_alias=config.get("serialize_by_alias", False)
                     )
-                return None
-            schema = schema.get("schema", {})
-        return None
+            else:
+                pending.append((schema.get("schema"), config))
 
     def _record_fields(
         self, fields: dict[str, Any] | list[Any], config: dict[str, Any]
@@ -207,6 +206,14 @@ class _JsonSchemaPlan:
             rewritten["validation_alias"] = [[wire_key], *paths]
             self.reader_changed = True
         return rewritten
+
+
+def _record_field(
+    fields: dict[str, dict[str, Any]] | list[dict[str, Any]], name: str
+) -> dict[str, Any] | None:
+    if isinstance(fields, list):
+        return next((field for field in fields if field["name"] == name), None)
+    return fields.get(name)
 
 
 def _wire_key(name: str, field: dict[str, Any], *, by_alias: bool) -> str:

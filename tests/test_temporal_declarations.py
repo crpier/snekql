@@ -191,6 +191,24 @@ def a_nullable_annotation_preserves_defaulted_temporal_alias_arguments() -> None
 
 
 @test(mark="fast")
+def named_nullable_alias_retains_defaulted_temporal_arguments() -> None:
+    type Stamp[T, U = mariadb.UtcDatetime] = U
+    type OptionalStamp[T] = Stamp[T] | None
+    type DeliveryStamp = OptionalStamp[str]
+
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        at: mariadb.Col[DeliveryStamp] = mariadb.DateTime()
+
+    instant = mariadb.UtcDatetime(datetime(2026, 1, 2, tzinfo=UTC))
+    assert_eq(
+        mariadb.insert(Entry(at=instant)).compile().params,
+        ("2026-01-02 00:00:00.000000",),
+    )
+    assert_eq(mariadb.insert(Entry(at=None)).compile().params, (None,))
+
+
+@test(mark="fast")
 def native_date_rejects_an_incompatible_logical_type() -> None:
     """DATE cannot silently strip time fields or reinterpret arbitrary strings."""
     with assert_raises(mariadb.ModelDeclarationError):

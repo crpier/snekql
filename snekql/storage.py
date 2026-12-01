@@ -185,19 +185,22 @@ def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
         return value
 
 
-def _complete_alias_defaults(annotation: object, remaining: int = 64) -> object:
-    """Make scalar alias defaults explicit, preserving field-level wrappers."""
+def _complete_alias_defaults(
+    annotation: object, remaining: int = 64, active: frozenset[int] = frozenset()
+) -> object:
+    """Normalize defaults through the field's scalar aliases and wrappers."""
     if remaining <= 0:
         return annotation
     origin = get_origin(annotation)
     if origin is Annotated:
         payload, *metadata = get_args(annotation)
-        resolved = _complete_alias_defaults(payload, remaining - 1)
+        resolved = _complete_alias_defaults(payload, remaining - 1, active)
         return annotation if payload is resolved else Annotated[(resolved, *metadata)]
     if origin is UnionType:
         alternatives = get_args(annotation)
         resolved = tuple(
-            _complete_alias_defaults(item, remaining - 1) for item in alternatives
+            _complete_alias_defaults(item, remaining - 1, active)
+            for item in alternatives
         )
         if any(
             before is not after
@@ -205,13 +208,26 @@ def _complete_alias_defaults(annotation: object, remaining: int = 64) -> object:
         ):
             return Union[resolved]  # noqa: UP007 - union of a runtime tuple of types
         return annotation
-    return _specialize_defaulted_alias(annotation)
+    return _complete_named_alias(annotation, remaining, active)
 
 
-def _specialize_defaulted_alias(annotation: object) -> object:
+def _complete_named_alias(
+    annotation: object, remaining: int, active: frozenset[int]
+) -> object:
     alias = _alias_origin(annotation)
-    if alias is None:
+    if alias is None or id(alias) in active:
         return annotation
+    specialized = _specialize_defaulted_alias(annotation, alias)
+    body = _scalar_alias_value(specialized, frozenset())
+    if body is specialized:
+        return specialized
+    complete = _complete_alias_defaults(body, remaining - 1, active | {id(alias)})
+    # Keep the alias identity unless Pydantic needs a rewritten body. In
+    # particular, do not inline an unrelated recursive alias into its caller.
+    return specialized if complete is body else complete
+
+
+def _specialize_defaulted_alias(annotation: object, alias: TypeAliasType) -> object:
     arguments = get_args(annotation)
     if len(arguments) >= len(alias.__type_params__):
         return annotation
