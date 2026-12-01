@@ -148,7 +148,7 @@ class SQLiteConnectionPool:
             try:
                 with self.gate.telemetry.measure("pool_checkout"):
                     entered_checkout = True
-                    connection = await self._acquire(deadline)
+                    connection = await self._acquire(deadline, acquisition_timeout)
             except BaseException:
                 if connection is not None:
                     await self.discard(connection)
@@ -156,6 +156,11 @@ class SQLiteConnectionPool:
                     await self.gate.release()
                 raise
             else:
+                try:
+                    self.gate.check_deadline(deadline, acquisition_timeout)
+                except PoolTimeoutError:
+                    await self.release(connection)
+                    raise
                 return connection
         except BaseException as error:
             if isinstance(error, anyio.get_cancelled_exc_class()):
@@ -164,12 +169,16 @@ class SQLiteConnectionPool:
                 self.gate.acquisition_failures += 1
             raise
 
-    async def _acquire(self, deadline: float, /) -> Connection:
+    async def _acquire(
+        self, deadline: float, acquisition_timeout: NonNegativeFloat, /
+    ) -> Connection:
         """Acquire an existing or lazily-created connection within timeout."""
 
         opening: asyncio.Task[Connection] | None = None
         try:
             async with self.gate.condition:
+                self.check_accepting_work()
+                self.gate.check_deadline(deadline, acquisition_timeout)
                 if self.idle_connections:
                     connection = self.idle_connections.pop()
                     logger.debug("sqlite connection acquired from idle pool")
@@ -272,7 +281,7 @@ class SQLiteConnectionPool:
             async with self.gate.condition:
                 self._pending_close_connections.append(connection)
                 self.closing = True
-                self.gate.condition.notify_all()
+                self.gate.notify_work_state_changed()
             raise
         finally:
             await self.gate.release()
@@ -326,7 +335,7 @@ class SQLiteConnectionPool:
             self.closing = True
             idle_connections = list(self.idle_connections)
             self.idle_connections.clear()
-            self.gate.condition.notify_all()
+            self.gate.notify_work_state_changed()
         await self.close_connections(idle_connections)
 
         deadline = anyio.current_time() + close_timeout
@@ -339,7 +348,7 @@ class SQLiteConnectionPool:
                 remaining_timeout = deadline - anyio.current_time()
                 if remaining_timeout <= 0:
                     self.closing = bool(self._pending_close_connections)
-                    self.gate.condition.notify_all()
+                    self.gate.notify_work_state_changed()
                     logger.warning("sqlite database close timed out")
                     msg = "database close timed out"
                     raise DatabaseCloseTimeoutError(msg)
@@ -348,7 +357,7 @@ class SQLiteConnectionPool:
                         await self.gate.condition.wait()
                 except TimeoutError as error:
                     self.closing = bool(self._pending_close_connections)
-                    self.gate.condition.notify_all()
+                    self.gate.notify_work_state_changed()
                     logger.warning("sqlite database close timed out")
                     msg = "database close timed out"
                     raise DatabaseCloseTimeoutError(msg) from error
@@ -356,7 +365,7 @@ class SQLiteConnectionPool:
         async with self.gate.condition:
             self.closed = True
             self.closing = False
-            self.gate.condition.notify_all()
+            self.gate.notify_work_state_changed()
         logger.debug("sqlite database close completed")
 
     async def close_connections(self, connections: Sequence[Connection]) -> None:

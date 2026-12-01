@@ -1,6 +1,7 @@
 """SQLite Migration History v2 and per-migration transaction execution."""
 
 lazy import logging
+lazy from collections.abc import Iterator
 lazy from dataclasses import dataclass
 lazy from functools import partial
 lazy from sqlite3 import (
@@ -354,13 +355,9 @@ def _uses_temp_schema(tokens: tuple[str, ...]) -> bool:
     )
 
 
-def _validate_sqlite_statement(migration: Migration, sql: str) -> None:
+def _validate_sqlite_statement(migration: Migration, tokens: tuple[str, ...]) -> None:
     """Keep each statement inside the owned persistent transaction."""
 
-    tokens = _sql_tokens(sql)
-    if not tokens:
-        msg = f"SQLite migration {migration.name!r} must contain SQL"
-        raise MigrationDeclarationError(msg)
     first_keyword = _operation_keyword(tokens)
     if first_keyword in _RESTRICTED_FIRST_KEYWORDS:
         msg = f"SQLite migration {migration.name!r} cannot execute {first_keyword}"
@@ -381,20 +378,74 @@ def _validate_sqlite_statement(migration: Migration, sql: str) -> None:
         raise MigrationDeclarationError(msg)
 
 
-def _sqlite_statements(migration: Migration) -> tuple[str, ...]:
-    """Use SQLite's completeness scanner so trigger bodies remain one statement.
+def _sqlite_quote_end(sql: str, offset: int) -> int:
+    """Skip a literal or identifier without splitting at its semicolons."""
+    opening = sql[offset]
+    closing = "]" if opening == "[" else opening
+    offset += 1
+    while True:
+        end = sql.find(closing, offset)
+        if end == -1:
+            return len(sql)
+        offset = end + 1
+        if closing == "]" or offset == len(sql) or sql[offset] != closing:
+            return offset
+        offset += 1
 
-    Preserve the original SQL slices for execution. History always hashes the
-    entire original body, including comments and whitespace, not these slices.
+
+def _sqlite_statement_ends(sql: str) -> Iterator[tuple[int, bool]]:
+    """Yield bare semicolon ends and whether they follow SQLite's `; END;`."""
+    offset = 0
+    follows_separator = False
+    ends_trigger = False
+    while offset < len(sql):
+        character = sql[offset]
+        if character in " \t\r\n\f":
+            offset += 1
+        elif character == "-" and sql.startswith("--", offset):
+            newline = sql.find("\n", offset + 2)
+            offset = len(sql) if newline == -1 else newline + 1
+        elif character == "/" and sql.startswith("/*", offset):
+            closing_comment = sql.find("*/", offset + 2)
+            offset = len(sql) if closing_comment == -1 else closing_comment + 2
+        elif character == ";":
+            offset += 1
+            yield offset, ends_trigger
+            follows_separator = True
+            ends_trigger = False
+        else:
+            ends_trigger = (
+                follows_separator and sql[offset : offset + 3].upper() == "END"
+            )
+            follows_separator = False
+            if ends_trigger:
+                offset += 3
+            elif character in "'\"`[":
+                offset = _sqlite_quote_end(sql, offset)
+            else:
+                offset += 1
+
+
+def _sqlite_statements(migration: Migration) -> tuple[str, ...]:
+    """Use SQLite's completeness scanner only at possible statement boundaries.
+
+    SQLite calls a segment with a bare semicolon incomplete inside a trigger.
+    More trigger statements cannot finish that segment until an unquoted END
+    follows a separator. Preserve the original SQL slices for execution and the
+    complete original body for hashing.
     """
 
     segments: list[str] = []
     start = 0
-    for index, character in enumerate(migration.sql):
-        if character != ";" or not complete_statement(migration.sql[start : index + 1]):
+    inside_trigger = False
+    for end, ends_trigger in _sqlite_statement_ends(migration.sql):
+        if inside_trigger and not ends_trigger:
             continue
-        segments.append(migration.sql[start : index + 1])
-        start = index + 1
+        segment = migration.sql[start:end]
+        inside_trigger = not complete_statement(segment)
+        if not inside_trigger:
+            segments.append(segment)
+            start = end
     remainder = migration.sql[start:]
     if not complete_statement(f"{remainder}\n;"):
         msg = f"SQLite migration {migration.name!r} is not a complete statement"
@@ -402,9 +453,10 @@ def _sqlite_statements(migration: Migration) -> tuple[str, ...]:
     segments.append(remainder)
     statements: list[str] = []
     for statement in segments:
-        if not any(part != ";" for part in _sql_tokens(statement)):
+        tokens = _sql_tokens(statement)
+        if not any(part != ";" for part in tokens):
             continue
-        _validate_sqlite_statement(migration, statement)
+        _validate_sqlite_statement(migration, tokens)
         statements.append(statement)
     if not statements:
         msg = f"SQLite migration {migration.name!r} must contain SQL"
@@ -467,6 +519,16 @@ async def _execute(
 ) -> None:
     cursor = await connection.execute(sql, params)
     await cursor.close()
+
+
+async def _main_data_version(connection: Connection) -> int | None:
+    """Read SQLite's same-connection marker for commits by other connections."""
+    cursor = await connection.execute("PRAGMA main.data_version")
+    try:
+        row = await cursor.fetchone()
+        return int(row[0]) if row is not None else None
+    finally:
+        await cursor.close()
 
 
 async def _fetch_history(connection: Connection) -> tuple[MigrationRecord, ...]:
@@ -758,29 +820,37 @@ async def apply_sqlite_migrations(
     already_applied: list[str] = []
     already_applied_names: set[str] = set()
     legacy_adopted = False
+    last_version: int | None = None
+    applied_count = 0
     while True:
         transaction_started = False
         try:
             await _begin_immediate(connection, busy_retry_policy)
             transaction_started = True
-            legacy_adopted = (
-                await _ensure_v2_history(
-                    connection,
-                    migrations,
-                    adopt_legacy=adopt_legacy,
+            # Compare only on this connection, with the writer lock held. Our
+            # own commits don't change this marker, and each local unit may
+            # only extend the validated history by one confirmed row.
+            version = await _main_data_version(connection)
+            if version is None or version != last_version:
+                legacy_adopted = (
+                    await _ensure_v2_history(
+                        connection,
+                        migrations,
+                        adopt_legacy=adopt_legacy,
+                    )
+                    or legacy_adopted
                 )
-                or legacy_adopted
-            )
-            history = await _fetch_history(connection)
-            validate_history_prefix(history, migrations)
-            for record in history:
-                if (
-                    record.name not in applied_names
-                    and record.name not in already_applied_names
-                ):
-                    already_applied.append(record.name)
-                    already_applied_names.add(record.name)
-            if len(history) == len(migrations):
+                history = await _fetch_history(connection)
+                validate_history_prefix(history, migrations)
+                applied_count = len(history)
+                for record in history:
+                    if (
+                        record.name not in applied_names
+                        and record.name not in already_applied_names
+                    ):
+                        already_applied.append(record.name)
+                        already_applied_names.add(record.name)
+            if applied_count == len(migrations):
                 await _commit(connection)
                 transaction_started = False
                 connection_state.reusable = True
@@ -790,7 +860,7 @@ async def apply_sqlite_migrations(
                     legacy_adopted=legacy_adopted,
                 )
 
-            migration = migrations[len(history)]
+            migration = migrations[applied_count]
             await _apply_body(connection, migration, connection_state)
             await _record_history(connection, migration)
             try:
@@ -799,6 +869,8 @@ async def apply_sqlite_migrations(
                 msg = f"could not commit migration {migration.name!r}"
                 raise MigrationError(msg) from e
             transaction_started = False
+            last_version = version
+            applied_count += 1
             applied.append(migration.name)
             applied_names.add(migration.name)
             logger.debug("migration %r applied", migration.name)

@@ -7,7 +7,7 @@ compilation).
 """
 
 lazy from collections.abc import Callable
-lazy from dataclasses import dataclass
+lazy from dataclasses import dataclass, replace
 lazy from typing import Any, cast
 
 lazy from snekql._aliases import _AliasRelation
@@ -22,12 +22,14 @@ lazy from snekql._output_domain import output_domain
 lazy from snekql._query_dialect import QueryDialect, query_dialect_for_backend
 lazy from snekql._query_scope import (
     ScopeResolver,
+    correlated_columns,
     ensure_assignment_targets_model,
     ensure_grouping_covers_projection,
     ensure_having_targets,
     ensure_ordering_targets_models,
 )
 lazy from snekql._query_state import (
+    CompoundSpec,
     DeleteState,
     InsertState,
     Selectable,
@@ -282,9 +284,26 @@ class _PredicateCompileContext:
             if single_column
             else require_subquery_state(subquery)
         )
+        wrap_membership = (
+            single_column
+            and self.dialect.wrap_paginated_membership
+            and (state.limit_value is not None or state.offset_value is not None)
+        )
+        if wrap_membership and correlated_columns(state):
+            msg = "MariaDB cannot compile a correlated membership subquery with LIMIT or OFFSET"
+            raise QueryCompilationError(msg)
         if self.include_ctes:
-            return compile_select_sql_for_dialect(state, self.dialect, outer=self.scope)
-        return _compile_select_state(state, self.dialect, outer=self.scope)
+            sql, params = compile_select_sql_for_dialect(
+                state, self.dialect, outer=self.scope
+            )
+        else:
+            sql, params = _compile_select_state(state, self.dialect, outer=self.scope)
+        if wrap_membership:
+            # MariaDB rejects LIMIT on the immediate right-hand SELECT of IN.
+            # An independent derived table keeps the selected subset and NULLs.
+            alias = self.dialect.quote_identifier("_snekql_membership")
+            sql = f"SELECT * FROM ({sql}) AS {alias}"  # noqa: S608 - compiler-owned SELECT
+        return sql, params
 
     def compile(self, predicate: Predicate[Any]) -> tuple[str, tuple[object, ...]]:
         """Compile a nested predicate (a compound/negated node's child)."""
@@ -322,11 +341,13 @@ def _compile_ordering_sql(
     ordering: _OrderBy[Any],
     scope: ScopeResolver,
     dialect: QueryDialect,
+    *,
+    qualified: bool,
 ) -> str:
     ensure_ordering_targets_models(ordering, scope)
     selectable = require_selectable(ordering.column)
     column_name, params = _render_selectable(
-        selectable, dialect, qualified=scope.qualified, scope=scope
+        selectable, dialect, qualified=qualified, scope=scope
     )
     if params:
         msg = "dialect expressions with bound values cannot be used for ordering"
@@ -712,18 +733,17 @@ def _compile_select_source(
     state: SelectState,
     dialect: QueryDialect,
     *,
-    shape: SourceRowShape | None = None,
+    shape: SourceRowShape | None,
+    outer: ScopeResolver | None,
 ) -> tuple[str, tuple[object, ...]]:
     """Derived operands preserve binary grouping on both supported dialects."""
     if state.compound is None:
         return _compile_source_sql(state.model, dialect, shape=shape), ()
-    left_sql, left_params = _compile_select_state(state.compound.left, dialect)
-    right_sql, right_params = _compile_select_state(state.compound.right, dialect)
+    if not dialect.supports_correlated_compound_derived_tables:
+        outer = None
+    sql, params = _compile_compound_operands(state.compound, dialect, outer=outer)
     alias = dialect.quote_identifier(require_model_table_name(state.model))
-    return (
-        f"({left_sql} {state.compound.operator} {right_sql}) AS {alias}",
-        (*left_params, *right_params),
-    )
+    return f"({sql}) AS {alias}", params
 
 
 def _compile_select_state(
@@ -733,6 +753,32 @@ def _compile_select_state(
     outer: ScopeResolver | None = None,
     presence_name: str | None = None,
     joined_shape: JoinedRowShape | None = None,
+) -> tuple[str, tuple[object, ...]]:
+    if (
+        state.compound is not None
+        and outer is not None
+        and not dialect.supports_correlated_compound_derived_tables
+        and correlated_columns(state)
+    ):
+        return _compile_native_correlated_compound(
+            state, state.compound, dialect, outer
+        )
+    return _compile_select_core(
+        state,
+        dialect,
+        outer=outer,
+        presence_name=presence_name,
+        joined_shape=joined_shape,
+    )
+
+
+def _compile_select_core(
+    state: SelectState,
+    dialect: QueryDialect,
+    *,
+    outer: ScopeResolver | None,
+    presence_name: str | None,
+    joined_shape: JoinedRowShape | None,
 ) -> tuple[str, tuple[object, ...]]:
     if joined_shape is None and state.returns_model and state.joins:
         joined_shape = JoinedRowShape.for_sources(state.model, state.joins)
@@ -764,6 +810,7 @@ def _compile_select_state(
         state,
         dialect,
         shape=joined_shape.spans[0].shape if joined_shape is not None else None,
+        outer=outer,
     )
     params = (*params, *source_params)
     sql_parts = [
@@ -796,9 +843,15 @@ def _compile_select_state(
         )
         sql_parts.append(f"WHERE {predicate_sql}")
         params = (*params, *predicate_params)
+    # Output labels must not compete with source references in grouped clauses.
+    output_scope = (
+        scope
+        if state.named_projection is None
+        else replace(scope, force_qualification=True)
+    )
     if state.groupings:
         sql_parts.append(
-            _compile_group_by_sql(state, dialect, qualified=scope.qualified)
+            _compile_group_by_sql(state, dialect, qualified=output_scope.qualified)
         )
     if state.having:
         for predicate in state.having:
@@ -806,39 +859,96 @@ def _compile_select_state(
         having_sql, having_params = _compile_predicates_sql(
             state.having,
             dialect,
-            scope=scope,
+            scope=output_scope,
         )
         sql_parts.append(f"HAVING {having_sql}")
         params = (*params, *having_params)
     if state.orderings:
         order_by = ", ".join(
-            _compile_ordering_sql(ordering, scope, dialect)
+            _compile_ordering_sql(
+                ordering, output_scope, dialect, qualified=output_scope.qualified
+            )
             for ordering in state.orderings
         )
         sql_parts.append(f"ORDER BY {order_by}")
-    limit_parts, limit_params = _compile_limit_offset_sql(state, dialect)
+    limit_parts, limit_params = _compile_limit_offset_sql(
+        dialect, limit=state.limit_value, offset=state.offset_value
+    )
     sql_parts.extend(limit_parts)
     params = (*params, *limit_params)
     sql_parts.extend(_compile_locking_clause(state, dialect, nested=outer is not None))
     return " ".join(sql_parts), params
 
 
-def _compile_limit_offset_sql(
-    state: SelectState,
+def _compile_compound_operands(
+    compound: CompoundSpec,
     dialect: QueryDialect,
+    *,
+    outer: ScopeResolver | None,
+) -> tuple[str, tuple[object, ...]]:
+    left_sql, left_params = _compile_select_state(compound.left, dialect, outer=outer)
+    right_sql, right_params = _compile_select_state(
+        compound.right, dialect, outer=outer
+    )
+    return f"{left_sql} {compound.operator} {right_sql}", (*left_params, *right_params)
+
+
+def _compile_native_correlated_compound(
+    state: SelectState,
+    compound: CompoundSpec,
+    dialect: QueryDialect,
+    outer: ScopeResolver,
+) -> tuple[str, tuple[object, ...]]:
+    """Use a native set operation when a derived table would hide the outer row."""
+    for operand in (compound.left, compound.right):
+        if operand.compound is not None and correlated_columns(operand):
+            msg = "MariaDB cannot compile a correlated nested UNION operand"
+            raise QueryCompilationError(msg)
+    sql, params = _compile_compound_operands(compound, dialect, outer=outer)
+    parts = [sql]
+    if state.orderings:
+        scope = ScopeResolver(own_models=state.result_models())
+        ordering = ", ".join(
+            _compile_compound_output_order(entry, scope, dialect)
+            for entry in state.orderings
+        )
+        parts.append(f"ORDER BY {ordering}")
+    bounds, bound_params = _compile_limit_offset_sql(
+        dialect, limit=state.limit_value, offset=state.offset_value
+    )
+    return " ".join((*parts, *bounds)), (*params, *bound_params)
+
+
+def _compile_compound_output_order(
+    ordering: _OrderBy[Any], scope: ScopeResolver, dialect: QueryDialect
+) -> str:
+    ensure_ordering_targets_models(ordering, scope)
+    column = ordering.column
+    if not isinstance(column, _CteOutput):
+        msg = "compound ordering requires a direct output column"
+        raise QueryCompilationError(msg)
+    label = dialect.quote_identifier(column.__output_slot__().label)
+    return f"{label} {ordering.direction}"
+
+
+def _compile_limit_offset_sql(
+    dialect: QueryDialect,
+    *,
+    limit: int | None,
+    offset: int | None,
 ) -> tuple[list[str], tuple[object, ...]]:
     """Bind explicit bounds and use dialect syntax when offset has no limit."""
 
     parts: list[str] = []
     params: tuple[object, ...] = ()
-    if state.limit_value is not None:
+    if limit is not None:
         parts.append(f"LIMIT {dialect.placeholder}")
-        params = (*params, state.limit_value)
-    if state.offset_value is not None:
-        if state.limit_value is None:
+        params = (*params, limit)
+    if offset is not None:
+        if limit is None:
             parts.append(dialect.offset_only_limit_sql)
         parts.append(f"OFFSET {dialect.placeholder}")
-        params = (*params, state.offset_value)
+        params = (*params, offset)
     return parts, params
 
 
@@ -883,6 +993,30 @@ def compile_select_sql_for_dialect(
         else "WITH"
     )
     return f"{prefix} {', '.join(parts)} {sql}", (*definition_params, *params)
+
+
+def compile_select_sql_with_cardinality_limit(
+    state: SelectState,
+    dialect: QueryDialect,
+    *,
+    limit: int,
+    joined_shape: JoinedRowShape | None,
+) -> tuple[str, tuple[object, ...], str | None]:
+    """Cap a nonlocking query's delivered rows, keeping its public SQL identity."""
+    if state.limit_value is not None:
+        # Only the bound value changes, not the SQL identity.
+        sql, params = compile_select_sql_for_dialect(
+            replace(state, limit_value=limit), dialect, joined_shape=joined_shape
+        )
+        return sql, params, None
+    offset = state.offset_value
+    base = state if offset is None else replace(state, offset_value=None)
+    sql, params = compile_select_sql_for_dialect(
+        base, dialect, joined_shape=joined_shape
+    )
+    bounded, bounds = _compile_limit_offset_sql(dialect, limit=limit, offset=offset)
+    original, _ = _compile_limit_offset_sql(dialect, limit=None, offset=offset)
+    return " ".join((sql, *bounded)), (*params, *bounds), " ".join((sql, *original))
 
 
 def compile_write_sql_for_dialect(

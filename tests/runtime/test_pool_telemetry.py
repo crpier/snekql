@@ -1,6 +1,6 @@
 """Pool observability through Database snapshots and public observer callbacks."""
 
-from asyncio import CancelledError
+from asyncio import CancelledError, get_running_loop
 from collections.abc import AsyncGenerator, Iterable
 from contextvars import ContextVar
 from dataclasses import FrozenInstanceError, replace
@@ -35,6 +35,65 @@ def _pool_observer(events: list[sqlite.TelemetryEvent]) -> sqlite.Observer:
             events.append(event)
 
     return record
+
+
+@test(
+    [Param("sqlite", name="sqlite"), Param("mariadb", name="mariadb")],
+    [Param("wait", name="wait"), Param("checkout", name="checkout")],
+    mark="slow",
+)
+async def a_warm_connection_cannot_escape_an_expired_budget(
+    backend: str, stage: str
+) -> None:
+    """An expired checkout must not begin a transaction or discard a healthy lease."""
+    loop = get_running_loop()
+    clock = loop.time
+    elapsed = 0.0
+    armed = False
+
+    def adjusted_clock() -> float:
+        return clock() + elapsed
+
+    def observer(event: sqlite.TelemetryEvent) -> None:
+        nonlocal armed, elapsed
+        delayed = (
+            event.kind == "pool_wait" and event.phase == "start"
+            if stage == "wait"
+            else event.kind == "pool_checkout" and event.phase == "finish"
+        )
+        if armed and delayed:
+            elapsed += 2
+            armed = False
+
+    database: sqlite.Database | mariadb.Database
+    if backend == "sqlite":
+        database = await sqlite.Database.initialize(
+            database=":memory:", observer=observer
+        )
+    else:
+        server = await load_fixture(provide_mariadb_server())
+        database = await mariadb.Database.initialize(
+            server.config(pool_size=1), observer=observer
+        )
+    async with database:
+        async with database.transaction():
+            pass
+        with patch.object(loop, "time", new=adjusted_clock):
+            armed = True
+            with assert_raises(sqlite.PoolTimeoutError):
+                async with database.transaction(timeout=1):
+                    pass
+            snapshot = database.pool_stats()
+            assert_eq(
+                (
+                    snapshot.occupied,
+                    snapshot.discarded_connections,
+                    snapshot.acquisition_failures,
+                ),
+                (0, 0, 1),
+            )
+            async with database.transaction(timeout=1):
+                pass
 
 
 @test(mark="medium")

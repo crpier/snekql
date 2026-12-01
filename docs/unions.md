@@ -147,6 +147,13 @@ right_grouped = current.union(archived.union_all(current))
 Those expressions can return different multiplicities. Compilation uses derived
 queries to preserve grouping on both backends; it does not flatten the tree.
 
+A compound used as a subquery can reference the enclosing row from its operands.
+SQLite permits this even through nested compounds. MariaDB does not let derived
+queries see enclosing rows, so an operand that is itself a compound must be
+uncorrelated on MariaDB. The compiler rejects such a nested correlation rather
+than flattening the tree. When only existence matters and there is no final
+pagination, `exists(left) | exists(right)` is an alternative.
+
 Operand-local ORDER BY, LIMIT/OFFSET and locking SELECTs are rejected. If a bound
 belongs inside an operand, make that boundary explicit:
 

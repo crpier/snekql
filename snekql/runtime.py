@@ -269,6 +269,7 @@ class QueryCodec(Protocol):
         *,
         cardinality: SelectCardinality,
         validate: bool = True,
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
     def compile_write_plan[ResultT](
@@ -407,7 +408,7 @@ class ChunkStream[RowT]:
             pending = error
             try:
                 if isinstance(self._plan, RawPlan):
-                    await self._finish_raw(error)
+                    await self._settle_cursor(error)
             except BaseException as cleanup_error:
                 pending = cleanup_error
                 raise
@@ -426,21 +427,12 @@ class ChunkStream[RowT]:
         _ = exc_type
         _ = traceback
         self._check_owner()
-        pending = exc_value
+        cancellation = (
+            await _pending_transaction_cancellation() if exc_value is None else None
+        )
+        pending = exc_value if cancellation is None else cancellation
         try:
-            if isinstance(self._plan, RawPlan):
-                await self._finish_raw(exc_value)
-            else:
-                cursor = self._cursor
-                self._cursor = None
-                if cursor is not None:
-                    # A builder cursor is opened only after its SelectPlan is stored.
-                    plan = cast("SelectPlan[object]", self._plan)
-                    await self._transaction._run_query_operation(  # noqa: SLF001
-                        "cursor close",
-                        cursor.close,
-                        plan.diagnostics,
-                    )
+            await self._settle_cursor(pending)
         except BaseException as error:
             pending = error
             raise
@@ -448,6 +440,36 @@ class ChunkStream[RowT]:
             self._transaction._stream_owner = None  # noqa: SLF001
             self._lock.release()
             self._finish_lifetime(pending)
+        if cancellation is not None:
+            raise cancellation
+
+    async def _settle_cursor(self, pending: BaseException | None = None) -> None:
+        """Join cursor finalization on every terminal stream path."""
+        if self._cursor is not None:
+            await _join_transaction_cleanup(
+                asyncio.create_task(self._finish_cursor(pending)),
+                check_scope=pending is None or isinstance(pending, Exception),
+            )
+
+    async def _finish_cursor(
+        self, pending: BaseException | None
+    ) -> BaseException | None:
+        """Perform cursor I/O in a retained task; the caller owns the lock."""
+        try:
+            if isinstance(self._plan, RawPlan):
+                await self._finish_raw(pending)
+            else:
+                cursor, self._cursor = self._cursor, None
+                if cursor is not None:
+                    plan = cast("SelectPlan[object]", self._plan)
+                    await self._transaction._run_query_operation(  # noqa: SLF001
+                        "cursor close", cursor.close, plan.diagnostics
+                    )
+        except Exception as error:
+            return error if pending is None or isinstance(pending, Exception) else None
+        except BaseException as error:
+            return error
+        return None
 
     def _finish_lifetime(self, pending: BaseException | None) -> None:
         """Release the measurement after the cursor and transaction lock."""
@@ -477,15 +499,8 @@ class ChunkStream[RowT]:
         plan = self._plan
         if cursor is None or not isinstance(plan, RawPlan):
             return
-        control_flow = pending is not None and not isinstance(pending, Exception)
-        try:
-            with anyio.CancelScope(shield=True):
-                await self._transaction._complete_raw_cursor(cursor, plan)  # noqa: SLF001
-        except BaseException:
-            if not control_flow:
-                raise
-            return
-        if not control_flow:
+        await self._transaction._complete_raw_cursor(cursor, plan)  # noqa: SLF001
+        if pending is None or isinstance(pending, Exception):
             try:
                 with self._transaction._measure("materialization", plan.diagnostics):  # noqa: SLF001
                     plan.check_shape()
@@ -513,15 +528,16 @@ class ChunkStream[RowT]:
             )
             if not rows:
                 if isinstance(plan, RawPlan):
-                    await self._finish_raw()
+                    await self._settle_cursor()
                 raise StopAsyncIteration  # noqa: TRY301 - cleanup precedes iteration termination
-            logger.debug(
-                "%s fetch_chunks batch: %s params=%s rows=%d",
-                transaction.runtime.backend_family,
-                plan.diagnostics.sql,
-                transaction._format_bound_params(plan.diagnostics.params),  # noqa: SLF001
-                len(rows),
-            )
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(
+                    "%s fetch_chunks batch: %s params=%s rows=%d",
+                    transaction.runtime.backend_family,
+                    plan.diagnostics.sql,
+                    transaction._format_bound_params(plan.diagnostics.params),  # noqa: SLF001
+                    len(rows),
+                )
             # Application decoding stays outside the driver-error boundary, so a
             # validation failure does not become an ExecutionError.
             with transaction._measure("materialization", plan.diagnostics):  # noqa: SLF001
@@ -536,8 +552,48 @@ class ChunkStream[RowT]:
             if not isinstance(error, StopAsyncIteration):
                 self._failed = True
             if isinstance(plan, RawPlan):
-                await self._finish_raw(error)
+                await self._settle_cursor(error)
             raise
+
+
+async def _pending_transaction_cancellation() -> asyncio.CancelledError | None:
+    """Observe pending or queued cancellation before committing to cleanup."""
+    try:
+        # Yield in the calling task before starting shielded finalization.
+        # A queued scope cancellation may run before AnyIO delivers it.
+        await anyio.lowlevel.checkpoint()
+        await anyio.lowlevel.checkpoint_if_cancelled()
+    except asyncio.CancelledError as error:
+        return error
+    return None
+
+
+async def _join_transaction_cleanup(
+    task: asyncio.Task[BaseException | None], *, check_scope: bool
+) -> None:
+    """Settle owned cleanup before propagating cancellation or failure."""
+    cancellation: asyncio.CancelledError | None = None
+    cleanup_error: BaseException | None = None
+    with anyio.CancelScope(shield=True):
+        while True:
+            try:
+                cleanup_error = await asyncio.shield(task)
+                break
+            except asyncio.CancelledError as error:
+                if task.cancelled():
+                    raise
+                cancellation = error
+    if cancellation is not None:
+        raise cancellation
+    if check_scope and (cleanup_error is None or isinstance(cleanup_error, Exception)):
+        # Observe a scope cancellation deferred by the shield, regardless of
+        # whether cleanup succeeded. Driver evidence has already settled.
+        try:
+            await anyio.lowlevel.checkpoint_if_cancelled()
+        except asyncio.CancelledError as error:
+            raise error from cleanup_error
+    if cleanup_error is not None:
+        raise cleanup_error
 
 
 class _NestedTransaction(AbstractAsyncContextManager[None]):
@@ -579,31 +635,54 @@ class _NestedTransaction(AbstractAsyncContextManager[None]):
         if not transaction._nested_stack or transaction._nested_stack[-1] is not self:  # noqa: SLF001
             msg = "nested transaction contexts must exit once in stack order"
             raise TransactionStateError(msg)
-        with anyio.CancelScope(shield=True):
-            async with transaction._lock:  # noqa: SLF001
-                try:
-                    if not transaction._connection_reusable:  # noqa: SLF001
-                        if exc_type is not None:
-                            return
-                        msg = "nested transaction cannot release an unsafe connection"
-                        raise DatabaseRuntimeError(msg)  # noqa: TRY301 - stack cleanup must run
-                    if exc_type is not None or self.failed:
-                        await self._control("ROLLBACK TO SAVEPOINT")
-                    await self._control("RELEASE SAVEPOINT")
-                except Exception:
-                    if exc_type is None:
-                        raise
-                    logger.error(  # noqa: TRY400 - driver text may contain raw SQL values
-                        "nested transaction cleanup failed",
-                        extra={"backend": transaction.runtime.backend_family},
-                    )
-                finally:
-                    transaction._nested_stack.pop()  # noqa: SLF001
-                    if not transaction._nested_stack:  # noqa: SLF001
-                        transaction._nested_owner = None  # noqa: SLF001
-                if self.failed and exc_type is None:
-                    msg = "nested transaction rolled back after a caught constraint failure"
-                    raise TransactionStateError(msg)
+        pending = (
+            await _pending_transaction_cancellation() if exc_type is None else None
+        )
+        cleanup_type = type(pending) if pending is not None else exc_type
+        # Validate ownership in the caller, but let a retained task settle the
+        # savepoint before cancellation can unwind the enclosing context.
+        await _join_transaction_cleanup(
+            asyncio.create_task(self._finish(cleanup_type)),
+            check_scope=cleanup_type is None,
+        )
+        if pending is not None:
+            raise pending
+
+    async def _finish(
+        self, exc_type: type[BaseException] | None
+    ) -> BaseException | None:
+        try:
+            await self._close_savepoint(exc_type)
+        except BaseException as error:
+            return error
+        return None
+
+    async def _close_savepoint(self, exc_type: type[BaseException] | None) -> None:
+        transaction = self._transaction
+        async with transaction._lock:  # noqa: SLF001
+            try:
+                if not transaction._connection_reusable:  # noqa: SLF001
+                    if exc_type is not None:
+                        return
+                    msg = "nested transaction cannot release an unsafe connection"
+                    raise DatabaseRuntimeError(msg)  # noqa: TRY301 - stack cleanup must run
+                if exc_type is not None or self.failed:
+                    await self._control("ROLLBACK TO SAVEPOINT")
+                await self._control("RELEASE SAVEPOINT")
+            except Exception:
+                if exc_type is None:
+                    raise
+                logger.error(  # noqa: TRY400 - driver text may contain raw SQL values
+                    "nested transaction cleanup failed",
+                    extra={"backend": transaction.runtime.backend_family},
+                )
+            finally:
+                transaction._nested_stack.pop()  # noqa: SLF001
+                if not transaction._nested_stack:  # noqa: SLF001
+                    transaction._nested_owner = None  # noqa: SLF001
+            if self.failed and exc_type is None:
+                msg = "nested transaction rolled back after a caught constraint failure"
+                raise TransactionStateError(msg)
 
     def _check_access(self) -> None:
         """Reject foreign tasks and held cursors before waiting on the connection lock."""
@@ -701,6 +780,7 @@ class Transaction[FamilyT: BackendFamily]:
         self.mode: TransactionMode = mode
         self.read_only: bool | None = read_only
         self.isolation: IsolationLevel | None = isolation
+        self._started_isolation: IsolationLevel | None = None
         self._connection_reusable: bool = True
         self._raw_diagnostics: bool = False
         self._entering: bool = False
@@ -758,10 +838,11 @@ class Transaction[FamilyT: BackendFamily]:
                 )
                 lifetime.__enter__()
                 self._lifetime = lifetime
+                isolation = self.isolation
                 await self._run_driver_operation(
                     "transaction begin",
                     lambda: connection.begin(
-                        self.mode, read_only=self.read_only, isolation=self.isolation
+                        self.mode, read_only=self.read_only, isolation=isolation
                     ),
                 )
             except BaseException as error:
@@ -781,6 +862,7 @@ class Transaction[FamilyT: BackendFamily]:
                         msg, failure=self.runtime.classify_failure(error)
                     ) from error
                 raise
+            self._started_isolation = isolation
             self.connection = connection
             logger.debug("%s transaction begin", self.runtime.backend_family)
         except BaseException as error:
@@ -791,7 +873,7 @@ class Transaction[FamilyT: BackendFamily]:
         finally:
             self._entering = False
 
-    async def __aexit__(  # noqa: C901 - preserve cancellation and lease ownership together
+    async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
@@ -808,6 +890,11 @@ class Transaction[FamilyT: BackendFamily]:
             msg = "transaction is already closing or closed"
             raise TransactionClosedError(msg)
         owner_task = anyio.get_current_task().id
+        cancellation = (
+            await _pending_transaction_cancellation() if exc_type is None else None
+        )
+        if cancellation is not None:
+            exc_type, exc_value = type(cancellation), cancellation
 
         async def finish() -> BaseException | None:
             """Keep process-control failures in the caller, not a background Task."""
@@ -830,21 +917,9 @@ class Transaction[FamilyT: BackendFamily]:
         # Join owned cleanup even after repeated cancellation; its driver calls
         # retain their deadlines, and commit evidence settles before returning.
         self._close_task = asyncio.create_task(finish())
-        cancellation: asyncio.CancelledError | None = None
-        cleanup_error: BaseException | None = None
-        with anyio.CancelScope(shield=True):
-            while True:
-                try:
-                    cleanup_error = await asyncio.shield(self._close_task)
-                    break
-                except asyncio.CancelledError as error:
-                    if self._close_task.cancelled():
-                        raise
-                    cancellation = error
+        await _join_transaction_cleanup(self._close_task, check_scope=exc_type is None)
         if cancellation is not None:
             raise cancellation
-        if cleanup_error is not None:
-            raise cleanup_error
 
     async def _close(  # noqa: PLR0912 - retain lease ownership across all cleanup paths
         self, exc_type: type[BaseException] | None, *, owner_task: int
@@ -1139,6 +1214,15 @@ class Transaction[FamilyT: BackendFamily]:
             size=size,
         )
 
+    def _allow_buffered_limit(self) -> bool:
+        # MariaDB can turn plain reads into locking reads in SERIALIZABLE.
+        # Inherited session defaults are unknown, so preserve the full read.
+        return self._started_isolation in (
+            "read_uncommitted",
+            "read_committed",
+            "repeatable_read",
+        )
+
     @overload
     async def fetch_one[ScopeT, RowT](
         self,
@@ -1199,6 +1283,7 @@ class Transaction[FamilyT: BackendFamily]:
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="one",
                     validate=validate,
+                    allow_buffered_limit=self._allow_buffered_limit(),
                 )
                 self._validate_plan_backend(plan.backend)
             _, raw_rows = await self._execute_buffered(
@@ -1276,6 +1361,7 @@ class Transaction[FamilyT: BackendFamily]:
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="one_or_none",
                     validate=validate,
+                    allow_buffered_limit=self._allow_buffered_limit(),
                 )
                 self._validate_plan_backend(plan.backend)
             _, rows = await self._execute_buffered(
@@ -1592,14 +1678,15 @@ class Transaction[FamilyT: BackendFamily]:
                     await cursor.close()
 
         output = await self._run_query_operation(operation, collect, diagnostics)
-        logger.debug(
-            "%s %s executed: %s params=%s rows=%d",
-            self.runtime.backend_family,
-            operation,
-            diagnostics.sql,
-            self._format_bound_params(diagnostics.params),
-            len(output[1]),
-        )
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "%s %s executed: %s params=%s rows=%d",
+                self.runtime.backend_family,
+                operation,
+                diagnostics.sql,
+                self._format_bound_params(diagnostics.params),
+                len(output[1]),
+            )
         return output
 
     async def _run_query_operation[ResultT](
@@ -1714,7 +1801,10 @@ class Transaction[FamilyT: BackendFamily]:
             fingerprint = (
                 "raw"
                 if diagnostics.raw
-                else fingerprint_sql(self.runtime.backend_family, diagnostics.sql)
+                else fingerprint_sql(
+                    self.runtime.backend_family,
+                    diagnostics.identity_sql or diagnostics.sql,
+                )
             )
         return self._telemetry.measure(
             kind, fingerprint=fingerprint, succeeded=succeeded

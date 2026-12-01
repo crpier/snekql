@@ -333,9 +333,9 @@ async def _fetch_index_shapes(
             str(row[3]),
             int(row[4]),
         )
-        # origin 'c' marks an explicit CREATE INDEX; 'u'/'pk' indexes are
-        # implicit constraint artifacts snekql does not manage by name.
-        if origin != "c":
+        # Primary-key backing indexes are accounted for by column metadata.
+        # A UNIQUE constraint's autoindex still changes which writes succeed.
+        if origin not in {"c", "u"}:
             continue
         info_rows = await _fetch_rows(
             connection,

@@ -131,6 +131,8 @@ when deciding whether to reconcile or retry.
 query measurements. The v1 identifier is `v1:` followed by the SHA-256 digest of
 the backend name, a NUL separator, and exact parameterized SQL encoded as UTF-8.
 It never reads or formats `CompiledQuery.params`. It retains no SQL cache.
+An internal row cap for a MariaDB cardinality read does not change this
+identifier; it describes the query produced by the builder.
 
 Different bound values share a fingerprint when their SQL is identical. Backend,
 SQL spelling, identifiers, placeholder count, and compiler changes can change

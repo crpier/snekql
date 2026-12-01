@@ -36,3 +36,4 @@ class QueryDiagnostics:
     params: tuple[object, ...]
     sql: str
     raw: bool = False
+    identity_sql: str | None = None

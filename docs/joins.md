@@ -133,6 +133,10 @@ users_with_large_orders = sqlite.select(User).where(
 `in_subquery` and `not_in_subquery` require one selected column. `exists` and
 `not_exists` can use a SELECT with any result shape.
 
+MariaDB supports `limit()` and `offset()` in independent membership subqueries.
+A correlated membership subquery cannot use pagination on MariaDB; it raises
+`QueryCompilationError`. SQLite supports pagination in both cases.
+
 For one value from a subquery, use `scalar`:
 
 ```python

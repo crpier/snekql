@@ -195,7 +195,7 @@ def definition_and_consumer_ordering_keep_their_own_limits() -> None:
 
     assert_eq(
         compiled.sql,
-        'WITH "active" AS (SELECT "id" AS "id", 1 AS "__snekql_present" FROM "person" ORDER BY "id" ASC LIMIT ?) SELECT "active"."id" AS "id" FROM "active" ORDER BY "active"."id" DESC LIMIT ?',
+        'WITH "active" AS (SELECT "id" AS "id", 1 AS "__snekql_present" FROM "person" ORDER BY "person"."id" ASC LIMIT ?) SELECT "active"."id" AS "id" FROM "active" ORDER BY "active"."id" DESC LIMIT ?',
     )
     assert_eq(compiled.params, (3, 1))
 
