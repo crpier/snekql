@@ -317,13 +317,16 @@ class MembershipPredicate[OwnerT, FamilyT = Any](_PredicateNode[OwnerT, FamilyT]
         self,
         compiler: PredicateCompiler,
     ) -> tuple[str, tuple[object, ...]]:
-        if not self.values:
+        if not self.values and self.negated:
             msg = "IN predicates require at least one value"
             raise QueryCompilationError(msg)
         if any(value is None for value in self.values):
             msg = "IN predicate values cannot be None"
             raise QueryCompilationError(msg)
         rendered, operand_params = compiler.render_operand(self.operand)
+        if not self.values:
+            # Keep operand validation, but emit neither its SQL nor its bindings.
+            return "1 = 0", ()
         encode = compiler.value_encoder(self.operand)
         placeholders = ", ".join(compiler.placeholder for _ in self.values)
         operator = "NOT IN" if self.negated else "IN"
@@ -645,6 +648,21 @@ class Comparable[OwnerT, ValueT, ColumnValueT = ValueT, FamilyT = Any]:
             msg = "in_() values cannot be None"
             raise QueryConstructionError(msg)
         return MembershipPredicate(operand=self, values=values, negated=False)
+
+    def in_values(
+        self,
+        values: list[ValueT] | tuple[ValueT, ...] | set[ValueT] | frozenset[ValueT],
+        /,
+    ) -> Predicate[OwnerT, FamilyT]:
+        """Match one of these literal values, or match nothing if empty."""
+        if not isinstance(values, (list, tuple, set, frozenset)):
+            msg = "in_values() requires a list, tuple, set, or frozenset"
+            raise QueryConstructionError(msg)
+        candidates = tuple(values)
+        if any(candidate is None for candidate in candidates):
+            msg = "in_values() values cannot be None"
+            raise QueryConstructionError(msg)
+        return MembershipPredicate(operand=self, values=candidates, negated=False)
 
     @overload
     def not_in(self, value: ValueT, /) -> Predicate[OwnerT, FamilyT]: ...
