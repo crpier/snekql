@@ -16,6 +16,7 @@ from benchmarks.agent_eval.grade import (
     _cases,
     _need,
 )
+from benchmarks.agent_eval.grade import instrument_sqlite as _instrument
 
 TASK = "allocation_ledger"
 SCALE_TASK = "allocation_scale"
@@ -509,20 +510,6 @@ def _frozen_journal_pagination(fixture: _Fixture) -> None:
             (TENANT, "a"),
         ).fetchall()
         _need(normalized, [(3,)])
-
-
-def _instrument(api: API, name: str, *args: Any, limits: dict[str, int]) -> Any:
-    [actual] = api.client(api.db, ("__bench_sqlite_io__", name, *args))
-    if "result" not in actual:
-        message = f"{name} failed: {actual!r}"
-        raise ContractMismatchError(message)
-    counts = actual.get("io", {})
-    for metric, cap in limits.items():
-        count = counts.get(metric)
-        if type(count) is not int or not 0 < count <= cap:
-            message = f"{name}: expected at most {cap} SQLite {metric}, got {count}"
-            raise ContractMismatchError(message)
-    return actual["result"]
 
 
 def _archive(api: API) -> None:

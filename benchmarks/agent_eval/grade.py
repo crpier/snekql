@@ -85,6 +85,20 @@ class API:
         _need(self.one("get_stock", tenant, sku), quantity)
 
 
+def instrument_sqlite(api: API, name: str, *args: Any, limits: dict[str, int]) -> Any:
+    [actual] = api.client(api.db, ("__bench_sqlite_io__", name, *args))
+    if "result" not in actual:
+        message = f"{name} failed: {actual!r}"
+        raise ContractMismatchError(message)
+    counts = actual.get("io", {})
+    for metric, cap in limits.items():
+        count = counts.get(metric)
+        if type(count) is not int or not 0 < count <= cap:
+            message = f"{name}: expected at most {cap} SQLite {metric}, got {count}"
+            raise ContractMismatchError(message)
+    return actual["result"]
+
+
 def _inventory(api: API) -> None:
     _need(api.one("initialize"), None)
     _need(api.one("set_stock", "A'cme", "ink", 5), None)

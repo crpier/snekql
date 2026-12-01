@@ -75,9 +75,18 @@ def _query(event, start, stop):
     return query.where(Talk.event.eq(event)).order_by(Talk.code.asc())
 
 
+def _direct_window(fact, event, start, stop):
+    return fact.event.eq(event) & fact.tick.gte(start) & fact.tick.lt(stop)
+
+
 async def session_report(db, event, start, stop):
     async with await _open(db) as database:
         async with database.transaction() as tx:
+            if _FAULT == "python_full_facts":
+                codes = await tx.fetch_all(sqlite.select(Talk.code).where(Talk.event.eq(event)).order_by(Talk.code.asc()))
+                visits = await tx.fetch_all(sqlite.select(Visit.code).where(_direct_window(Visit, event, start, stop)))
+                feedback = await tx.fetch_all(sqlite.select(Feedback.code, Feedback.rating).where(_direct_window(Feedback, event, start, stop)))
+                return _fold_in_python(codes, visits, feedback)
             rows = [row.model_dump() for row in await tx.fetch_all(_query(event,start,stop))]
     if _FAULT == "null_to_zero":
         for row in rows:

@@ -13,6 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from statistics import median
@@ -53,6 +54,7 @@ from benchmarks.agent_eval.grade import (
 )
 from benchmarks.agent_eval.manifest import TASK as MANIFEST
 from benchmarks.agent_eval.manifest import evaluate_manifest
+from benchmarks.agent_eval.session_report import SCALE_TASK as SESSION_SCALE
 from benchmarks.agent_eval.session_report import TASK as SESSION_REPORT
 from benchmarks.agent_eval.session_report import evaluate_sessions
 from benchmarks.agent_eval.status_upgrade import (
@@ -82,9 +84,11 @@ SUITES = {
     "greenfield-skew": (ALLOCATION_SKEW,),
     "greenfield-schema": (MANIFEST,),
     "greenfield-report": (SESSION_REPORT,),
+    "greenfield-report-scale": (SESSION_SCALE,),
     "greenfield-expanded": (MANIFEST, SESSION_REPORT),
 }
 _EXTRA_CONTROLS = {
+    SESSION_SCALE: (("python_full_facts", {"bounded_fact_transfers"}),),
     MANIFEST: (
         ("missing_fk", {"database_enforced_relationships"}),
         ("separate_commit", {"atomic_rejection_and_retry"}),
@@ -104,6 +108,7 @@ _FIXTURE_GRADERS = {
     STATUS_UPGRADE: evaluate_status_upgrade,
     MANIFEST: evaluate_manifest,
     SESSION_REPORT: evaluate_sessions,
+    SESSION_SCALE: partial(evaluate_sessions, bounded=True),
 }
 _WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
@@ -264,6 +269,9 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
 
 
 def _prepare(workspace: Path, trial: Trial) -> str:
+    if trial.task == SESSION_SCALE:
+        base = stage_workspace(workspace, SESSION_REPORT, trial.stack)
+        return base + "\n" + (ASSETS / f"{SESSION_SCALE}.md").read_text()
     if trial.task in _SCALED_TASKS:
         return stage_scale_workspace(
             workspace, trial.stack, skewed=trial.task == ALLOCATION_SKEW
@@ -275,9 +283,9 @@ def _prepare(workspace: Path, trial: Trial) -> str:
 
 def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") -> None:
     if trial.task in _EXTRA_CONTROLS:
-        common = ASSETS / f"reference-{trial.task}-common.py.txt"
-        shared = common.read_text() if common.is_file() else ""
-        stack = (ASSETS / f"reference-{trial.task}-{trial.stack}.py.txt").read_text()
+        source = SESSION_REPORT if trial.task == SESSION_SCALE else trial.task
+        shared = (ASSETS / f"reference-{source}-common.py.txt").read_text()
+        stack = (ASSETS / f"reference-{source}-{trial.stack}.py.txt").read_text()
         with (workspace / "app.py").open("a") as stream:
             stream.write(f"\n\n_FAULT = {fault!r}\n\n{shared}\n\n{stack}")
         return
@@ -551,12 +559,15 @@ def summarize(reports: list[Report], *, replicates: int = REPLICATES) -> Report:
         else ("stack", STACKS)
     )
     by_arm = {}
+    by_task: dict[str, dict[str, Report]] = {}
     extremes = {}
+    tasks = tuple(dict.fromkeys(row["task"] for row in reports))
     for arm in arms:
         arm_rows = [row for row in reports if row[key] == arm]
         by_arm[arm] = _summarize_arm(arm_rows)
-        for task in dict.fromkeys(row["task"] for row in arm_rows):
+        for task in tasks:
             rows = [row for row in arm_rows if row["task"] == task]
+            by_task.setdefault(task, {})[arm] = _summarize_arm(rows)
             if len(rows) == replicates and all(
                 row["status"] == "submitted" for row in rows
             ):
@@ -565,7 +576,7 @@ def summarize(reports: list[Report], *, replicates: int = REPLICATES) -> Report:
                     extremes[f"{task}/{arm}"] = (
                         "ceiling candidate" if passes else "floor candidate"
                     )
-    result = {f"by_{key}": by_arm, "calibration_flags": extremes}
+    result = {f"by_{key}": by_arm, "by_task": by_task, "calibration_flags": extremes}
     if docs_experiment:
         result["docs_pairs"] = _docs_pair_deltas(reports)
     return result

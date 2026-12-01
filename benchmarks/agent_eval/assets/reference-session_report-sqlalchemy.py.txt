@@ -68,8 +68,17 @@ def _query(event, start, stop):
     return query.where(Talk.event == event).order_by(Talk.code)
 
 
+def _direct_window(fact, event, start, stop):
+    return and_(fact.event == event, fact.tick >= start, fact.tick < stop)
+
+
 async def session_report(db, event, start, stop):
     async with _engine(db) as engine, async_sessionmaker(engine)() as session:
+        if _FAULT == "python_full_facts":
+            codes = await session.scalars(select(Talk.code).where(Talk.event == event).order_by(Talk.code))
+            visits = await session.scalars(select(Visit.code).where(_direct_window(Visit, event, start, stop)))
+            feedback = await session.execute(select(Feedback.code, Feedback.rating).where(_direct_window(Feedback, event, start, stop)))
+            return _fold_in_python(codes, visits, feedback)
         rows = [dict(row) for row in (await session.execute(_query(event,start,stop))).mappings()]
     if _FAULT == "null_to_zero":
         for row in rows:

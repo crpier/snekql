@@ -148,8 +148,17 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
   --suite greenfield-report --model openai/gpt-6.1-terra --replicates 2 --jobs 2
 ```
 
-`greenfield-expanded` schedules both new tasks as separate sessions under the
-same 240-second per-attempt cap. The ledger remains a separate calibration.
+`greenfield-report-scale` is a separate revision that adds a [12-row transfer
+cap](assets/session_report_scale.md) for a report with hundreds of facts. It
+accepts any query plan meeting the bound. Both database-aggregate references
+pass its six groups; both full-fact Python controls pass the first five and
+fail the transfer group. This measures driver transfers, not scanned rows,
+DB execution time, or agent latency.
+
+`greenfield-expanded` schedules both behavior-only new tasks as separate sessions under the
+same 240-second per-attempt cap. Read `summary.by_task` for comparisons; pooled
+stack totals are accounting, not an interchangeable task score. The ledger
+remains a separate calibration.
 See the [greenfield coverage plan](greenfield-coverage.md) for additional
 Astra-designed tasks and the controlled backend follow-up.
 

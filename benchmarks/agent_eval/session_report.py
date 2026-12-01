@@ -11,10 +11,12 @@ from benchmarks.agent_eval.grade import (
     Client,
     _cases,
     _need,
+    instrument_sqlite,
     sqlite_fixture,
 )
 
 TASK = "session_report"
+SCALE_TASK = "session_report_scale"
 
 
 def _talks(con: sqlite3.Connection, *rows: tuple[int, int, int]) -> None:
@@ -57,7 +59,26 @@ def _report(
     _need(api.one("session_report", event, start, stop), expected)
 
 
-def evaluate_sessions(client: Client, data: Path) -> list[Check]:
+def _assert_fact_transfer_budget(api: API, data: Path) -> None:
+    with sqlite_fixture(data, api.db) as con:
+        _talks(con, (1, 7, 40), (2, 7, 41))
+        _visits(con, *((id_, 7, 40, 4) for id_ in range(1, 301)))
+        _feedback(
+            con,
+            *((id_, 7, 40, 4, None if id_ % 3 == 0 else 4) for id_ in range(1, 211)),
+        )
+    _need(
+        instrument_sqlite(api, "session_report", 7, 0, 10, limits={"rows": 12}),
+        [
+            {"code": 40, "visits": 300, "responses": 210, "rating_total": 560},
+            {"code": 41, "visits": 0, "responses": 0, "rating_total": None},
+        ],
+    )
+
+
+def evaluate_sessions(
+    client: Client, data: Path, *, bounded: bool = False
+) -> list[Check]:
     def start(name: str) -> API:
         api = API(client, name)
         _need(api.one("initialize"), None)
@@ -112,10 +133,14 @@ def evaluate_sessions(client: Client, data: Path) -> list[Check]:
         with sqlite_fixture(data, api.db) as con:
             _need(_snapshot(con), before)
 
+    def bounded_fact_transfers() -> None:
+        _assert_fact_transfer_budget(start("bounded-facts"), data)
+
     return _cases(
         population_and_isolation,
         independent_child_totals,
         nullable_rating_total,
         half_open_windows,
         repeatable_install_and_pure_read,
+        *((bounded_fact_transfers,) if bounded else ()),
     )

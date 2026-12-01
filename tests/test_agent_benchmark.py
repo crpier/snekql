@@ -247,10 +247,14 @@ def conference_report_rejects_constant_empty_results_against_independent_facts()
 
     with TemporaryDirectory() as temp:
         folder = Path(temp)
-        checks = evaluate_sessions(no_report, folder)
+        checks = evaluate_sessions(no_report, folder, bounded=True)
     results = {case.name: case for case in checks}
     assert_eq(results["independent_child_totals"].passed, False)
     assert_eq("visits" in results["independent_child_totals"].detail, True)
+    assert_eq(results["bounded_fact_transfers"].passed, False)
+    assert_eq(
+        "12 SQLite rows, got None" in results["bounded_fact_transfers"].detail, True
+    )
 
 
 @test(mark="fast")
@@ -335,6 +339,32 @@ def candidate_guide_is_mounted_read_only_only_in_the_agent_tool() -> None:
     assert_eq(
         "/quickstart.md" in treatment.command("python", data=Path("/grading")), False
     )
+
+
+@test(mark="fast")
+def expanded_suite_keeps_per_task_outcomes_distinct_from_pooled_outcomes() -> None:
+    def outcome(task: str, *, passed: bool) -> dict[str, Any]:
+        return {
+            "task": task,
+            "stack": "snekql",
+            "replicate": 1,
+            "status": "submitted",
+            "seconds": 10.0,
+            "saved_workspace_pass": passed,
+            "behavior_pass": passed,
+            "usage": {"cost_usd": {"total": 0.125}, "complete": True},
+        }
+
+    report = summarize(
+        [
+            outcome("receiving_manifest", passed=True),
+            outcome("session_report", passed=False),
+        ]
+    )
+    assert_eq(report["by_stack"]["snekql"]["behavior_passes"], 1)
+    cells = report["by_task"]
+    assert_eq(cells["receiving_manifest"]["snekql"]["behavior_passes"], 1)
+    assert_eq(cells["session_report"]["snekql"]["behavior_passes"], 0)
 
 
 @test(mark="fast")
