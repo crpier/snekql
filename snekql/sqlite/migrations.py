@@ -521,6 +521,16 @@ async def _execute(
     await cursor.close()
 
 
+async def _main_data_version(connection: Connection) -> int | None:
+    """Read SQLite's same-connection marker for commits by other connections."""
+    cursor = await connection.execute("PRAGMA main.data_version")
+    try:
+        row = await cursor.fetchone()
+        return int(row[0]) if row is not None else None
+    finally:
+        await cursor.close()
+
+
 async def _fetch_history(connection: Connection) -> tuple[MigrationRecord, ...]:
     cursor = await connection.execute(_SELECT_HISTORY_SQL, ())
     try:
@@ -810,29 +820,37 @@ async def apply_sqlite_migrations(
     already_applied: list[str] = []
     already_applied_names: set[str] = set()
     legacy_adopted = False
+    last_version: int | None = None
+    applied_count = 0
     while True:
         transaction_started = False
         try:
             await _begin_immediate(connection, busy_retry_policy)
             transaction_started = True
-            legacy_adopted = (
-                await _ensure_v2_history(
-                    connection,
-                    migrations,
-                    adopt_legacy=adopt_legacy,
+            # Compare only on this connection, with the writer lock held. Our
+            # own commits don't change this marker, and each local unit may
+            # only extend the validated history by one confirmed row.
+            version = await _main_data_version(connection)
+            if version is None or version != last_version:
+                legacy_adopted = (
+                    await _ensure_v2_history(
+                        connection,
+                        migrations,
+                        adopt_legacy=adopt_legacy,
+                    )
+                    or legacy_adopted
                 )
-                or legacy_adopted
-            )
-            history = await _fetch_history(connection)
-            validate_history_prefix(history, migrations)
-            for record in history:
-                if (
-                    record.name not in applied_names
-                    and record.name not in already_applied_names
-                ):
-                    already_applied.append(record.name)
-                    already_applied_names.add(record.name)
-            if len(history) == len(migrations):
+                history = await _fetch_history(connection)
+                validate_history_prefix(history, migrations)
+                applied_count = len(history)
+                for record in history:
+                    if (
+                        record.name not in applied_names
+                        and record.name not in already_applied_names
+                    ):
+                        already_applied.append(record.name)
+                        already_applied_names.add(record.name)
+            if applied_count == len(migrations):
                 await _commit(connection)
                 transaction_started = False
                 connection_state.reusable = True
@@ -842,7 +860,7 @@ async def apply_sqlite_migrations(
                     legacy_adopted=legacy_adopted,
                 )
 
-            migration = migrations[len(history)]
+            migration = migrations[applied_count]
             await _apply_body(connection, migration, connection_state)
             await _record_history(connection, migration)
             try:
@@ -851,6 +869,8 @@ async def apply_sqlite_migrations(
                 msg = f"could not commit migration {migration.name!r}"
                 raise MigrationError(msg) from e
             transaction_started = False
+            last_version = version
+            applied_count += 1
             applied.append(migration.name)
             applied_names.add(migration.name)
             logger.debug("migration %r applied", migration.name)
