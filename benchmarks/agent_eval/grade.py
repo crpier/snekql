@@ -1,8 +1,11 @@
 """Independent contract groups. The participant process receives calls, not these tests."""
 
 import json
-from collections.abc import Callable, Sequence
+import sqlite3
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 Call = tuple[Any, ...]
@@ -28,6 +31,20 @@ class Check:
 
 class ContractMismatchError(Exception):
     """A submitted artifact did not satisfy an observable requirement."""
+
+
+@contextmanager
+def sqlite_fixture(data: Path, name: str) -> Iterator[sqlite3.Connection]:
+    """Independent SQLite client for publishing and checking interchange fixtures."""
+    try:
+        with closing(
+            sqlite3.connect(data / f"{name}.db", isolation_level=None)
+        ) as connection:
+            connection.execute("PRAGMA foreign_keys=ON")
+            yield connection
+    except sqlite3.DatabaseError as exc:
+        message = f"Independent SQLite operation failed: {exc}"
+        raise ContractMismatchError(message) from exc
 
 
 def _need(actual: object, expected: object) -> None:

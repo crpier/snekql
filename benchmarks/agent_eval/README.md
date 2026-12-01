@@ -129,6 +129,30 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
 This first implementation is SQLite-only. A MariaDB version must use a real
 isolated server and run references and controls there before being scored.
 
+## Greenfield query composition
+
+`greenfield-report` adds a [conference-session report](assets/session_report.md).
+An event can reuse talk codes from another event; visits and feedback are
+independent child sets, unrated feedback counts as a response, and an absent
+rating total is not numeric zero. The public contract admits correlated scalar
+aggregates, pre-aggregation, or batched grouped reads. The references exercise
+snekql named projections with nullable scalar bindings vs async SQLAlchemy's
+labeled result mappings. Each grader checks event scope and ordering, aggregate
+fan-out, NULL vs zero, half-open windows and idempotent install/read purity.
+Both references pass all five groups; two controls distinguish the fan-out bug
+from mapping all missing sums to zero.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite greenfield-report
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/report-run \
+  --suite greenfield-report --model openai/gpt-6.1-terra --replicates 2 --jobs 2
+```
+
+`greenfield-expanded` schedules both new tasks as separate sessions under the
+same 240-second per-attempt cap. The ledger remains a separate calibration.
+See the [greenfield coverage plan](greenfield-coverage.md) for additional
+Astra-designed tasks and the controlled backend follow-up.
+
 ## Independent code grades (GPT-6.2 Astra)
 
 Grade saved code after private behavioral evaluation, in a separate output

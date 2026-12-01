@@ -1,6 +1,3 @@
-_FAULT = ""
-
-
 def _products(lines):
     seen = {}
     if not isinstance(lines, list) or not lines:

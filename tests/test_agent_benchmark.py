@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,6 +15,7 @@ from benchmarks.agent_eval.environment import Sandbox
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
 from benchmarks.agent_eval.manifest import evaluate_manifest
 from benchmarks.agent_eval.pilot import SEED, SUITES, schedule, summarize
+from benchmarks.agent_eval.session_report import evaluate_sessions
 from benchmarks.agent_eval.status_upgrade import evaluate_status_upgrade
 from benchmarks.agent_eval.usage import measure_usage
 
@@ -221,6 +224,33 @@ def receiving_manifest_requires_database_enforced_schema() -> None:
     groups = {case.name: case for case in report}
     assert_eq(groups["database_enforced_relationships"].passed, False)
     assert_eq(groups["named_totals"].passed, False)
+
+
+@test(mark="fast")
+def conference_report_rejects_constant_empty_results_against_independent_facts() -> (
+    None
+):
+    def no_report(db: str, *calls: Call) -> list[Result]:
+        results = []
+        for call in calls:
+            if call[0] == "initialize":
+                with closing(sqlite3.connect(folder / f"{db}.db")) as conn:
+                    conn.executescript("""
+                        CREATE TABLE IF NOT EXISTS talk (id, event, code);
+                        CREATE TABLE IF NOT EXISTS visit (id, event, code, tick);
+                        CREATE TABLE IF NOT EXISTS feedback (id, event, code, tick, rating);
+                    """)
+                results.append({"result": None})
+            else:
+                results.append({"result": []})
+        return results
+
+    with TemporaryDirectory() as temp:
+        folder = Path(temp)
+        checks = evaluate_sessions(no_report, folder)
+    results = {case.name: case for case in checks}
+    assert_eq(results["independent_child_totals"].passed, False)
+    assert_eq("visits" in results["independent_child_totals"].detail, True)
 
 
 @test(mark="fast")

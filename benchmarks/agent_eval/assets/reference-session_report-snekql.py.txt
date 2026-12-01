@@ -1,0 +1,85 @@
+from pathlib import Path
+from typing import ClassVar
+
+from pydantic import BaseModel
+from snekql import sqlite
+
+
+class Talk[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "talk"
+    __row_type__: ClassVar[sqlite.ReadType[Talk[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    event: sqlite.Col[int] = sqlite.Integer()
+    code: sqlite.Col[int] = sqlite.Integer()
+
+
+class Visit[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "visit"
+    __row_type__: ClassVar[sqlite.ReadType[Visit[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    event: sqlite.Col[int] = sqlite.Integer()
+    code: sqlite.Col[int] = sqlite.Integer()
+    tick: sqlite.Col[int] = sqlite.Integer()
+
+
+class Feedback[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "feedback"
+    __row_type__: ClassVar[sqlite.ReadType[Feedback[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    event: sqlite.Col[int] = sqlite.Integer()
+    code: sqlite.Col[int] = sqlite.Integer()
+    tick: sqlite.Col[int] = sqlite.Integer()
+    rating: sqlite.Col[int | None] = sqlite.Integer()
+
+
+class ReportRow(BaseModel):
+    code: int
+    visits: int | None
+    responses: int | None
+    rating_total: int | None
+
+
+async def _open(db):
+    return await sqlite.Database.initialize(sqlite.Config(database=Path(db)))
+
+
+async def initialize(db):
+    async with await _open(db) as database:
+        async with database.transaction(mode="immediate") as tx:
+            for ddl in (
+                "CREATE TABLE IF NOT EXISTS talk (id INTEGER PRIMARY KEY, event INTEGER NOT NULL, code INTEGER NOT NULL, UNIQUE(event,code))",
+                "CREATE TABLE IF NOT EXISTS visit (id INTEGER PRIMARY KEY, event INTEGER NOT NULL, code INTEGER NOT NULL, tick INTEGER NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, event INTEGER NOT NULL, code INTEGER NOT NULL, tick INTEGER NOT NULL, rating INTEGER)",
+            ):
+                await tx.execute(sqlite.raw(ddl))
+
+
+def _in_window(fact, start, stop):
+    return fact.event.eq_col(Talk.event) & fact.code.eq_col(Talk.code) & fact.tick.gte(start) & fact.tick.lt(stop)
+
+
+def _query(event, start, stop):
+    visit = _in_window(Visit, start, stop)
+    feedback = _in_window(Feedback, start, stop)
+    if _FAULT == "join_fanout":
+        query = sqlite.select(Talk).left_join(Visit, on=visit).left_join(Feedback, on=feedback).project(
+            ReportRow, code=Talk.code, visits=Visit.id.count(), responses=Feedback.id.count(), rating_total=Feedback.rating.sum()
+        ).group_by(Talk.code)
+    else:
+        query = sqlite.select(Talk).project(
+            ReportRow, code=Talk.code,
+            visits=sqlite.scalar(sqlite.select(Visit.id.count()).where(visit)),
+            responses=sqlite.scalar(sqlite.select(Feedback.id.count()).where(feedback)),
+            rating_total=sqlite.scalar(sqlite.select(Feedback.rating.sum()).where(feedback)),
+        )
+    return query.where(Talk.event.eq(event)).order_by(Talk.code.asc())
+
+
+async def session_report(db, event, start, stop):
+    async with await _open(db) as database:
+        async with database.transaction() as tx:
+            rows = [row.model_dump() for row in await tx.fetch_all(_query(event,start,stop))]
+    if _FAULT == "null_to_zero":
+        for row in rows:
+            row["rating_total"] = row["rating_total"] or 0
+    return rows

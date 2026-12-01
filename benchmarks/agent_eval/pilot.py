@@ -53,6 +53,8 @@ from benchmarks.agent_eval.grade import (
 )
 from benchmarks.agent_eval.manifest import TASK as MANIFEST
 from benchmarks.agent_eval.manifest import evaluate_manifest
+from benchmarks.agent_eval.session_report import TASK as SESSION_REPORT
+from benchmarks.agent_eval.session_report import evaluate_sessions
 from benchmarks.agent_eval.status_upgrade import (
     TASK as STATUS_UPGRADE,
 )
@@ -79,9 +81,30 @@ SUITES = {
     "greenfield-scale": (ALLOCATION_SCALE,),
     "greenfield-skew": (ALLOCATION_SKEW,),
     "greenfield-schema": (MANIFEST,),
+    "greenfield-report": (SESSION_REPORT,),
+    "greenfield-expanded": (MANIFEST, SESSION_REPORT),
+}
+_EXTRA_CONTROLS = {
+    MANIFEST: (
+        ("missing_fk", {"database_enforced_relationships"}),
+        ("separate_commit", {"atomic_rejection_and_retry"}),
+        ("wrong_site_report", {"named_totals"}),
+    ),
+    SESSION_REPORT: (
+        ("join_fanout", {"independent_child_totals", "half_open_windows"}),
+        (
+            "null_to_zero",
+            {"population_and_isolation", "nullable_rating_total", "half_open_windows"},
+        ),
+    ),
 }
 _SCALED_TASKS = (ALLOCATION_SCALE, ALLOCATION_SKEW)
 _LEDGER_TASKS = (ALLOCATION_LEDGER, *_SCALED_TASKS)
+_FIXTURE_GRADERS = {
+    STATUS_UPGRADE: evaluate_status_upgrade,
+    MANIFEST: evaluate_manifest,
+    SESSION_REPORT: evaluate_sessions,
+}
 _WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
 
@@ -118,13 +141,12 @@ def schedule(
         arms = list(STACKS)
         randomizer.shuffle(arms)
         trials.extend(Trial(task, stack, replicate) for stack in arms)
-    if (
-        replicates > 1
-        and tasks in ((ALLOCATION_SCALE,), (ALLOCATION_SKEW,), (MANIFEST,))
-        and len({trial.stack for trial in trials[::2]}) == 1
-    ):
-        middle = len(trials) // 4 * 2
-        trials[middle : middle + 2] = reversed(trials[middle : middle + 2])
+    if replicates > 1:
+        for task in (*_SCALED_TASKS, *_EXTRA_CONTROLS):
+            paired = [i for i in range(0, len(trials), 2) if trials[i].task == task]
+            if paired and len({trials[i].stack for i in paired}) == 1:
+                middle = paired[len(paired) // 2]
+                trials[middle : middle + 2] = reversed(trials[middle : middle + 2])
     return trials
 
 
@@ -207,10 +229,9 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
         return evaluate_allocation_ledger(
             client, data, bounded=task in _SCALED_TASKS, skewed=task == ALLOCATION_SKEW
         )
-    if task == STATUS_UPGRADE:
-        return evaluate_status_upgrade(client, data)
-    if task == MANIFEST:
-        return evaluate_manifest(client, data)
+    fixture_grader = _FIXTURE_GRADERS.get(task)
+    if fixture_grader is not None:
+        return fixture_grader(client, data)
     if task == "reservations":
         return grade_reservations(client)
 
@@ -253,17 +274,12 @@ def _prepare(workspace: Path, trial: Trial) -> str:
 
 
 def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") -> None:
-    if trial.task == MANIFEST:
-        common = (ASSETS / f"reference-{MANIFEST}-common.py.txt").read_text()
-        stack = (ASSETS / f"reference-{MANIFEST}-{trial.stack}.py.txt").read_text()
-        app = workspace / "app.py"
-        with app.open("a") as stream:
-            stream.write(
-                "\n\n"
-                + common.replace('_FAULT = ""', f"_FAULT = {fault!r}")
-                + "\n\n"
-                + stack
-            )
+    if trial.task in _EXTRA_CONTROLS:
+        common = ASSETS / f"reference-{trial.task}-common.py.txt"
+        shared = common.read_text() if common.is_file() else ""
+        stack = (ASSETS / f"reference-{trial.task}-{trial.stack}.py.txt").read_text()
+        with (workspace / "app.py").open("a") as stream:
+            stream.write(f"\n\n_FAULT = {fault!r}\n\n{shared}\n\n{stack}")
         return
     if trial.task in _LEDGER_TASKS:
         install_allocation_reference(
@@ -323,14 +339,8 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
         for task in tasks:
             for stack in STACKS:
                 variants: list[tuple[str, set[str]]] = [("reference", set())]
-                if task == MANIFEST:
-                    variants.extend(
-                        [
-                            ("missing_fk", {"database_enforced_relationships"}),
-                            ("separate_commit", {"atomic_rejection_and_retry"}),
-                            ("wrong_site_report", {"named_totals"}),
-                        ]
-                    )
+                if task in _EXTRA_CONTROLS:
+                    variants.extend(_EXTRA_CONTROLS[task])
                 else:
                     variants.append(("mutant", expected_mutant_failures[task]))
                 for variant, expected in variants:

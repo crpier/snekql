@@ -2,8 +2,6 @@
 
 import sqlite3
 from collections import defaultdict
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -15,22 +13,10 @@ from benchmarks.agent_eval.grade import (
     _cases,
     _need,
 )
+from benchmarks.agent_eval.grade import sqlite_fixture as _database
 
 TASK = "receiving_manifest"
 CATALOG = [(7, 10), (7, 20), (7, 40), (8, 10), (8, 30)]
-
-
-@contextmanager
-def _database(data: Path, name: str) -> Iterator[sqlite3.Connection]:
-    try:
-        with closing(
-            sqlite3.connect(data / f"{name}.db", isolation_level=None)
-        ) as connection:
-            connection.execute("PRAGMA foreign_keys=ON")
-            yield connection
-    except sqlite3.DatabaseError as exc:
-        message = f"Independent SQLite operation failed: {exc}"
-        raise ContractMismatchError(message) from exc
 
 
 def _start(client: Client, data: Path, name: str) -> API:
