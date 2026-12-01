@@ -20,6 +20,7 @@ lazy from typing import (
     TypeAliasType,
     TypeForm,
     TypeVar,
+    Union,
     cast,
     evaluate_forward_ref,
     get_args,
@@ -184,8 +185,30 @@ def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
         return value
 
 
-def _complete_alias_defaults(annotation: object) -> object:
-    """Make default arguments explicit before building a Pydantic adapter."""
+def _complete_alias_defaults(annotation: object, remaining: int = 64) -> object:
+    """Make scalar alias defaults explicit, preserving field-level wrappers."""
+    if remaining <= 0:
+        return annotation
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        payload, *metadata = get_args(annotation)
+        resolved = _complete_alias_defaults(payload, remaining - 1)
+        return annotation if payload is resolved else Annotated[(resolved, *metadata)]
+    if origin is UnionType:
+        alternatives = get_args(annotation)
+        resolved = tuple(
+            _complete_alias_defaults(item, remaining - 1) for item in alternatives
+        )
+        if any(
+            before is not after
+            for before, after in zip(alternatives, resolved, strict=True)
+        ):
+            return Union[resolved]  # noqa: UP007 - union of a runtime tuple of types
+        return annotation
+    return _specialize_defaulted_alias(annotation)
+
+
+def _specialize_defaulted_alias(annotation: object) -> object:
     alias = _alias_origin(annotation)
     if alias is None:
         return annotation

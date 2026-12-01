@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, ClassVar, Literal
 
@@ -300,6 +301,73 @@ async def json_payload_omits_computed_keys_that_would_be_read_as_extra_input(
                 "ordinary_record": {"n": 3, "twice": 6},
             },
         )
+
+
+@test(mark="medium")
+async def dataclass_json_round_trip_with_nested_json() -> None:
+    @dataclass
+    class Point:
+        x: int
+        labels: list[Json[int]]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        payload: sqlite.Col[Json[Point]] = sqlite.Text()
+
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        value = Point(x=1, labels=[2])
+        await tx.execute(sqlite.insert(Entry(payload=value)))
+        assert_eq(await tx.fetch_one(sqlite.select(Entry.payload)), value)
+        assert_eq(
+            await tx.fetch_one(sqlite.select(Entry.payload), validate=False),
+            {"x": 1, "labels": ["2"]},
+        )
+
+
+@test(mark="medium")
+async def tagged_union_round_trip_uses_serialized_discriminator_key() -> None:
+    class Cat(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True)
+        kind: Literal["cat"] = Field(serialization_alias="species")
+        lives: int
+
+    class Dog(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True)
+        kind: Literal["dog"] = Field(serialization_alias="species")
+        tricks: int
+
+    type Pet = Annotated[Cat | Dog, Field(discriminator="kind")]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+        payload: sqlite.Col[Json[Pet]] = sqlite.Text()
+
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(sqlite.insert(Entry(id=1, payload=Cat(kind="cat", lives=9))))
+        await tx.execute(sqlite.insert(Entry(id=2, payload=Dog(kind="dog", tricks=2))))
+        query = sqlite.select(Entry.payload).order_by(Entry.id.asc())
+        assert_eq(
+            await tx.fetch_all(query, validate=False),
+            [{"species": "cat", "lives": 9}, {"species": "dog", "tricks": 2}],
+        )
+        assert_eq(
+            await tx.fetch_all(query),
+            [Cat(kind="cat", lives=9), Dog(kind="dog", tricks=2)],
+        )
+        await tx.execute(
+            sqlite.raw(
+                "UPDATE entry SET payload = ? WHERE id = 1",
+                params=('{"kind":"cat","lives":8}',),
+            )
+        )
+        assert_eq(await tx.fetch_one(query.limit(1)), Cat(kind="cat", lives=8))
 
 
 @test(mark="medium")

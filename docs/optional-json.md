@@ -20,6 +20,9 @@ Type-alias resolution beyond the existing resolver is not expanded here.
 Validated reads prefer each field's serialized key: its Python name by default,
 or its serialization alias when `serialize_by_alias=True`. If the serialized
 key is absent, validation aliases and field names still work as fallbacks.
+For a union with `Field(discriminator="...")`, use a consistent serialized
+key for the discriminator across variants. Validated reads use that key to
+select the variant before validating its fields.
 
 Round-trip serialization is used for payload types with nested `Json` values,
 so those values are written as JSON strings for the nested parser. For other
