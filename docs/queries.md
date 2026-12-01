@@ -95,6 +95,11 @@ chooses at most one and cannot detect duplicates. A limit does not create a row.
 Use an explicit ordering with a tie-breaker when choosing the first row matters.
 `fetch_all(query.limit(1))` still returns a list.
 
+For typed MariaDB reads with explicitly non-serializable isolation, the runtime
+can stop after two rows when checking cardinality. It does not add that limit to
+locking reads or when isolation is inherited: doing so could leave matching rows
+unlocked. This does not change compiled SQL shown by the query builder.
+
 A nullable scalar can itself be `None`, so it cannot unambiguously mean “no
 row.” Use a model, tuple, or [named result](results.md) when you need to distinguish
 an absent row from a NULL field.

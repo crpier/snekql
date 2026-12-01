@@ -181,6 +181,7 @@ def compile_select_plan_for_dialect(
     *,
     cardinality: SelectCardinality,
     validate: bool = True,
+    allow_buffered_limit: bool = False,
 ) -> SelectPlan[object]:
     """Lower one select shape into a typed execution plan."""
 
@@ -195,7 +196,8 @@ def compile_select_plan_for_dialect(
     )
     identity_sql = None
     if (
-        dialect.buffers_select_on_execute
+        allow_buffered_limit
+        and dialect.buffers_select_on_execute
         and cardinality != "many"
         and state.lock_wait is None
         and (state.limit_value is None or state.limit_value > _CARDINALITY_LIMIT)

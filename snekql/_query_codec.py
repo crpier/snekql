@@ -69,6 +69,7 @@ class DialectQueryCodec:
         *,
         cardinality: SelectCardinality,
         validate: Literal[True] = True,
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[ResultT]: ...
 
     @overload
@@ -78,6 +79,7 @@ class DialectQueryCodec:
         *,
         cardinality: SelectCardinality,
         validate: Literal[False],
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
     @overload
@@ -87,6 +89,7 @@ class DialectQueryCodec:
         *,
         cardinality: SelectCardinality,
         validate: bool,
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
     def compile_select_plan(
@@ -95,6 +98,7 @@ class DialectQueryCodec:
         *,
         cardinality: SelectCardinality,
         validate: bool = True,
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]:
         """Compile a select and capture its execution policy in one plan."""
 
@@ -103,6 +107,7 @@ class DialectQueryCodec:
             self.dialect,
             cardinality=cardinality,
             validate=validate,
+            allow_buffered_limit=allow_buffered_limit,
         )
 
     @overload

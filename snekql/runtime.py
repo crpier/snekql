@@ -269,6 +269,7 @@ class QueryCodec(Protocol):
         *,
         cardinality: SelectCardinality,
         validate: bool = True,
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
     def compile_write_plan[ResultT](
@@ -544,6 +545,7 @@ class ChunkStream[RowT]:
 async def _join_transaction_cleanup(task: asyncio.Task[BaseException | None]) -> None:
     """Settle owned cleanup before propagating a native cancellation or failure."""
     cancellation: asyncio.CancelledError | None = None
+    cleanup_error: BaseException | None = None
     with anyio.CancelScope(shield=True):
         while True:
             try:
@@ -734,6 +736,7 @@ class Transaction[FamilyT: BackendFamily]:
         self.mode: TransactionMode = mode
         self.read_only: bool | None = read_only
         self.isolation: IsolationLevel | None = isolation
+        self._started_isolation: IsolationLevel | None = None
         self._connection_reusable: bool = True
         self._raw_diagnostics: bool = False
         self._entering: bool = False
@@ -791,10 +794,11 @@ class Transaction[FamilyT: BackendFamily]:
                 )
                 lifetime.__enter__()
                 self._lifetime = lifetime
+                isolation = self.isolation
                 await self._run_driver_operation(
                     "transaction begin",
                     lambda: connection.begin(
-                        self.mode, read_only=self.read_only, isolation=self.isolation
+                        self.mode, read_only=self.read_only, isolation=isolation
                     ),
                 )
             except BaseException as error:
@@ -814,6 +818,7 @@ class Transaction[FamilyT: BackendFamily]:
                         msg, failure=self.runtime.classify_failure(error)
                     ) from error
                 raise
+            self._started_isolation = isolation
             self.connection = connection
             logger.debug("%s transaction begin", self.runtime.backend_family)
         except BaseException as error:
@@ -1158,6 +1163,15 @@ class Transaction[FamilyT: BackendFamily]:
             size=size,
         )
 
+    def _allow_buffered_limit(self) -> bool:
+        # MariaDB can turn plain reads into locking reads in SERIALIZABLE.
+        # Inherited session defaults are unknown, so preserve the full read.
+        return self._started_isolation in (
+            "read_uncommitted",
+            "read_committed",
+            "repeatable_read",
+        )
+
     @overload
     async def fetch_one[ScopeT, RowT](
         self,
@@ -1218,6 +1232,7 @@ class Transaction[FamilyT: BackendFamily]:
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="one",
                     validate=validate,
+                    allow_buffered_limit=self._allow_buffered_limit(),
                 )
                 self._validate_plan_backend(plan.backend)
             _, raw_rows = await self._execute_buffered(
@@ -1295,6 +1310,7 @@ class Transaction[FamilyT: BackendFamily]:
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="one_or_none",
                     validate=validate,
+                    allow_buffered_limit=self._allow_buffered_limit(),
                 )
                 self._validate_plan_backend(plan.backend)
             _, rows = await self._execute_buffered(
