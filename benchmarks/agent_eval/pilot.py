@@ -57,6 +57,9 @@ from benchmarks.agent_eval.grade import (
     grade_order_feed,
     grade_reservations,
 )
+from benchmarks.agent_eval.hold_maintenance import SUITE as MAINTENANCE_SUITE
+from benchmarks.agent_eval.hold_maintenance import TASK as MAINTENANCE
+from benchmarks.agent_eval.hold_maintenance import evaluate_maintenance
 from benchmarks.agent_eval.manifest import TASK as MANIFEST
 from benchmarks.agent_eval.manifest import evaluate_manifest
 from benchmarks.agent_eval.session_report import SCALE_TASK as SESSION_SCALE
@@ -92,8 +95,21 @@ SUITES = {
     "greenfield-report-scale": (SESSION_SCALE,),
     "greenfield-expanded": (MANIFEST, SESSION_REPORT),
     "strict-export": (EXPORT,),
+    MAINTENANCE_SUITE: (MAINTENANCE,),
 }
 _EXTRA_CONTROLS = {
+    MAINTENANCE: (
+        (
+            "starter",
+            {
+                "eligible_batch_and_receipt",
+                "scoped_persistence",
+                "empty_batch_no_write",
+            },
+        ),
+        ("unscoped_rollback", {"empty_batch_no_write"}),
+        ("site_without_ids", {"scoped_persistence"}),
+    ),
     EXPORT: (
         ("coerce", {"strict_values_and_shape"}),
         ("drop_extra", {"strict_values_and_shape"}),
@@ -125,6 +141,7 @@ _FIXTURE_GRADERS = {
     SESSION_REPORT: evaluate_sessions,
     SESSION_SCALE: partial(evaluate_sessions, bounded=True),
     EXPORT: evaluate_export,
+    MAINTENANCE: evaluate_maintenance,
 }
 _WRITER_START_DELAY_SECONDS = 0.65
 type Report = dict[str, Any]
@@ -165,7 +182,14 @@ def schedule(
     if replicates > 1:
         for task in (*_SCALED_TASKS, *_EXTRA_CONTROLS):
             paired = [i for i in range(0, len(trials), 2) if trials[i].task == task]
-            if paired and len({trials[i].stack for i in paired}) == 1:
+            if task == MAINTENANCE and paired:
+                first_stack, second_stack = (
+                    trial.stack for trial in trials[paired[0] : paired[0] + 2]
+                )
+                for pair_index, i in enumerate(paired):
+                    if trials[i].stack != (first_stack, second_stack)[pair_index % 2]:
+                        trials[i : i + 2] = reversed(trials[i : i + 2])
+            elif paired and len({trials[i].stack for i in paired}) == 1:
                 middle = paired[len(paired) // 2]
                 trials[middle : middle + 2] = reversed(trials[middle : middle + 2])
     return trials
@@ -305,6 +329,15 @@ def _prepare(workspace: Path, trial: Trial) -> str:
 
 
 def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") -> None:
+    if trial.task == MAINTENANCE:
+        if fault != "starter":
+            app = workspace / "app.py"
+            start = app.read_text().split("\nasync def expire_holds", maxsplit=1)[0]
+            body = (
+                ASSETS / f"reference-{MAINTENANCE}-{trial.stack}.py.txt"
+            ).read_text()
+            app.write_text(f"{start}\n\n_FAULT = {fault!r}\n\n{body}")
+        return
     if trial.task in _EXTRA_CONTROLS:
         source = SESSION_REPORT if trial.task == SESSION_SCALE else trial.task
         shared = (ASSETS / f"reference-{source}-common.py.txt").read_text()
@@ -546,23 +579,14 @@ def _sha256(path: Path) -> str:
     return sha256(path.read_bytes()).hexdigest()
 
 
-def _export_provenance(target: Path) -> Report:
+def _stage_provenance(target: Path) -> Report:
     def docs_digest(root: Path) -> str:
         files = sorted(path for path in root.rglob("*") if path.is_file())
         manifest = {str(path.relative_to(root)): _sha256(path) for path in files}
         return sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
 
     return {
-        "public_support_sha256": {
-            name: _sha256(ASSETS / name)
-            for name in (
-                "export_contract.py.txt",
-                "export-validation.md",
-                "export-ty.toml",
-            )
-        },
         "driver_sha256": _sha256(ASSETS / "driver.py.txt"),
-        "checker_sha256": _sha256(Path(sys.executable).with_name("ty")),
         "wheel_sha256": {
             file.name: _sha256(file) for file in (target / "wheels").glob("*.whl")
         },
@@ -576,6 +600,27 @@ def _export_provenance(target: Path) -> Report:
         "offline_docs_sha256": {
             stack: docs_digest(Sandbox(target, stack, target).docs) for stack in STACKS
         },
+    }
+
+
+def _suite_provenance(target: Path, suite: str) -> Report:
+    if suite == MAINTENANCE_SUITE:
+        return {"guarded_maintenance_inputs": _stage_provenance(target)}
+    if suite != "strict-export":
+        return {}
+    return {
+        "strict_export_inputs": {
+            **_stage_provenance(target),
+            "public_support_sha256": {
+                name: _sha256(ASSETS / name)
+                for name in (
+                    "export_contract.py.txt",
+                    "export-validation.md",
+                    "export-ty.toml",
+                )
+            },
+            "checker_sha256": _sha256(Path(sys.executable).with_name("ty")),
+        }
     }
 
 
@@ -724,11 +769,7 @@ def pilot(target: Path, output: Path, credentials: Path, campaign: Campaign) -> 
             ).stdout.strip(),
             "schedule": [{**asdict(trial), "id": trial.id} for trial in trials],
             "parallel_pairs": campaign.jobs,
-            **(
-                {"strict_export_inputs": _export_provenance(target)}
-                if campaign.suite == "strict-export"
-                else {}
-            ),
+            **_suite_provenance(target, campaign.suite),
         },
     )
     if campaign.plan_only:

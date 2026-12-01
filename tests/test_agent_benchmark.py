@@ -14,6 +14,7 @@ from benchmarks.agent_eval.code_grade import build_packet, validate_grade
 from benchmarks.agent_eval.environment import Sandbox
 from benchmarks.agent_eval.export_reconciliation import evaluate_export
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
+from benchmarks.agent_eval.hold_maintenance import evaluate_maintenance
 from benchmarks.agent_eval.manifest import evaluate_manifest
 from benchmarks.agent_eval.pilot import SEED, SUITES, schedule, summarize
 from benchmarks.agent_eval.session_report import evaluate_sessions
@@ -305,6 +306,25 @@ def skewed_greenfield_rejects_missing_working_set_measurements() -> None:
         )
     groups = {case.name: case for case in report}
     assert_eq(groups["bounded_working_set"].passed, False)
+
+
+@test(mark="fast")
+def purported_empty_result_does_not_hide_attempted_hold_writes() -> None:
+    def rolled_back(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": [], "hold_actions": ["update"]} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        report = evaluate_maintenance(rolled_back, Path(temp))
+    groups = {case.name: case for case in report}
+    assert_eq(groups["empty_batch_no_write"].passed, False)
+    assert_eq("update" in groups["empty_batch_no_write"].detail, True)
+
+
+@test(mark="fast")
+def maintenance_campaign_counterbalances_four_matched_pairs() -> None:
+    trials = schedule(SEED, SUITES["guarded-maintenance"], replicates=4)
+    assert_eq([trial.stack for trial in trials[::2]].count("snekql"), 2)
+    assert_eq([trial.stack for trial in trials[::2]].count("sqlalchemy"), 2)
 
 
 @test(mark="fast")

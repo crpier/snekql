@@ -48,6 +48,31 @@ def measure_sqlite(*, watch_export=False):
         Connection._execute = original
 
 
+@contextmanager
+def observe_hold_actions():
+    from aiosqlite import Connection
+
+    original = Connection._connect
+    writes = {sqlite3.SQLITE_UPDATE: "update", sqlite3.SQLITE_INSERT: "insert", sqlite3.SQLITE_DELETE: "delete"}
+    actions = set()
+
+    def authorize(action, table, column, database, source):
+        if table and table.casefold() == "holds" and action in writes:
+            actions.add(writes[action])
+        return sqlite3.SQLITE_OK
+
+    async def connected(connection):
+        result = await original(connection)
+        await result.set_authorizer(authorize)
+        return result
+
+    Connection._connect = connected
+    try:
+        yield actions
+    finally:
+        Connection._connect = original
+
+
 def export_lines(batch, line_type):
     if not isinstance(batch, list) or not all(isinstance(line, line_type) for line in batch):
         raise TypeError("expected a list of Line instances")
@@ -91,6 +116,11 @@ async def observe_export(database, mode, query, account, batch_size=None, stop=N
 
 
 async def execute(call):
+    if call[0] == "__bench_hold_actions__":
+        _, database, function, *args = call
+        with observe_hold_actions() as actions:
+            result = await execute([function, database, *args])
+        return {**result, "hold_actions": sorted(actions)}
     if call[0] == "__bench_sqlite_io__":
         _, database, function, *args = call
         with measure_sqlite() as counters:

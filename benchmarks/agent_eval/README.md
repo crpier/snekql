@@ -45,6 +45,34 @@ Run the provider-backed commands only after that selfcheck. The [first Terra
 calibration](../results/2026-12-01-agent-strict-export/README.md) records all
 six attempts and the separate Astra grades.
 
+## Guarded maintenance change
+
+`guarded-maintenance` adds [hold expiration](assets/hold_maintenance.md) to
+working, library-matched inventory services. Both starters ship a reusable
+scoped release and a separate approved bulk command. The new feature prompt
+asks for expiry behavior, not for a guardrail implementation. Sensors grade
+eligibility and the receipt, exactly scoped durable writes, no writes on an
+empty batch, and unchanged legacy behavior. A SQLite authorizer observes writes
+at statement preparation, so a failed or rolled-back write cannot pass merely
+because all rows are unchanged. The deliberate whole-table control fails just
+the empty-batch group; the site-only control fails just the durable scoping
+group, even though its receipt is right. Both unchanged starters pass the
+legacy group; both reference patches pass all four.
+
+Use the same pinned runtime stage for both models, with four matched pairs per
+model, low thinking, and the 240-second cap. Each stack goes first in two pairs.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite guarded-maintenance
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/terra --suite guarded-maintenance --model openai/gpt-6.1-terra --replicates 4 --jobs 2
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/sol --suite guarded-maintenance --model openai/gpt-6.2-sol --replicates 4 --jobs 2
+```
+
+This is a maintenance calibration, not evidence about all safe write paths or
+concurrent scheduling. Structured writes are the existing codebase convention
+in both arms. snekql's mutation check cannot protect a syntactically valid but
+incomplete business predicate.
+
 ## Pilot protocol
 
 | Scenario | Task | Acceptance groups |

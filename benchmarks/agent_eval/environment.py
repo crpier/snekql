@@ -166,11 +166,15 @@ class Sandbox:
 
 def stage_workspace(workspace: Path, task: str, stack: str) -> str:
     workspace.mkdir()
-    source = f"{task}-{stack}.py.txt" if task == "order_feed" else f"{task}.py.txt"
+    schemas = {
+        "order_feed": "schema.sql",
+        "hold_maintenance": "hold_maintenance_schema.sql",
+    }
+    source = f"{task}-{stack}.py.txt" if task in schemas else f"{task}.py.txt"
     shutil.copyfile(ASSETS / source, workspace / "app.py")
     shutil.copyfile(ASSETS / f"smoke-{task}.py.txt", workspace / "smoke.py")
-    if task == "order_feed":
-        shutil.copyfile(ASSETS / "schema.sql", workspace / "schema.sql")
+    if task in schemas:
+        shutil.copyfile(ASSETS / schemas[task], workspace / "schema.sql")
     name = (
         "snekql"
         if stack == "snekql"
