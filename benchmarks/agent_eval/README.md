@@ -11,7 +11,9 @@ hardest working-set revision under the original ORM-only scoring. The
 models' on-time behavior and allows SQLAlchemy Core operations. The
 [post-fix rerun](../results/2026-12-01-agent-postfix/README.md) repeats that
 comparison with the bundled quickstart, empty-safe membership, and clearer
-errors installed together.
+errors installed together. The [expanded greenfield calibration](../results/2026-12-01-agent-greenfield-expanded/README.md)
+retains the Terra results and separate Astra code grades for the new schema
+and reporting tasks.
 
 ## Pilot protocol
 

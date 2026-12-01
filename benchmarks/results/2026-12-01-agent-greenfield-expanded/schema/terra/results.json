@@ -1,0 +1,338 @@
+{
+  "summary": {
+    "by_stack": {
+      "snekql": {
+        "attempts": 2,
+        "behavior_passes": 2,
+        "saved_workspace_passes": 2,
+        "timeouts": 0,
+        "infrastructure_errors": 0,
+        "recorded_pi_estimated_usd": 0.0834078,
+        "pi_estimated_usd": 0.0834078,
+        "estimated_usd_per_behavior_pass": 0.0417039,
+        "median_seconds": 51.59679462550048
+      },
+      "sqlalchemy": {
+        "attempts": 2,
+        "behavior_passes": 2,
+        "saved_workspace_passes": 2,
+        "timeouts": 0,
+        "infrastructure_errors": 0,
+        "recorded_pi_estimated_usd": 0.0220666,
+        "pi_estimated_usd": 0.0220666,
+        "estimated_usd_per_behavior_pass": 0.0110333,
+        "median_seconds": 27.986566491499616
+      }
+    },
+    "calibration_flags": {
+      "receiving_manifest/snekql": "ceiling candidate",
+      "receiving_manifest/sqlalchemy": "ceiling candidate"
+    }
+  },
+  "trials": [
+    {
+      "task": "receiving_manifest",
+      "stack": "snekql",
+      "replicate": 1,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 38.43946079300076,
+      "pi_exit": 0,
+      "prompt_sha256": "06fb9c2521ac803705eacb13054c1ad228a54b6d3a33d0f15f9f9dbaa23aeec3",
+      "starter_sha256": {
+        "STARTER.md": "1c5f6b46e82e3b8d124d9d189fa6d6290d117af71bb595be45c3d9659b6ffd02",
+        "app.py": "31f6359f64ae7c9f8bad85ce02c485da40b85c24bae83837744b8bc5af987d37",
+        "smoke.py": "e1913697f2daff867f5b21f401def598b729f56abae5adc43f1dd04d025332ad"
+      },
+      "usage": {
+        "tokens": {
+          "input": 21810,
+          "output": 1317,
+          "cacheRead": 20224,
+          "cacheWrite": 0,
+          "reasoning": 32,
+          "totalTokens": 43351
+        },
+        "cost_usd": {
+          "input": 0.021809999999999996,
+          "output": 0.006585000000000001,
+          "cacheRead": 0.0010112,
+          "cacheWrite": 0.0,
+          "total": 0.0294062
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 6,
+        "bash_calls_completed": 5,
+        "bash_calls_failed": 1,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "repeatable_install",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "database_enforced_relationships",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "successful_writes_and_identity",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_rejection_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "named_totals",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true
+    },
+    {
+      "task": "receiving_manifest",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 27.882472927998606,
+      "pi_exit": 0,
+      "prompt_sha256": "da7832643c6a82e1766c5ba0583b4ac0dafcc6465f7cf55b2616efbffa3211d7",
+      "starter_sha256": {
+        "STARTER.md": "7b2e93e1a4ba5fe3d9313950a2d4ac979f8cbf74f988c9718c5aaa4a663a8060",
+        "app.py": "31f6359f64ae7c9f8bad85ce02c485da40b85c24bae83837744b8bc5af987d37",
+        "smoke.py": "e1913697f2daff867f5b21f401def598b729f56abae5adc43f1dd04d025332ad"
+      },
+      "usage": {
+        "tokens": {
+          "input": 4415,
+          "output": 1131,
+          "cacheRead": 1792,
+          "cacheWrite": 0,
+          "reasoning": 35,
+          "totalTokens": 7338
+        },
+        "cost_usd": {
+          "input": 0.004415,
+          "output": 0.005655,
+          "cacheRead": 8.960000000000001e-05,
+          "cacheWrite": 0.0,
+          "total": 0.0101596
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 3,
+        "bash_calls_completed": 2,
+        "bash_calls_failed": 1,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "repeatable_install",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "database_enforced_relationships",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "successful_writes_and_identity",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_rejection_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "named_totals",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true
+    },
+    {
+      "task": "receiving_manifest",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 28.090660055000626,
+      "pi_exit": 0,
+      "prompt_sha256": "da7832643c6a82e1766c5ba0583b4ac0dafcc6465f7cf55b2616efbffa3211d7",
+      "starter_sha256": {
+        "STARTER.md": "7b2e93e1a4ba5fe3d9313950a2d4ac979f8cbf74f988c9718c5aaa4a663a8060",
+        "app.py": "31f6359f64ae7c9f8bad85ce02c485da40b85c24bae83837744b8bc5af987d37",
+        "smoke.py": "e1913697f2daff867f5b21f401def598b729f56abae5adc43f1dd04d025332ad"
+      },
+      "usage": {
+        "tokens": {
+          "input": 6057,
+          "output": 1170,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 43,
+          "totalTokens": 7227
+        },
+        "cost_usd": {
+          "input": 0.006057,
+          "output": 0.00585,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.011907000000000001
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 3,
+        "bash_calls_completed": 2,
+        "bash_calls_failed": 0,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "repeatable_install",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "database_enforced_relationships",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "successful_writes_and_identity",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_rejection_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "named_totals",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true
+    },
+    {
+      "task": "receiving_manifest",
+      "stack": "snekql",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 64.7541284580002,
+      "pi_exit": 0,
+      "prompt_sha256": "06fb9c2521ac803705eacb13054c1ad228a54b6d3a33d0f15f9f9dbaa23aeec3",
+      "starter_sha256": {
+        "STARTER.md": "1c5f6b46e82e3b8d124d9d189fa6d6290d117af71bb595be45c3d9659b6ffd02",
+        "app.py": "31f6359f64ae7c9f8bad85ce02c485da40b85c24bae83837744b8bc5af987d37",
+        "smoke.py": "e1913697f2daff867f5b21f401def598b729f56abae5adc43f1dd04d025332ad"
+      },
+      "usage": {
+        "tokens": {
+          "input": 40516,
+          "output": 2052,
+          "cacheRead": 64512,
+          "cacheWrite": 0,
+          "reasoning": 32,
+          "totalTokens": 107080
+        },
+        "cost_usd": {
+          "input": 0.040516,
+          "output": 0.01026,
+          "cacheRead": 0.0032256,
+          "cacheWrite": 0.0,
+          "total": 0.054001600000000004
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 10,
+        "bash_calls_completed": 9,
+        "bash_calls_failed": 1,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "repeatable_install",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "database_enforced_relationships",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "successful_writes_and_identity",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_rejection_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "named_totals",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true
+    }
+  ]
+}
