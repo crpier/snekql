@@ -38,6 +38,9 @@ to the installed docs as well.
 
 ## Copy into your project's instructions
 
+For batch writes, the instruction points directly to the runnable
+[SQLite batch writer](sqlite-batch-writer.md).
+
 ````markdown
 ## snekql
 
@@ -55,6 +58,7 @@ uv run python -c 'from importlib.resources import files; print(files("snekql").j
 Guide names below are relative to `files("snekql").joinpath("docs")`. Read a guide
 by replacing `README.md` in the command above with its filename:
 
+- SQLite batch writes: `sqlite-batch-writer.md` (runnable bulk upsert and dynamic filters).
 - Models/columns: `models.md`, `storage.md`.
 - Queries/results: `queries.md`, `results.md`, `api-reference.md`.
 - Connections/transactions/shutdown: `transactions.md`, `connection-lifecycle.md`.
