@@ -2,6 +2,9 @@
 
 This measures the output of a coding agent, not the throughput of its submitted application. The first experiment is a **SQLite calibration pilot**, not a ranking. The comparison is snekql vs **async SQLAlchemy ORM**, not SQLAlchemy Core. Both arms use the same Python, SQLite and aiosqlite versions and the same public contracts and private test cases. The assigned persistence library, idiomatic starter implementation, and offline library documentation differ by arm.
 
+The [December 1, 2026 pilot report](../results/2026-12-01-agent-sqlite/README.md)
+retains all 12 results and the Pi usage evidence. Both stacks hit the ceiling.
+
 ## Pilot protocol
 
 | Scenario | Task | Acceptance groups |
@@ -32,6 +35,6 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
 
 ## Follow-up matrix (not part of this pilot)
 
-- **MariaDB greenfield and brownfield:** port the same contracts to real, pinned MariaDB/InnoDB and preflight both implementations before running agents. Specify matching transaction isolation, case-sensitive equality, timezone, and behavior on duplicate or contended writes. Do not silently use SQLite in a MariaDB cell. Use a throwaway database and a dedicated account/socket instead of exposing host credentials.
-- **Library ports, both backends:** run SQLAlchemy ORM → snekql and snekql → SQLAlchemy ORM as distinct directional cells on each backend. Give agents a working service, an existing database with legacy data, and its migration history. Preserve the app interface, IDs, constraints, and durable state without dropping/reseeding. Check old and new consumers, replay after reopen, commit/rollback behavior, and the absence of persistence through the source library after the port. Report both directions separately: they start from different implementations. This is not a SQLite ↔ MariaDB migration benchmark.
-- **Harder fresh tasks if either arm saturates:** add an inventory release/outbox operation requiring atomic writes and replay against the legacy database; add a brownfield feature that requires a real forward schema migration with backfill and preserves both the existing order feed and existing callers. Validate each change against independent references and near-miss implementations before spending on the next matrix.
+The [next calibration design](follow-up.md) specifies real MariaDB parity cells,
+ports in both directions on each backend, and harder revisions for saturated
+tasks. There are no MariaDB or library-port trial results in this pilot.
