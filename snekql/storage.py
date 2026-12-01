@@ -185,8 +185,13 @@ def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
         return value
 
 
+type _AliasApplication = tuple[int, tuple[int, ...]]
+
+
 def _complete_alias_defaults(
-    annotation: object, remaining: int = 64, active: frozenset[int] = frozenset()
+    annotation: object,
+    remaining: int = 64,
+    active: frozenset[_AliasApplication] = frozenset(),
 ) -> object:
     """Normalize defaults through the field's scalar aliases and wrappers."""
     if remaining <= 0:
@@ -212,16 +217,21 @@ def _complete_alias_defaults(
 
 
 def _complete_named_alias(
-    annotation: object, remaining: int, active: frozenset[int]
+    annotation: object, remaining: int, active: frozenset[_AliasApplication]
 ) -> object:
     alias = _alias_origin(annotation)
-    if alias is None or id(alias) in active:
+    if alias is None:
         return annotation
     specialized = _specialize_defaulted_alias(annotation, alias)
+    # Distinct applications of the same generic can legitimately nest. Use
+    # identity for arguments because Annotated metadata need not be hashable.
+    application = (id(alias), tuple(map(id, get_args(specialized))))
+    if application in active:
+        return specialized
     body = _scalar_alias_value(specialized, frozenset())
     if body is specialized:
         return specialized
-    complete = _complete_alias_defaults(body, remaining - 1, active | {id(alias)})
+    complete = _complete_alias_defaults(body, remaining - 1, active | {application})
     # Keep the alias identity unless Pydantic needs a rewritten body. In
     # particular, do not inline an unrelated recursive alias into its caller.
     return specialized if complete is body else complete

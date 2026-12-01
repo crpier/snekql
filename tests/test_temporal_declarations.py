@@ -209,6 +209,24 @@ def named_nullable_alias_retains_defaulted_temporal_arguments() -> None:
 
 
 @test(mark="fast")
+def reusing_a_generic_alias_with_distinct_arguments_retains_the_inner_default() -> None:
+    type Recorded[Role, Clock = sqlite.UtcDatetime] = Clock
+    type Planned = Recorded[int]
+    type Received = Recorded[str, Planned]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        at: sqlite.Col[Received] = sqlite.Text()
+
+    instant = sqlite.UtcDatetime(datetime(2026, 1, 2, tzinfo=UTC))
+    expected = ("2026-01-02T00:00:00.000000Z",)
+    assert_eq(sqlite.insert(Entry(at=instant)).compile().params, expected)
+    assert_eq(
+        sqlite.select(Entry).where(Entry.at.gte(instant)).compile().params, expected
+    )
+
+
+@test(mark="fast")
 def native_date_rejects_an_incompatible_logical_type() -> None:
     """DATE cannot silently strip time fields or reinterpret arbitrary strings."""
     with assert_raises(mariadb.ModelDeclarationError):
