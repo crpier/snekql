@@ -107,6 +107,9 @@ def delete_predicates_must_belong_to_target_model() -> None:
     with assert_raises(QueryConstructionError):
         _ = where(AuditLog.message.eq("wrong table"))
 
+    with assert_raises(QueryConstructionError):
+        _ = where(AuditLog.message.in_values([]))
+
 
 @test(mark="fast")
 def delete_requires_exactly_one_filter_intent() -> None:

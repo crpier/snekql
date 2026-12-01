@@ -56,9 +56,17 @@ Use column methods rather than Python comparison operators:
 | Greater / less than | `.gt(value)` / `.lt(value)` |
 | Inclusive bounds | `.gte(value)` / `.lte(value)` |
 | Within a range | `.between(low, high)` |
-| In a set | `.in_(values)` |
+| In a set (positional values) | `.in_(first, *rest)` |
+| In a set (one collection) | `.in_values(values)` |
 | Text pattern | `.like(pattern)` |
 | SQL NULL | `.is_null()` |
+
+Use `User.id.in_(1, 2)` for one or more positional values, or
+`User.id.in_values(ids)` when you already have a list, tuple, set, or frozenset.
+Both bind each value as a parameter. An empty collection passed to `in_values`
+is false, even on a NULL column: in an OR it leaves the other condition, and in
+an AND it prevents any match. A write filtered only by `in_values([])` changes
+no rows. `not_in(first, *rest)` still requires at least one positional value.
 
 Combine conditions with `&`, `|`, and `~`, not Python's `and`, `or`, or `not`:
 
