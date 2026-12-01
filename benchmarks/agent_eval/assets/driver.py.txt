@@ -1,0 +1,25 @@
+import asyncio
+import json
+import sys
+from contextlib import redirect_stdout
+
+sys.path.insert(0, "/work")
+
+
+async def execute(call):
+    try:
+        import app
+
+        return {"result": await getattr(app, call[0])(*call[1:])}
+    except Exception as exc:
+        return {"error": type(exc).__name__, "detail": str(exc)}
+
+
+async def main():
+    calls = json.load(sys.stdin)
+    with redirect_stdout(sys.stderr):
+        results = await asyncio.gather(*(execute(call) for call in calls))
+    print(json.dumps(results))
+
+
+asyncio.run(main())

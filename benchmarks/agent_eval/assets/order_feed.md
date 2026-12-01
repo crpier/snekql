@@ -1,0 +1,9 @@
+# Fix the existing order feed
+
+An async SQLite service has existing databases at `schema.sql`. Repair `list_orders` in `app.py` without modifying the schema or the public interface, and preserve the behavior of the existing `create_order` operation. Use only the assigned stack's models/mapped entities, query APIs and transaction API for ordinary persistence. The starter versions use the same schema and have the same behavior. Use `python smoke.py` to run a basic example. Python and the assigned libraries are preinstalled; search `/docs` for the installed version's documentation.
+
+`await list_orders(db, tenant, cursor, limit)` returns a list of dictionaries, one per order for that exact tenant, including orders with no lines. Each dictionary contains exactly `id`, `created_at`, `line_count`, and `total_cents`, all integers. `line_count` counts lines (not units); `total_cents` is the sum of `quantity * unit_cents` over the lines, or zero for an empty order. Duplicate line prices contribute independently, with no floating-point arithmetic. This is a read operation and must not modify existing data.
+
+`db` is the SQLite filename. `cursor` is `None` for the first page, otherwise `[created_at, id]` from the last row of the previous page. The order is `created_at` descending, then `id` descending. The cursor is exclusive and is a value boundary, not a row lookup (the boundary row can disappear between calls). Return at most `limit` orders, where `1 <= limit <= 50`, not `limit` lines. Return an empty list when there are no matches. If a newer order is inserted between page requests it must not repeat or displace existing older entries. For example, with timestamp 100 shared by orders 12 and 9, a cursor of `[100, 12]` still includes order 9.
+
+Submit your working files, not a patch or an explanation alone. The evaluator loads existing databases directly from the original schema, then exercises the public API.

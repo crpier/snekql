@@ -1,0 +1,18 @@
+async def list_orders(db: str, tenant: str, cursor: list[int] | None, limit: int) -> list[dict]:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with async_sessionmaker(engine)() as session:
+            query = select(Order).where(Order.tenant == tenant)
+            if cursor is not None:
+                ts, id_ = cursor
+                query = query.where((Order.created_at < ts) | ((Order.created_at == ts) & (Order.id < id_)))
+            orders = await session.scalars(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit))
+            result = []
+            for order in orders:
+                line_query = select(Line).where(Line.order_id == order.id)
+                lines = (await session.scalars(line_query)).all()
+                result.append({"id": order.id, "created_at": order.created_at, "line_count": len(lines),
+                               "total_cents": sum(line.quantity * line.unit_cents for line in lines)})
+            return result
+    finally:
+        await engine.dispose()

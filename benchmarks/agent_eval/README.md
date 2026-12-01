@@ -1,0 +1,37 @@
+# Coding-agent benchmark
+
+This measures the output of a coding agent, not the throughput of its submitted application. The first experiment is a **SQLite calibration pilot**, not a ranking. The comparison is snekql vs **async SQLAlchemy ORM**, not SQLAlchemy Core. Both arms use the same Python, SQLite and aiosqlite versions and the same public contracts and private test cases. The assigned persistence library, idiomatic starter implementation, and offline library documentation differ by arm.
+
+## Pilot protocol
+
+| Scenario | Task | Acceptance groups |
+| --- | --- | --- |
+| Greenfield | [Inventory reservations](assets/reservations.md) | Durable idempotent replay, atomic failure, invalid quantities, last-unit contention, and concurrent replay |
+| Brownfield | [Order-feed regression](assets/order_feed.md) | Aggregation and tenant isolation, keyset pagination, cursor-value boundary under insert, preserved legacy writes, and unknown tenant |
+
+Use GPT-6.1 Terra at `low` thinking, with three independent attempts per task and stack. Pair by task and replicate; seed 617 chooses pair order and arm order within each pair. The arms within a pair are serial. Each arm gets one fresh Pi invocation and the same 240-second wall-time limit; no retries, steering, or evaluator feedback. Record any overlap between pairs via `--jobs`. Use `--jobs 1` for the least scheduling contention. Results from other budgets or model settings are different runs, not replacements.
+
+Each participant sees a writable workspace, the assigned installed packages and docs, and a private temporary directory. Bubblewrap gives each tool invocation a sanitized environment and private PID and network namespaces; it does not mount the checkout, Pi credentials, Git history, other attempts, or evaluator files. Pi itself remains outside the sandbox to contact the model. The same submitted workspace is mounted read-only for grading, with separately provisioned database files. A separate application interpreter receives individual public API calls; the evaluator code and expected results are never mounted. Concurrent reservation requests use separate interpreters and database connections, but launch proximity is not proof of overlapping transactions. This is a local benchmark sandbox, not an adversarial code execution service.
+
+Count an on-time all-groups pass as a **behavioral pass**; review the submitted code's actual library use to certify a strict pass. No points are awarded for explanation text. Inspect named groups for partial correctness. Keep timeouts and infrastructure errors visible; a timeout remains a failure even if its snapshot is usable. Treat 3/3 in any task × stack cell as a ceiling candidate, 0/3 as a floor candidate, and do not infer a stack is better from three replicates. If a pair of stacks saturates a task, retain its results and revise the task in a new version, not during the run. A stack passing every task warrants a harder version of the suite before drawing conclusions. Audit the spec, setup, and grader before changing a floor task.
+
+Each trial stores raw Pi JSONL and authoritative `message_end` usage (not cumulative streaming snapshots), plus reported compactions and ancillary usage where present. Report Pi's `cost.total` in USD, input/output/cache-read/cache-write/total and optional counters such as reasoning (already included in output), and monotonic wall time from Pi launch to exit/cap (including tools and the agent's tests; excluding staging and grading). Unknown costs are not zero; timeout counts are lower bounds if an in-flight call did not report. Estimated spend per strict pass uses **all attempts** in the numerator, is unknown if any cost is unaccounted for, and is undefined without a pass. Pi estimates are not billing data. Provider-side cache hits are recorded, not forced or assumed absent. Keep Astra's design and review usage separate from Terra trial costs.
+
+## Reproduce the SQLite pilot
+
+Run on Linux with `bwrap` and unprivileged user namespaces, Python 3.15 (use the project's pinned runtime), uv, Git, and Pi 1.7 with access to `openai/gpt-6.1-terra`. Use SQLAlchemy **2.1.1** source documentation (`doc/build` from `rel_2_1_1` at `5b470bec3440c30f7d2d9cc49bcbc844aa304a99`), not the latest web docs. The snekql wheel includes its own version-matched docs. Stage outside the checkout; create the stage and output paths with unique, nonexistent names.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot stage /path/to/stage \
+  --sqlalchemy-docs /path/to/sqlalchemy-2.1.1/doc/build
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/output
+```
+
+`stage` uses the project's locked dependencies to construct two separate sandboxes; `selfcheck` makes no model calls. All four reference solutions must pass all five groups; each corresponding deliberately faulty variant must fail the intended groups. It also checks that application logging does not corrupt result parsing. `run` costs model usage. It writes a manifest, each prompt and trial report, raw event streams, read-only-graded submissions, and an aggregate `results.json`. Raw transcripts/submissions are local evidence, not intended for automatic publication.
+
+## Follow-up matrix (not part of this pilot)
+
+- **MariaDB greenfield and brownfield:** port the same contracts to real, pinned MariaDB/InnoDB and preflight both implementations before running agents. Specify matching transaction isolation, case-sensitive equality, timezone, and behavior on duplicate or contended writes. Do not silently use SQLite in a MariaDB cell. Use a throwaway database and a dedicated account/socket instead of exposing host credentials.
+- **Library ports, both backends:** run SQLAlchemy ORM → snekql and snekql → SQLAlchemy ORM as distinct directional cells on each backend. Give agents a working service, an existing database with legacy data, and its migration history. Preserve the app interface, IDs, constraints, and durable state without dropping/reseeding. Check old and new consumers, replay after reopen, commit/rollback behavior, and the absence of persistence through the source library after the port. Report both directions separately: they start from different implementations. This is not a SQLite ↔ MariaDB migration benchmark.
+- **Harder fresh tasks if either arm saturates:** add an inventory release/outbox operation requiring atomic writes and replay against the legacy database; add a brownfield feature that requires a real forward schema migration with backfill and preserves both the existing order feed and existing callers. Validate each change against independent references and near-miss implementations before spending on the next matrix.
