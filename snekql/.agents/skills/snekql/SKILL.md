@@ -32,7 +32,8 @@ The index identifies the release and routes tasks to guides for models, queries,
 results, transactions, migrations, typing, backend support, and application
 recipes. Read the guides relevant to the task by replacing `README.md` in that
 command with the guide filename. Resolve links relative to the guide resource,
-including links to packaged examples.
+including links to packaged examples. For SQLite batch writes, read
+`sqlite-batch-writer.md` directly for a runnable bulk upsert and dynamic filters.
 
 Resolve docs from the installed package, independently of this skill's location:
 it may have been symlinked or copied into the project. If the package cannot be
