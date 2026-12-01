@@ -17,11 +17,15 @@ Only wrappers around that field marker are traversed. Nested payload annotations
 such as `Json[list[Json[int]]]` retain Pydantic's nested JSON parsing semantics.
 Type-alias resolution beyond the existing resolver is not expanded here.
 
-Validated reads accept Pydantic field names as well as validation aliases, so
-models with aliased inputs can read JSON written with Python field names.
-Serialization still follows the payload's Pydantic configuration. Round-trip
-serialization is used for payload types with nested `Json` values, so those
-values are written as JSON strings for the nested parser.
+Validated reads prefer each field's serialized key: its Python name by default,
+or its serialization alias when `serialize_by_alias=True`. If the serialized
+key is absent, validation aliases and field names still work as fallbacks.
+
+Round-trip serialization is used for payload types with nested `Json` values,
+so those values are written as JSON strings for the nested parser. For other
+payloads, computed fields remain in the stored JSON unless the containing model
+uses `extra="forbid"` or `extra="allow"`: those models would reject the output
+keys or load them as extra input.
 
 A mixed field union such as `Json[list[int]] | str` cannot select a consistent
 wire convention and raises `ModelDeclarationError` when resolved. The same
@@ -44,6 +48,8 @@ optional JSON fields. Field metadata now remains effective rather than being
 lost during marker stripping. Audit historical rows and validators if existing
 code depended on dropped constraints or serializers. `validate=False` still
 parses JSON without logical validation; it does not accept malformed JSON wire
-text. No data or schema migration runs automatically.
+text. No data or schema migration runs automatically. Older payloads containing
+computed keys that their model forbids may need to have those keys removed
+before validated reads will succeed.
 
 [All guides](README.md)

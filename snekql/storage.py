@@ -44,6 +44,7 @@ lazy from pydantic_core import (
 )
 
 lazy from snekql._declaration_binding import _OnceBinding
+lazy from snekql._json_wire import JsonWireCodec
 lazy from snekql._output_label import _NullExtendedLabel
 lazy from snekql._temporal import LocalDatetime, UtcDatetime, ZonedDatetime
 lazy from snekql._value_expression import ExpressionMethods, ValueExpression
@@ -132,31 +133,72 @@ def _alias_origin(annotation: object) -> TypeAliasType | None:
     return origin if isinstance(origin, TypeAliasType) else None
 
 
+def _substitute_type_parameters(
+    value: object, bindings: dict[TypeVar, object]
+) -> object:
+    if isinstance(value, TypeVar):
+        return bindings.get(value, value)
+    if parameters := getattr(value, "__parameters__", ()):
+        return cast("Any", value)[
+            tuple(bindings.get(item, item) for item in parameters)
+        ]
+    return value
+
+
+def _alias_bindings(
+    alias: TypeAliasType, arguments: tuple[object, ...]
+) -> dict[TypeVar, object] | None:
+    parameters = alias.__type_params__
+    if len(arguments) > len(parameters):
+        return None
+    bindings: dict[TypeVar, object] = {}
+    for index, parameter in enumerate(parameters):
+        if not isinstance(parameter, TypeVar):
+            return None
+        if index < len(arguments):
+            bindings[parameter] = arguments[index]
+        elif parameter.has_default():
+            bindings[parameter] = _substitute_type_parameters(
+                parameter.__default__, bindings
+            )
+        else:
+            return None
+    return bindings
+
+
 def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
     """Expand simple and fixed-arity aliases without erasing their metadata."""
     alias = _alias_origin(annotation)
     if alias is None or id(annotation) in active:
         return annotation
-    arguments = get_args(annotation)
-    parameters = alias.__type_params__
-    if len(arguments) != len(parameters) or not all(
-        isinstance(parameter, TypeVar) for parameter in parameters
-    ):
-        return annotation
     try:
+        bindings = _alias_bindings(alias, get_args(annotation))
+        if bindings is None:
+            return annotation
         value = alias.__value__
-        if parameters:
-            bindings = dict(zip(parameters, arguments, strict=True))
-            if isinstance(value, TypeVar):
-                value = bindings.get(value, value)
-            elif body_parameters := getattr(value, "__parameters__", ()):
-                value = value[
-                    tuple(bindings.get(item, item) for item in body_parameters)
-                ]
+        if bindings:
+            value = _substitute_type_parameters(value, bindings)
     except NameError, TypeError, RecursionError:
         return annotation
     else:
         return value
+
+
+def _complete_alias_defaults(annotation: object) -> object:
+    """Make default arguments explicit before building a Pydantic adapter."""
+    alias = _alias_origin(annotation)
+    if alias is None:
+        return annotation
+    arguments = get_args(annotation)
+    if len(arguments) >= len(alias.__type_params__):
+        return annotation
+    try:
+        bindings = _alias_bindings(alias, arguments)
+        specialized = alias[tuple(bindings.values())] if bindings else annotation
+    except NameError, TypeError, RecursionError:
+        return annotation
+    else:
+        return specialized
 
 
 def _carries_text_marker(
@@ -1177,33 +1219,6 @@ def _annotation_admits_none(
     return False
 
 
-def _schema_has_json(schema: object) -> bool:
-    """Find a nested Pydantic JSON validator without rewalking schemas per write."""
-    pending = [schema]
-    seen: set[int] = set()
-    while pending:
-        item = pending.pop()
-        if id(item) in seen:
-            continue
-        seen.add(id(item))
-        if isinstance(item, dict):
-            kind = item.get("type")
-            if kind == "json":
-                return True
-            if isinstance(kind, str):
-                pending.extend(
-                    value
-                    for key, value in item.items()
-                    if key not in ("metadata", "serialization", "config")
-                )
-            else:
-                # Field-name and tagged-union maps need all their entries.
-                pending.extend(item.values())
-        elif isinstance(item, (list, tuple)):
-            pending.extend(item)
-    return False
-
-
 def _annotation_core_types(
     annotation: object,
     remaining: int = 64,
@@ -1326,7 +1341,7 @@ class Attr[
             self.storage_type_name: str = storage_type_name
         self.unique: bool = unique
         self._logical_adapter_cache: TypeAdapter[Any] | None = None
-        self._json_round_trip_cache: bool | None = None
+        self._json_wire_codec_cache: JsonWireCodec | None = None
         self._is_json_cache: bool | None = None
         self._resolved_logical_type_cache: tuple[object, bool | None] | None = None
         self._temporal_type_cache: (
@@ -1545,7 +1560,7 @@ class Attr[
         frozen = getattr(self, "_snekql_metadata_frozen", False)
         if not frozen or name in (
             "_logical_adapter_cache",
-            "_json_round_trip_cache",
+            "_json_wire_codec_cache",
             "_is_json_cache",
             "_resolved_logical_type_cache",
             "_temporal_type_cache",
@@ -1582,7 +1597,9 @@ class Attr[
         # The pydantic ``Json`` marker only selects the JSON wire codec; the
         # adapter validates and serializes the inner payload type, the same way
         # the MariaDB native ``Json`` column (a plain ``Col[T]`` annotation) does.
-        validated_type = _strip_json_marker(_extract_logical_type(annotation, name))
+        validated_type = _complete_alias_defaults(
+            _strip_json_marker(_extract_logical_type(annotation, name))
+        )
         adapter: TypeAdapter[Any] = TypeAdapter(cast("TypeForm[Any]", validated_type))
         self._logical_adapter_cache = adapter
         return adapter
@@ -1651,9 +1668,7 @@ class Attr[
                 msg = f"{self._require_name()!r} database value is not valid JSON"
                 raise ModelValidationError(msg) from error
         try:
-            # Pydantic's default JSON serialization uses field names, even
-            # when those fields require aliases for ordinary validation.
-            return self._logical_adapter().validate_json(text, by_name=True)
+            return self._json_wire_codec().decode(text)
         except ValidationError:
             msg = f"{self._require_name()!r} failed type validation"
             raise ModelValidationError(msg) from None
@@ -1985,18 +2000,18 @@ class Attr[
         omitting computed fields and altering custom serializer behavior.
         """
 
-        adapter = self._logical_adapter()
-        round_trip = self._json_round_trip_cache
-        if round_trip is None:
-            round_trip = _schema_has_json(adapter.core_schema)
-            self._json_round_trip_cache = round_trip
         try:
-            return adapter.dump_json(
-                value, round_trip=round_trip, warnings="error"
-            ).decode()
+            return self._json_wire_codec().encode(value)
         except PydanticSerializationError:
             msg = f"{self._require_name()!r} is not JSON serializable"
             raise ModelValidationError(msg) from None
+
+    def _json_wire_codec(self) -> JsonWireCodec:
+        codec = self._json_wire_codec_cache
+        if codec is None:
+            codec = JsonWireCodec.from_adapter(self._logical_adapter())
+            self._json_wire_codec_cache = codec
+        return codec
 
     @overload
     def like(

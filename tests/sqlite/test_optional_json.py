@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, ClassVar
+from datetime import UTC, datetime
+from typing import Annotated, ClassVar, Literal
 
 from annotated_types import MinLen
 from pydantic import (
     AfterValidator,
     BaseModel,
     BeforeValidator,
+    ConfigDict,
     Field,
     Json,
     PlainSerializer,
     computed_field,
 )
-from snektest import assert_eq, assert_raises, test
+from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
 from snekql.errors import ModelDeclarationError, ModelValidationError
@@ -187,6 +189,7 @@ async def json_without_nested_json_preserves_computed_wire_fields() -> None:
 
     class Payload(BaseModel):
         n: int
+        format: dict[str, str] = {"type": "json"}
 
         @computed_field
         @property
@@ -203,7 +206,10 @@ async def json_without_nested_json_preserves_computed_wire_fields() -> None:
         database.transaction() as tx,
     ):
         await tx.execute(
-            sqlite.raw("INSERT INTO entry VALUES (1, ?)", params=('{"n":3,"twice":6}',))
+            sqlite.raw(
+                "INSERT INTO entry VALUES (1, ?)",
+                params=(Payload(n=3).model_dump_json(),),
+            )
         )
         await tx.execute(sqlite.insert(Entry(id=2, payload=Payload(n=3))))
         query = (
@@ -235,6 +241,108 @@ async def json_with_pydantic_field_alias_reads_its_own_stored_payload() -> None:
         assert_eq(
             await tx.fetch_one(sqlite.select(Entry.payload), validate=False), {"n": 3}
         )
+        await tx.execute(
+            sqlite.raw("UPDATE entry SET payload = ?", params=('{"value":3}',))
+        )
+        assert_eq(await tx.fetch_one(sqlite.select(Entry.payload)), payload)
+
+
+@test(
+    [
+        Param[Literal["forbid", "allow"]]("forbid", name="forbid"),
+        Param[Literal["forbid", "allow"]]("allow", name="allow"),
+    ],
+    mark="medium",
+)
+async def json_payload_omits_computed_keys_that_would_be_read_as_extra_input(
+    extra: Literal["forbid", "allow"],
+) -> None:
+    class StrictRecord(BaseModel):
+        model_config = ConfigDict(extra=extra, strict=True)
+        at: datetime
+
+        @computed_field
+        @property
+        def year(self) -> int:
+            return self.at.year
+
+    class OrdinaryRecord(BaseModel):
+        n: int
+
+        @computed_field
+        @property
+        def twice(self) -> int:
+            return self.n * 2
+
+    class Payload(BaseModel):
+        strict_record: StrictRecord
+        ordinary_record: OrdinaryRecord
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        payload: sqlite.Col[Json[Payload]] = sqlite.Text()
+
+    value = Payload(
+        strict_record=StrictRecord(at=datetime(2026, 1, 1, tzinfo=UTC)),
+        ordinary_record=OrdinaryRecord(n=3),
+    )
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(sqlite.insert(Entry(payload=value)))
+        query = sqlite.select(Entry.payload)
+        assert_eq(await tx.fetch_one(query), value)
+        assert_eq(
+            await tx.fetch_one(query, validate=False),
+            {
+                "strict_record": {"at": "2026-01-01T00:00:00Z"},
+                "ordinary_record": {"n": 3, "twice": 6},
+            },
+        )
+
+
+@test(mark="medium")
+async def json_round_trip_prefers_each_models_serialized_field_keys() -> None:
+    class ByName(BaseModel):
+        primary: int = Field(alias="a")
+        a: int = Field(alias="b")
+
+    class ByAlias(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True)
+        primary: int = Field(alias="a", serialization_alias="stored_primary")
+        a: int = Field(alias="b", serialization_alias="stored_a")
+
+    class Payload(BaseModel):
+        names: list[ByName]
+        aliases: list[ByAlias]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        payload: sqlite.Col[Json[Payload]] = sqlite.Text()
+
+    payload = Payload(names=[ByName(a=1, b=2)], aliases=[ByAlias(a=3, b=4)])
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(sqlite.insert(Entry(payload=payload)))
+        query = sqlite.select(Entry.payload)
+        assert_eq(await tx.fetch_one(query), payload)
+        assert_eq(
+            await tx.fetch_one(query, validate=False),
+            {
+                "names": [{"primary": 1, "a": 2}],
+                "aliases": [{"stored_primary": 3, "stored_a": 4}],
+            },
+        )
+        await tx.execute(
+            sqlite.raw(
+                "UPDATE entry SET payload = ?",
+                params=('{"names":[{"primary":1,"a":2}],"aliases":[{"a":3,"b":4}]}',),
+            )
+        )
+        assert_eq(await tx.fetch_one(query), payload)
 
 
 @test(mark="fast")

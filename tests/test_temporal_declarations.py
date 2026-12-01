@@ -135,6 +135,46 @@ def generic_scalar_alias_does_not_make_zoned_datetime_orderable() -> None:
 
 
 @test(mark="fast")
+def defaulted_generic_alias_does_not_make_zoned_datetime_orderable() -> None:
+    type Zone[T = sqlite.ZonedDatetime] = T
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        at: sqlite.Col[Zone] = sqlite.Text()
+
+    with assert_raises(sqlite.QueryConstructionError):
+        sqlite.select(Entry).order_by(Entry.at.asc()).compile()
+
+
+@test(mark="fast")
+def defaulted_generic_alias_requires_a_codec_for_bare_datetime() -> None:
+    type Stamp[T = datetime] = T
+    with assert_raises(sqlite.ModelDeclarationError):
+
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            at: sqlite.Col[Stamp] = sqlite.Text()
+
+        sqlite.scaffold([Entry])
+
+
+@test(mark="fast")
+def defaulted_generic_alias_preserves_the_native_nullable_utc_type() -> None:
+    type WithDefault[T, U = mariadb.UtcDatetime] = U | None
+
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        at: mariadb.Col[WithDefault[int]] = mariadb.DateTime()
+
+    assert_eq(mariadb.insert(Entry(at=None)).compile().params, (None,))
+    instant = mariadb.UtcDatetime(datetime(2026, 1, 2, tzinfo=UTC))
+    assert_eq(
+        mariadb.insert(Entry(at=instant)).compile().params,
+        ("2026-01-02 00:00:00.000000",),
+    )
+
+
+@test(mark="fast")
 def native_date_rejects_an_incompatible_logical_type() -> None:
     """DATE cannot silently strip time fields or reinterpret arbitrary strings."""
     with assert_raises(mariadb.ModelDeclarationError):

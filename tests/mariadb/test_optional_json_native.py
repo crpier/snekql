@@ -5,7 +5,14 @@ from __future__ import annotations
 from typing import Annotated, ClassVar
 
 from annotated_types import MinLen
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Json, PlainSerializer
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    Field,
+    Json,
+    PlainSerializer,
+)
 from snektest import assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
@@ -38,6 +45,32 @@ async def optional_json_round_trips_decoded_payload() -> None:
             payload = await tx.fetch_one(mariadb.select(Document.payload))
 
     assert_eq(payload, [1, 2])
+
+
+@test(mark="medium")
+async def native_json_round_trip_prefers_serialized_keys_over_colliding_aliases() -> (
+    None
+):
+    class Payload(BaseModel):
+        primary: int = Field(alias="a")
+        a: int = Field(alias="b")
+
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        payload: mariadb.Col[Payload] = mariadb.Json()
+
+    server = await load_fixture(provide_mariadb_server())
+    value = Payload(a=1, b=2)
+    async with (
+        await initialized_database(server.config(), models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(mariadb.insert(Entry(payload=value)))
+        assert_eq(await tx.fetch_one(mariadb.select(Entry.payload)), value)
+        assert_eq(
+            await tx.fetch_one(mariadb.select(Entry.payload), validate=False),
+            {"primary": 1, "a": 2},
+        )
 
 
 class InnerOptional[S = mariadb.Pending](mariadb.Model[S]):
