@@ -106,6 +106,55 @@ uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage -
 uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/skew-output --suite greenfield-skew --jobs 3
 ```
 
+## Greenfield schema and interoperability
+
+`greenfield-schema` adds a [receiving-manifest service](assets/receiving_manifest.md),
+not a harder variant of the allocation ledger. The applicant owns initial DDL
+or model-driven schema creation, grouped foreign keys, transaction boundaries,
+and an exact-integer report over a site catalog. An independent client can
+seed and write against the declared interchange tables. The SQLite grader
+checks repeatable install, actual database constraints on bypass writes,
+manifest identity, rollback/retry after a fixture-owned trigger, and totals
+preserving empty products and site isolation. Exact SQL or ORM structure is
+not prescribed; SQLAlchemy Core operations are allowed. Each reference passes
+all five groups, and the missing-FK, early-commit, and wrong-site-report
+controls each fail only their intended group on both stacks.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite greenfield-schema
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/schema-run \
+  --suite greenfield-schema --model openai/gpt-6.1-terra --replicates 2 --jobs 2
+```
+
+This first implementation is SQLite-only. A MariaDB version must use a real
+isolated server and run references and controls there before being scored.
+
+## Independent code grades (GPT-6.2 Astra)
+
+Grade saved code after private behavioral evaluation, in a separate output
+path. Astra gets the public contract and a bounded snapshot of text files;
+no tools, participant transcript, model identity, elapsed time, cost, or
+private grader output. Files outside that snapshot, symlinks, and oversized
+files are not read by the model. The same [rubric](assets/code-grade.md)
+applies to both stacks and explicitly permits SQLAlchemy Core. The runner
+records a source snapshot hash, cited file and line, and a verdict:
+`compliant`, `noncompliant`, or `insufficient_evidence`. Optional risks need
+specific consequences, not style judgements or guessed performance. Evidence
+locations and output shape are validated, but the model's interpretation can
+still need human review.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.code_grade /path/to/schema-run /path/to/schema-code-grades
+# Add repeatable --trial <trial-id> to sample only specified submissions.
+```
+
+Keep `grade` and grader status independent from `behavior_pass`,
+`saved_workspace_pass`, and the session cap. An invalid or timed-out review
+has no code verdict; a valid code verdict does not reverse a test failure or
+timeout. Code grading costs money: report Astra's estimates, tokens, and wall
+time separately from participant attempts. The review directory holds private
+source packets and model events; publish only vetted grade summaries.
+
 ## Isolate the effect of a quickstart
 
 `--docs-experiment /path/to/guide.md` compares **snekql against itself**. Each

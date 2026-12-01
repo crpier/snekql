@@ -8,8 +8,10 @@ from snektest import assert_eq, test
 
 from benchmarks.agent_eval.activity import measure_activity
 from benchmarks.agent_eval.allocation_ledger import evaluate_allocation_ledger
+from benchmarks.agent_eval.code_grade import build_packet, validate_grade
 from benchmarks.agent_eval.environment import Sandbox
 from benchmarks.agent_eval.grade import Call, Result, grade_order_feed
+from benchmarks.agent_eval.manifest import evaluate_manifest
 from benchmarks.agent_eval.pilot import SEED, SUITES, schedule, summarize
 from benchmarks.agent_eval.status_upgrade import evaluate_status_upgrade
 from benchmarks.agent_eval.usage import measure_usage
@@ -146,6 +148,43 @@ def activity_reports_observed_standalone_smoke_not_compound_commands() -> None:
 
 
 @test(mark="fast")
+def code_grade_cites_frozen_source_and_rejects_fabricated_line() -> None:
+    with TemporaryDirectory() as temp:
+        workspace = Path(temp)
+        (workspace / "app.py").write_text(
+            "from sqlalchemy import update\nupdate(Lot.__table__)\n"
+        )
+        (workspace / "outside.py").symlink_to(workspace / "app.py")
+        packet = build_packet(workspace)
+    assert_eq(
+        packet.files,
+        {"app.py": "from sqlalchemy import update\nupdate(Lot.__table__)\n"},
+    )
+    assert_eq(packet.omitted, ("outside.py",))
+    answer = {
+        "verdict": "compliant",
+        "evidence": [
+            {
+                "path": "app.py",
+                "line": 2,
+                "kind": "stack_use",
+                "detail": "Targets a Core table through SQLAlchemy.",
+            }
+        ],
+    }
+    result = validate_grade(json.dumps(answer), packet)
+    assert_eq(result.verdict, "compliant")
+    assert_eq(result.evidence[0].line, 2)
+    answer["evidence"][0]["line"] = 3
+    try:
+        validate_grade(json.dumps(answer), packet)
+    except ValueError:
+        return
+    message = "A fabricated line qualified as a source-backed finding"
+    raise AssertionError(message)
+
+
+@test(mark="fast")
 def constant_empty_feed_does_not_pass_real_fixtures() -> None:
     def always_empty(_db: str, *calls: Call) -> list[Result]:
         return [{"result": 200 if call[0] == "create_order" else []} for call in calls]
@@ -170,6 +209,18 @@ def status_upgrade_rejects_success_without_a_durable_projection() -> None:
     assert_eq(groups["upgrade_preserves_legacy"].passed, False)
     assert_eq("status_head" in groups["upgrade_preserves_legacy"].detail, True)
     assert_eq(groups["freeze_snapshot_across_writes"].passed, False)
+
+
+@test(mark="fast")
+def receiving_manifest_requires_database_enforced_schema() -> None:
+    def no_op(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": None} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        report = evaluate_manifest(no_op, Path(temp))
+    groups = {case.name: case for case in report}
+    assert_eq(groups["database_enforced_relationships"].passed, False)
+    assert_eq(groups["named_totals"].passed, False)
 
 
 @test(mark="fast")

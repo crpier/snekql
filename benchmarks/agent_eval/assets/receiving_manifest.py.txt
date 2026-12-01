@@ -1,0 +1,14 @@
+class InvalidManifest(Exception):
+    pass
+
+
+async def install(db: str) -> None:
+    raise NotImplementedError
+
+
+async def receive(db: str, site_id: int, manifest_no: int, lines: list[dict]) -> None:
+    raise NotImplementedError
+
+
+async def totals(db: str, site_id: int) -> list[dict]:
+    raise NotImplementedError

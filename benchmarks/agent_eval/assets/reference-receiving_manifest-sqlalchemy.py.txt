@@ -1,0 +1,94 @@
+from contextlib import asynccontextmanager
+
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, URL, and_, event, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Catalog(Base):
+    __tablename__ = "catalog"
+    site_id: Mapped[int] = mapped_column(primary_key=True)
+    product_no: Mapped[int] = mapped_column(primary_key=True)
+
+
+class Header(Base):
+    __tablename__ = "manifest"
+    site_id: Mapped[int] = mapped_column(primary_key=True)
+    manifest_no: Mapped[int] = mapped_column(primary_key=True)
+
+
+class Line(Base):
+    __tablename__ = "manifest_line"
+    __table_args__ = (
+        CheckConstraint("qty > 0"),
+        ForeignKeyConstraint(["site_id", "manifest_no"], ["manifest.site_id", "manifest.manifest_no"]),
+        *(() if _FAULT == "missing_fk" else (
+            ForeignKeyConstraint(["site_id", "product_no"], ["catalog.site_id", "catalog.product_no"]),
+        )),
+    )
+    site_id: Mapped[int] = mapped_column(primary_key=True)
+    manifest_no: Mapped[int] = mapped_column(primary_key=True)
+    product_no: Mapped[int] = mapped_column(primary_key=True)
+    qty: Mapped[int]
+
+
+@asynccontextmanager
+async def _engine(db):
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def foreign_keys(connection, _record):
+        cursor = connection.cursor()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
+
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+async def install(db):
+    async with _engine(db) as engine, engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+async def _header(session, site, number, products):
+    query = select(Catalog.product_no).where(Catalog.site_id == site, Catalog.product_no.in_(products.keys()))
+    if set(await session.scalars(query)) != products.keys():
+        raise InvalidManifest()
+    session.add(Header(site_id=site, manifest_no=number))
+    await session.flush()
+
+
+async def receive(db, site_id, manifest_no, lines):
+    products = _products(lines)
+    try:
+        async with _engine(db) as engine:
+            sessions = async_sessionmaker(engine)
+            if _FAULT == "separate_commit":
+                async with sessions.begin() as before:
+                    await _header(before, site_id, manifest_no, products)
+            async with sessions.begin() as session:
+                if _FAULT != "separate_commit":
+                    await _header(session, site_id, manifest_no, products)
+                session.add_all([Line(site_id=site_id, manifest_no=manifest_no, product_no=product, qty=qty)
+                                 for product, qty in products.items()])
+    except IntegrityError as exc:
+        raise InvalidManifest() from exc
+
+
+async def totals(db, site_id):
+    terms = [] if _FAULT == "wrong_site_report" else [Line.site_id == Catalog.site_id]
+    query = (select(Catalog.product_no, func.coalesce(func.sum(Line.qty), 0))
+             .outerjoin(Line, and_(Line.product_no == Catalog.product_no, *terms))
+             .where(Catalog.site_id == site_id).group_by(Catalog.product_no).order_by(Catalog.product_no))
+    async with _engine(db) as engine, async_sessionmaker(engine)() as session:
+        return [{"product_no": product, "received_qty": total} for product, total in await session.execute(query)]

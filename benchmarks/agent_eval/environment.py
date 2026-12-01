@@ -163,21 +163,12 @@ def stage_workspace(workspace: Path, task: str, stack: str) -> str:
     ).read_text() + f"\nYour assigned stack is {name}. See STARTER.md.\n"
 
 
-def isolated_pi(sandbox: Sandbox, pi_files: Path, credentials: Path) -> list[str]:
+def _pi_config(pi_files: Path, credentials: Path) -> list[str]:
     pi_files.mkdir(mode=0o700)
-    # These are host-only: the only model tool invokes the bwrap wrapper below.
     for name in ("auth.json", "models.json", "models-store.json"):
         source = credentials / name
         if source.is_file():
             (pi_files / name).symlink_to(source)
-    shell = pi_files / "sandbox-shell"
-    shell.write_text(
-        "#!/bin/sh\nexec " + shlex.join(sandbox.command("/usr/bin/bash")) + ' "$@"\n'
-    )
-    shell.chmod(0o700)
-    (pi_files / "settings.json").write_text(
-        json.dumps({"shellPath": str(shell), "retry": {"enabled": False}})
-    )
     return [
         "pi",
         "--agent-dir",
@@ -191,6 +182,24 @@ def isolated_pi(sandbox: Sandbox, pi_files: Path, credentials: Path) -> list[str
         "--no-skills",
         "--no-prompt-templates",
         "--no-approve",
-        "--tools",
-        "bash",
     ]
+
+
+def isolated_pi(sandbox: Sandbox, pi_files: Path, credentials: Path) -> list[str]:
+    command = _pi_config(pi_files, credentials)
+    # These are host-only: the only model tool invokes the bwrap wrapper below.
+    shell = pi_files / "sandbox-shell"
+    shell.write_text(
+        "#!/bin/sh\nexec " + shlex.join(sandbox.command("/usr/bin/bash")) + ' "$@"\n'
+    )
+    shell.chmod(0o700)
+    (pi_files / "settings.json").write_text(
+        json.dumps({"shellPath": str(shell), "retry": {"enabled": False}})
+    )
+    return [*command, "--tools", "bash"]
+
+
+def review_pi(pi_files: Path, credentials: Path) -> list[str]:
+    command = _pi_config(pi_files, credentials)
+    (pi_files / "settings.json").write_text(json.dumps({"retry": {"enabled": False}}))
+    return [*command, "--no-tools"]

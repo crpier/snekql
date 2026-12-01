@@ -51,6 +51,8 @@ from benchmarks.agent_eval.grade import (
     grade_order_feed,
     grade_reservations,
 )
+from benchmarks.agent_eval.manifest import TASK as MANIFEST
+from benchmarks.agent_eval.manifest import evaluate_manifest
 from benchmarks.agent_eval.status_upgrade import (
     TASK as STATUS_UPGRADE,
 )
@@ -76,6 +78,7 @@ SUITES = {
     "greenfield": (ALLOCATION_LEDGER,),
     "greenfield-scale": (ALLOCATION_SCALE,),
     "greenfield-skew": (ALLOCATION_SKEW,),
+    "greenfield-schema": (MANIFEST,),
 }
 _SCALED_TASKS = (ALLOCATION_SCALE, ALLOCATION_SKEW)
 _LEDGER_TASKS = (ALLOCATION_LEDGER, *_SCALED_TASKS)
@@ -117,7 +120,7 @@ def schedule(
         trials.extend(Trial(task, stack, replicate) for stack in arms)
     if (
         replicates > 1
-        and tasks in ((ALLOCATION_SCALE,), (ALLOCATION_SKEW,))
+        and tasks in ((ALLOCATION_SCALE,), (ALLOCATION_SKEW,), (MANIFEST,))
         and len({trial.stack for trial in trials[::2]}) == 1
     ):
         middle = len(trials) // 4 * 2
@@ -206,6 +209,8 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
         )
     if task == STATUS_UPGRADE:
         return evaluate_status_upgrade(client, data)
+    if task == MANIFEST:
+        return evaluate_manifest(client, data)
     if task == "reservations":
         return grade_reservations(client)
 
@@ -247,7 +252,19 @@ def _prepare(workspace: Path, trial: Trial) -> str:
     return stage_workspace(workspace, trial.task, trial.stack)
 
 
-def _reference(workspace: Path, trial: Trial, *, mutant: bool) -> None:
+def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") -> None:
+    if trial.task == MANIFEST:
+        common = (ASSETS / f"reference-{MANIFEST}-common.py.txt").read_text()
+        stack = (ASSETS / f"reference-{MANIFEST}-{trial.stack}.py.txt").read_text()
+        app = workspace / "app.py"
+        with app.open("a") as stream:
+            stream.write(
+                "\n\n"
+                + common.replace('_FAULT = ""', f"_FAULT = {fault!r}")
+                + "\n\n"
+                + stack
+            )
+        return
     if trial.task in _LEDGER_TASKS:
         install_allocation_reference(
             workspace,
@@ -305,12 +322,28 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
         folder = Path(temp)
         for task in tasks:
             for stack in STACKS:
-                for mutant in (False, True):
+                variants: list[tuple[str, set[str]]] = [("reference", set())]
+                if task == MANIFEST:
+                    variants.extend(
+                        [
+                            ("missing_fk", {"database_enforced_relationships"}),
+                            ("separate_commit", {"atomic_rejection_and_retry"}),
+                            ("wrong_site_report", {"named_totals"}),
+                        ]
+                    )
+                else:
+                    variants.append(("mutant", expected_mutant_failures[task]))
+                for variant, expected in variants:
                     trial = Trial(task, stack, 1)
-                    name = f"{task}-{stack}-{'mutant' if mutant else 'reference'}"
+                    name = f"{task}-{stack}-{variant}"
                     workspace = folder / name
                     _prepare(workspace, trial)
-                    _reference(workspace, trial, mutant=mutant)
+                    _reference(
+                        workspace,
+                        trial,
+                        mutant=variant != "reference",
+                        fault=variant if variant != "reference" else "",
+                    )
                     # A valid submission may log on stdout, including at import time.
                     with (workspace / "app.py").open("a") as source:
                         source.write('\nprint("application log")\n')
@@ -320,9 +353,8 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
                     print(
                         name, [(case.name, case.passed) for case in checks], flush=True
                     )
-                    expected = expected_mutant_failures[task]
                     failed = {case.name for case in checks if not case.passed}
-                    if (not mutant and failed) or (mutant and failed != expected):
+                    if failed != expected:
                         message = f"Unexpected evaluator outcome: {name}: {checks}"
                         raise ValueError(message)
 
