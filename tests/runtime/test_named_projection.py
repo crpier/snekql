@@ -172,6 +172,21 @@ async def mariadb_named_projection_orders_groups_by_the_source_column() -> None:
 
 
 @test(mark="slow")
+async def mariadb_named_projection_having_retains_source_identity() -> None:
+    """The output label `id` must not compete with the filtered grouping column."""
+    database = await load_fixture(provide_maria_people())
+    query = (
+        mariadb.select(MariaPerson)
+        .project(NameAsID, id=MariaPerson.name)
+        .group_by(MariaPerson.id, MariaPerson.name)
+        .having(MariaPerson.id.gt(1))
+    )
+    async with database.transaction() as transaction:
+        await transaction.execute(mariadb.insert(MariaPerson(id=2, name="Abby")))
+        assert_eq(await transaction.fetch_all(query), [NameAsID(id="Abby")])
+
+
+@test(mark="slow")
 async def mariadb_named_projection_fetches_more_than_eight_values() -> None:
     """Wide named rows do not depend on positional overload generation."""
     database = await load_fixture(provide_maria_people())

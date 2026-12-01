@@ -82,6 +82,7 @@ class ScopeResolver:
 
     own_models: tuple[type[Table[Any]], ...]
     outer_models: tuple[type[Table[Any]], ...] = ()
+    force_qualification: bool = False
 
     @property
     def models(self) -> tuple[type[Table[Any]], ...]:
@@ -98,7 +99,11 @@ class ScopeResolver:
         reference never captures an identically named outer column.
         """
 
-        return len(self.own_models) > 1 or bool(self.outer_models)
+        return (
+            self.force_qualification
+            or len(self.own_models) > 1
+            or bool(self.outer_models)
+        )
 
     def ensure_unambiguous_aliases(self) -> None:
         """Reject SQL shadowing and indistinguishable role types in visible scopes."""

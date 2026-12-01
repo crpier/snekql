@@ -826,9 +826,15 @@ def _compile_select_core(
         )
         sql_parts.append(f"WHERE {predicate_sql}")
         params = (*params, *predicate_params)
+    # Output labels must not compete with source references in grouped clauses.
+    output_scope = (
+        scope
+        if state.named_projection is None
+        else replace(scope, force_qualification=True)
+    )
     if state.groupings:
         sql_parts.append(
-            _compile_group_by_sql(state, dialect, qualified=scope.qualified)
+            _compile_group_by_sql(state, dialect, qualified=output_scope.qualified)
         )
     if state.having:
         for predicate in state.having:
@@ -836,15 +842,15 @@ def _compile_select_core(
         having_sql, having_params = _compile_predicates_sql(
             state.having,
             dialect,
-            scope=scope,
+            scope=output_scope,
         )
         sql_parts.append(f"HAVING {having_sql}")
         params = (*params, *having_params)
     if state.orderings:
-        # An output label can shadow a bare source reference in ORDER BY.
-        qualified = scope.qualified or state.named_projection is not None
         order_by = ", ".join(
-            _compile_ordering_sql(ordering, scope, dialect, qualified=qualified)
+            _compile_ordering_sql(
+                ordering, output_scope, dialect, qualified=output_scope.qualified
+            )
             for ordering in state.orderings
         )
         sql_parts.append(f"ORDER BY {order_by}")
