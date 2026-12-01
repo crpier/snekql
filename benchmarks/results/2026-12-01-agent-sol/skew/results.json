@@ -1,0 +1,565 @@
+{
+  "summary": {
+    "by_stack": {
+      "snekql": {
+        "attempts": 3,
+        "behavior_passes": 2,
+        "pi_estimated_usd": null,
+        "estimated_usd_per_behavior_pass": null,
+        "median_seconds": 239.56378155399943
+      },
+      "sqlalchemy": {
+        "attempts": 3,
+        "behavior_passes": 3,
+        "pi_estimated_usd": 0.3806112,
+        "estimated_usd_per_behavior_pass": 0.1268704,
+        "median_seconds": 206.86359954200088
+      }
+    },
+    "calibration_flags": {
+      "allocation_skew/sqlalchemy": "ceiling candidate"
+    }
+  },
+  "trials": [
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 1,
+      "status": "timeout",
+      "seconds": 240.10238232399934,
+      "pi_exit": -9,
+      "usage": {
+        "tokens": {
+          "input": 32152,
+          "output": 8799,
+          "cacheRead": 285440,
+          "cacheWrite": 0,
+          "reasoning": 790,
+          "totalTokens": 326391
+        },
+        "cost_usd": {
+          "input": 0.06430399999999999,
+          "output": 0.08798999999999997,
+          "cacheRead": 0.028544000000000003,
+          "cacheWrite": 0.0,
+          "total": 0.180838
+        },
+        "complete": false,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": false
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": false
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 149.50792101700063,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 15555,
+          "output": 6193,
+          "cacheRead": 31744,
+          "cacheWrite": 0,
+          "reasoning": 751,
+          "totalTokens": 53492
+        },
+        "cost_usd": {
+          "input": 0.03111,
+          "output": 0.06193,
+          "cacheRead": 0.0031744000000000004,
+          "cacheWrite": 0.0,
+          "total": 0.09621439999999999
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 206.86359954200088,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 40487,
+          "output": 8321,
+          "cacheRead": 51456,
+          "cacheWrite": 0,
+          "reasoning": 1334,
+          "totalTokens": 100264
+        },
+        "cost_usd": {
+          "input": 0.080974,
+          "output": 0.08321,
+          "cacheRead": 0.0051456,
+          "cacheWrite": 0.0,
+          "total": 0.1693296
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 239.56378155399943,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 45044,
+          "output": 9113,
+          "cacheRead": 251392,
+          "cacheWrite": 0,
+          "reasoning": 826,
+          "totalTokens": 305549
+        },
+        "cost_usd": {
+          "input": 0.09008799999999997,
+          "output": 0.09112999999999999,
+          "cacheRead": 0.0251392,
+          "cacheWrite": 0.0,
+          "total": 0.2063572
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 222.17657151299863,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 50423,
+          "output": 8520,
+          "cacheRead": 265984,
+          "cacheWrite": 0,
+          "reasoning": 485,
+          "totalTokens": 324927
+        },
+        "cost_usd": {
+          "input": 0.100846,
+          "output": 0.0852,
+          "cacheRead": 0.0265984,
+          "cacheWrite": 0.0,
+          "total": 0.21264439999999998
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 218.29653427099765,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 15518,
+          "output": 7758,
+          "cacheRead": 64512,
+          "cacheWrite": 0,
+          "reasoning": 1322,
+          "totalTokens": 87788
+        },
+        "cost_usd": {
+          "input": 0.031036,
+          "output": 0.07758000000000001,
+          "cacheRead": 0.006451200000000001,
+          "cacheWrite": 0.0,
+          "total": 0.11506720000000001
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    }
+  ]
+}
