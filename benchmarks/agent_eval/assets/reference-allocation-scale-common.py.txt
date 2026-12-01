@@ -23,6 +23,10 @@ def _identity(model, values):
     return tuple(values[field] for field in _KEYS[model])
 
 
+async def _preload(store, tenant, operations):
+    return {model: await store.all(model, tenant=tenant) for model in _FIELDS}
+
+
 async def apply_batch(db, tenant, operations):
     if not isinstance(operations, list) or not operations:
         raise ValueError
@@ -30,9 +34,9 @@ async def apply_batch(db, tenant, operations):
     async with _open_store(db, write=True) as store:
         plan = _History()
         original = {}
-        for model in _FIELDS:
+        for model, rows in (await _preload(store, tenant, operations)).items():
             baseline = {}
-            for row in await store.all(model, tenant=tenant):
+            for row in rows:
                 values = _attrs(model, row)
                 baseline[_identity(model, values)] = values
                 await plan.add(model, **values)

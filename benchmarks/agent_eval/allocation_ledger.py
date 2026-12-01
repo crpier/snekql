@@ -19,29 +19,43 @@ from benchmarks.agent_eval.grade import (
 
 TASK = "allocation_ledger"
 SCALE_TASK = "allocation_scale"
+SKEW_TASK = "allocation_skew"
 TENANT = "Main'EU"
 OTHER = "main'eu"
 
 
-def stage_scale_workspace(workspace: Path, stack: str) -> str:
+def stage_scale_workspace(workspace: Path, stack: str, *, skewed: bool = False) -> str:
     base = stage_workspace(workspace, TASK, stack)
-    return base + "\n" + (ASSETS / f"{SCALE_TASK}.md").read_text()
+    addenda = (SCALE_TASK, SKEW_TASK) if skewed else (SCALE_TASK,)
+    return "\n".join([base, *((ASSETS / f"{task}.md").read_text() for task in addenda)])
 
 
 def install_reference(
-    workspace: Path, stack: str, *, mutant: bool, bounded: bool = False
+    workspace: Path,
+    stack: str,
+    *,
+    mutant: bool,
+    bounded: bool = False,
+    skewed: bool = False,
 ) -> None:
     app = workspace / "app.py"
     store = (ASSETS / f"reference-allocation-{stack}.py.txt").read_text()
     common = (ASSETS / "reference-allocation-common.py.txt").read_text()
     if mutant and not bounded:
         common = common.replace("item.until <= at", "item.until < at")
-    elif bounded and not mutant:
+    elif bounded and (not mutant or skewed):
         store += (
             "\n\n" + (ASSETS / f"reference-allocation-scale-{stack}.py.txt").read_text()
         )
         common += (
             "\n\n" + (ASSETS / "reference-allocation-scale-common.py.txt").read_text()
+        )
+    if skewed and not mutant:
+        common += (
+            "\n\n" + (ASSETS / "reference-allocation-skew-common.py.txt").read_text()
+        )
+        common += (
+            "\n\n" + (ASSETS / f"reference-allocation-skew-{stack}.py.txt").read_text()
         )
     app.write_text(app.read_text() + "\n\n" + store + "\n\n" + common)
 
@@ -497,31 +511,57 @@ def _frozen_journal_pagination(fixture: _Fixture) -> None:
         _need(normalized, [(3,)])
 
 
-def _instrument(api: API, name: str, *args: Any, metric: str, cap: int) -> Any:
+def _instrument(api: API, name: str, *args: Any, limits: dict[str, int]) -> Any:
     [actual] = api.client(api.db, ("__bench_sqlite_io__", name, *args))
     if "result" not in actual:
         message = f"{name} failed: {actual!r}"
         raise ContractMismatchError(message)
     counts = actual.get("io", {})
-    count = counts.get(metric)
-    if type(count) is not int or not 0 < count <= cap:
-        message = f"{name}: expected at most {cap} SQLite {metric}, got {count}"
-        raise ContractMismatchError(message)
+    for metric, cap in limits.items():
+        count = counts.get(metric)
+        if type(count) is not int or not 0 < count <= cap:
+            message = f"{name}: expected at most {cap} SQLite {metric}, got {count}"
+            raise ContractMismatchError(message)
     return actual["result"]
 
 
-def _bounded_mixed_batch(fixture: _Fixture) -> None:
-    api = fixture.start("bulk-io")
+def _archive(api: API) -> None:
+    for batch in range(3):
+        operations = []
+        for number in range(batch * 30, (batch + 1) * 30):
+            sku = f"archive-{number:02}"
+            operations.extend(
+                [
+                    _receive(f"stock-{sku}", "vault", 200, 8, sku=sku),
+                    _op("hold", f"hold-{sku}", 1, until=90, lines=[[sku, 2]]),
+                ]
+            )
+            if number % 3:
+                operations.append(
+                    _op("release", f"release-{sku}", 1, hold=f"hold-{sku}")
+                )
+        _apply(api, *operations)
+    _apply(
+        api,
+        _receive("pre-existing", "legacy", 80, 5, sku="copper"),
+        _op("hold", "old-known-hold", 2, until=32, lines=[["copper", 4]]),
+    )
+
+
+def _bounded_mixed_batch(fixture: _Fixture, *, skewed: bool = False) -> None:
+    api = fixture.start("skew-io" if skewed else "bulk-io")
     _apply(
         api,
         _receive("sentinel-keep", "sentinel", 100, 1, sku="untouched"),
         _receive("base", "old", 60, 3),
         _op("hold", "give-back", 1, until=4, lines=[["ink", 2]]),
     )
+    if skewed:
+        _archive(api)
     with fixture.connect(api) as conn:
         conn.execute("""
             CREATE TRIGGER reject_untouched_lot BEFORE UPDATE ON stock_lots
-            WHEN OLD.sku = 'untouched' BEGIN
+            WHEN OLD.sku = 'untouched' OR OLD.sku LIKE 'archive-%' BEGIN
                 SELECT RAISE(ABORT, 'fixture: untouched row was rewritten');
             END
         """)
@@ -553,23 +593,49 @@ def _bounded_mixed_batch(fixture: _Fixture) -> None:
                 received,
             ]
         )
-    _need(
-        _instrument(
-            api, "apply_batch", TENANT, operations, metric="dispatches", cap=22
-        ),
-        expected,
-    )
+    limits = {"dispatches": 22}
+    if skewed:
+        operations.extend(
+            [
+                _op(
+                    "capture",
+                    "old-capture",
+                    6,
+                    hold="old-known-hold",
+                    lines=[["copper", 1]],
+                ),
+                _receive("stock-archive-00", "vault", 200, 8, sku="archive-00"),
+            ]
+        )
+        expected.extend(
+            [
+                {
+                    "kind": "capture",
+                    "hold": "old-known-hold",
+                    "captured": [["copper", "legacy", 1]],
+                },
+                {"kind": "receive", "sku": "archive-00", "lot": "vault", "on_hand": 8},
+            ]
+        )
+        limits["rows"] = 60
+    _need(_instrument(api, "apply_batch", TENANT, operations, limits=limits), expected)
     result = _inventory(api)
     _need(
-        result["lots"],
+        [row for row in result["lots"] if not row["sku"].startswith("archive-")],
         [
+            *([_lot("legacy", 80, 4, sku="copper")] if skewed else []),
             _lot("old", 60, 3),
             *[_lot("fresh", 40, 3, sku=f"sku-{i:02}") for i in range(24)],
             _lot("sentinel", 100, 1, sku="untouched"),
         ],
     )
     _need(
-        [hold["status"] for hold in result["holds"]], ["expired", *(["captured"] * 24)]
+        [
+            hold["status"]
+            for hold in result["holds"]
+            if not hold["hold"].startswith("hold-archive-")
+        ],
+        ["expired", *(["captured"] * (25 if skewed else 24))],
     )
 
 
@@ -587,27 +653,31 @@ def _bounded_history_and_journal(fixture: _Fixture) -> None:
         for i in (1, 2, 3)
     ]
     _need(
-        _instrument(api, "journal_page", TENANT, None, 3, metric="rows", cap=12),
+        _instrument(api, "journal_page", TENANT, None, 3, limits={"rows": 12}),
         {"items": expected_prefix, "next": [128, 3]},
     )
     _need(
-        _instrument(api, "inventory_at", TENANT, 2, metric="rows", cap=12),
+        _instrument(api, "inventory_at", TENANT, 2, limits={"rows": 12}),
         {"tick": 2, "lots": [], "holds": []},
     )
 
 
-def _evaluate_bounded(fixture: _Fixture) -> list[Check]:
+def _evaluate_bounded(fixture: _Fixture, *, skewed: bool) -> list[Check]:
     def bounded_mixed_batch() -> None:
         _bounded_mixed_batch(fixture)
 
     def bounded_history_and_journal() -> None:
         _bounded_history_and_journal(fixture)
 
-    return _cases(bounded_mixed_batch, bounded_history_and_journal)
+    def bounded_working_set() -> None:
+        _bounded_mixed_batch(fixture, skewed=True)
+
+    extra = (bounded_working_set,) if skewed else ()
+    return _cases(bounded_mixed_batch, bounded_history_and_journal, *extra)
 
 
 def evaluate_allocation_ledger(
-    client: Client, data: Path, *, bounded: bool = False
+    client: Client, data: Path, *, bounded: bool = False, skewed: bool = False
 ) -> list[Check]:
     fixture = _Fixture(client, data)
 
@@ -645,4 +715,4 @@ def evaluate_allocation_ledger(
         history_is_replayable_mid_batch,
         frozen_journal_pagination,
     )
-    return behavior + (_evaluate_bounded(fixture) if bounded else [])
+    return behavior + (_evaluate_bounded(fixture, skewed=skewed) if bounded else [])

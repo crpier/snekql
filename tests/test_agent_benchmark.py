@@ -151,6 +151,19 @@ def scalable_greenfield_does_not_accept_missing_database_measurements() -> None:
 
 
 @test(mark="fast")
+def skewed_greenfield_rejects_missing_working_set_measurements() -> None:
+    def no_op(_db: str, *calls: Call) -> list[Result]:
+        return [{"result": None} for _ in calls]
+
+    with TemporaryDirectory() as temp:
+        report = evaluate_allocation_ledger(
+            no_op, Path(temp), bounded=True, skewed=True
+        )
+    groups = {case.name: case for case in report}
+    assert_eq(groups["bounded_working_set"].passed, False)
+
+
+@test(mark="fast")
 def scalable_greenfield_schedules_each_library_first_at_least_once() -> None:
     trials = schedule(SEED, SUITES["greenfield-scale"])
     assert_eq({t.stack for t in trials[::2]}, {"snekql", "sqlalchemy"})

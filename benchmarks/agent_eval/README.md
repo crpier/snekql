@@ -87,6 +87,17 @@ uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage -
 uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/scale-output --suite greenfield-scale --jobs 3
 ```
 
+The `greenfield-skew` revision adds an [active working-set limit](assets/allocation_skew.md).
+The same 96-operation style batch now meets an additional 60-fetched-row cap
+when the tenant already contains unrelated lots, live and closed holds, and
+journal history. Both fast references must pass all 11 groups; the prior
+full-tenant reference passes the first ten and must fail the new group.
+
+```sh
+uv run --locked python -m benchmarks.agent_eval.pilot selfcheck /path/to/stage --suite greenfield-skew
+uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/to/skew-output --suite greenfield-skew --jobs 3
+```
+
 ## Follow-up matrix (not part of these calibrations)
 
 The [next calibration design](follow-up.md) specifies real MariaDB parity cells,
