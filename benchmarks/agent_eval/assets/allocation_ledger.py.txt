@@ -1,0 +1,50 @@
+class RequestConflict(Exception):
+    pass
+
+
+class StaleTick(Exception):
+    pass
+
+
+class LotConflict(Exception):
+    pass
+
+
+class InsufficientStock(Exception):
+    pass
+
+
+class HoldNotFound(Exception):
+    pass
+
+
+class HoldClosed(Exception):
+    pass
+
+
+class OverCapture(Exception):
+    pass
+
+
+class UnknownCheckpoint(Exception):
+    pass
+
+
+async def initialize(db: str) -> None:
+    raise NotImplementedError
+
+
+async def apply_batch(db: str, tenant: str, operations: list[dict]) -> list[dict]:
+    raise NotImplementedError
+
+
+async def inventory(db: str, tenant: str) -> dict:
+    raise NotImplementedError
+
+
+async def inventory_at(db: str, tenant: str, seq: int) -> dict:
+    raise NotImplementedError
+
+
+async def journal_page(db: str, tenant: str, cursor: list[int] | None, limit: int) -> dict:
+    raise NotImplementedError

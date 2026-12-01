@@ -1,0 +1,84 @@
+import json
+from collections import Counter
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+from app import Conflict, OutOfStock
+
+
+class Stock[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "stock"
+    __row_type__: ClassVar[sqlite.ReadType[Stock[sqlite.Row]]]
+    identity: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    qty: sqlite.Col[int] = sqlite.Integer()
+
+
+class Receipt[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "receipts"
+    __row_type__: ClassVar[sqlite.ReadType[Receipt[sqlite.Row]]]
+    identity: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    lines: sqlite.Col[str] = sqlite.Text()
+
+
+async def initialize(db):
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        await database.migrate({"001_create": """
+            CREATE TABLE stock (identity TEXT NOT NULL PRIMARY KEY, qty INTEGER NOT NULL) STRICT;
+            CREATE TABLE receipts (identity TEXT NOT NULL PRIMARY KEY, lines TEXT NOT NULL) STRICT;
+        """})
+
+
+@asynccontextmanager
+async def open_tx(db, write=False):
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction(mode="immediate" if write else "deferred") as tx:
+            yield tx
+
+
+async def set_stock(db, tenant, sku, quantity):
+    identity = json.dumps([tenant, sku])
+    async with open_tx(db, write=True) as tx:
+        row = await tx.fetch_one_or_none(sqlite.select(Stock).where(Stock.identity.eq(identity)))
+        if row is None:
+            await tx.execute(sqlite.insert(Stock(identity=identity, qty=quantity)))
+        else:
+            await tx.execute(sqlite.update(Stock).set(Stock.qty.to(quantity)).where(Stock.identity.eq(identity)))
+
+
+async def get_stock(db, tenant, sku):
+    async with open_tx(db) as tx:
+        row = await tx.fetch_one_or_none(sqlite.select(Stock).where(Stock.identity.eq(json.dumps([tenant, sku]))))
+        return 0 if row is None else row.qty
+
+
+async def get_receipt(db, tenant, key):
+    async with open_tx(db) as tx:
+        row = await tx.fetch_one_or_none(sqlite.select(Receipt).where(Receipt.identity.eq(json.dumps([tenant, key]))))
+        return None if row is None else dict(tenant=tenant, key=key, lines=json.loads(row.lines))
+
+
+async def reserve(db, tenant, key, lines):
+    if not lines or any(type(qty) is not int or qty <= 0 for _, qty in lines):
+        raise ValueError
+    counts = Counter()
+    for sku, qty in lines:
+        counts[sku] += qty
+    canonical = [[sku, counts[sku]] for sku in sorted(counts)]
+    identity = json.dumps([tenant, key])
+    async with open_tx(db, write=True) as tx:
+        row = await tx.fetch_one_or_none(sqlite.select(Receipt).where(Receipt.identity.eq(identity)))
+        if row is not None:
+            if json.loads(row.lines) != canonical:
+                raise Conflict
+        else:
+            for sku, qty in canonical:
+                sku_key = json.dumps([tenant, sku])
+                current = await tx.fetch_one_or_none(sqlite.select(Stock).where(Stock.identity.eq(sku_key)))
+                if current is None or current.qty < qty:
+                    raise OutOfStock
+                await tx.execute(sqlite.update(Stock).set(Stock.qty.to(current.qty - qty)).where(Stock.identity.eq(sku_key)))
+            await tx.execute(sqlite.insert(Receipt(identity=identity, lines=json.dumps(canonical))))
+    return dict(tenant=tenant, key=key, lines=canonical)

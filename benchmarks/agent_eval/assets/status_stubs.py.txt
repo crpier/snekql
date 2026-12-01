@@ -1,0 +1,24 @@
+
+
+class OrderNotFound(Exception):
+    pass
+
+
+class RequestConflict(Exception):
+    pass
+
+
+class StateConflict(Exception):
+    pass
+
+
+async def upgrade_status(db: str) -> None:
+    raise NotImplementedError
+
+
+async def record_status_batch(db: str, tenant: str, changes: list[dict]) -> list[int]:
+    raise NotImplementedError
+
+
+async def status_page(db: str, tenant: str, state: str | None, cursor: list[int] | None, limit: int) -> dict:
+    raise NotImplementedError

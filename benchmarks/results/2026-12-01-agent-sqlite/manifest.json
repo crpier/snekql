@@ -1,0 +1,74 @@
+{
+  "model": "openai/gpt-6.1-terra",
+  "thinking": "low",
+  "retry": false,
+  "limit_seconds": 240,
+  "schedule_seed": 617,
+  "pi": "1.7.0",
+  "python": "3.15.0 (main, Oct  9 2026, 15:24:40) [Clang 22.1.3 ]",
+  "sqlite": "3.53.1",
+  "revision": "04316b24b2a3d5e6025c9fd3958b6e61c2d306d0",
+  "schedule": [
+    {
+      "task": "reservations",
+      "stack": "sqlalchemy",
+      "replicate": 1
+    },
+    {
+      "task": "reservations",
+      "stack": "snekql",
+      "replicate": 1
+    },
+    {
+      "task": "reservations",
+      "stack": "snekql",
+      "replicate": 3
+    },
+    {
+      "task": "reservations",
+      "stack": "sqlalchemy",
+      "replicate": 3
+    },
+    {
+      "task": "reservations",
+      "stack": "sqlalchemy",
+      "replicate": 2
+    },
+    {
+      "task": "reservations",
+      "stack": "snekql",
+      "replicate": 2
+    },
+    {
+      "task": "order_feed",
+      "stack": "snekql",
+      "replicate": 2
+    },
+    {
+      "task": "order_feed",
+      "stack": "sqlalchemy",
+      "replicate": 2
+    },
+    {
+      "task": "order_feed",
+      "stack": "snekql",
+      "replicate": 1
+    },
+    {
+      "task": "order_feed",
+      "stack": "sqlalchemy",
+      "replicate": 1
+    },
+    {
+      "task": "order_feed",
+      "stack": "sqlalchemy",
+      "replicate": 3
+    },
+    {
+      "task": "order_feed",
+      "stack": "snekql",
+      "replicate": 3
+    }
+  ],
+  "parallel_pairs": 3
+}

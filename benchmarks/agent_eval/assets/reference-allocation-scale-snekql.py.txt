@@ -1,0 +1,14 @@
+async def _flush(store, model, changed, keys, fields):
+    statement = sqlite.insert_many(model, [model(**values) for values in changed])
+    if fields:
+        targets = [getattr(model, key) for key in keys]
+        updates = [getattr(model, field).to_inserted() for field in fields]
+        statement = statement.on_conflict(*targets, action=sqlite.DoUpdate(*updates))
+    await store.tx.execute(statement)
+
+
+async def _receipt_span(store, tenant, last, high, limit):
+    statement = (sqlite.select(Receipt)
+                 .where(Receipt.tenant.eq(tenant), Receipt.seq.gt(last), Receipt.seq.lte(high))
+                 .order_by(Receipt.seq.asc()).limit(limit))
+    return await store.tx.fetch_all(statement)

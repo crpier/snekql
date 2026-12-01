@@ -1,0 +1,46 @@
+{
+  "model": "openai/gpt-6.1-terra",
+  "thinking": "low",
+  "retry": false,
+  "limit_seconds": 240,
+  "schedule_seed": 617,
+  "replicates_per_arm": 2,
+  "quickstart_sha256": null,
+  "plan_only": false,
+  "suite": "greenfield-report-scale",
+  "pi": "1.7.0",
+  "python": "3.15.0 (main, Oct  9 2026, 15:24:40) [Clang 22.1.3 ]",
+  "sqlite": "3.53.1",
+  "revision": "1cf76fcd434c5223b67db037f465fc21408b0fb2",
+  "schedule": [
+    {
+      "task": "session_report_scale",
+      "stack": "snekql",
+      "replicate": 1,
+      "condition": "standard",
+      "id": "session_report_scale-1-snekql"
+    },
+    {
+      "task": "session_report_scale",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "condition": "standard",
+      "id": "session_report_scale-1-sqlalchemy"
+    },
+    {
+      "task": "session_report_scale",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "condition": "standard",
+      "id": "session_report_scale-2-sqlalchemy"
+    },
+    {
+      "task": "session_report_scale",
+      "stack": "snekql",
+      "replicate": 2,
+      "condition": "standard",
+      "id": "session_report_scale-2-snekql"
+    }
+  ],
+  "parallel_pairs": 2
+}

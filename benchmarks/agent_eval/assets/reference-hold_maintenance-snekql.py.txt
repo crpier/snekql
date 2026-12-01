@@ -1,0 +1,22 @@
+async def expire_holds(db: str, site: str, cutoff: int, limit: int) -> list[int]:
+    if limit == 0:
+        return []
+    async with maintenance(db) as tx:
+        ids = await tx.fetch_all(
+            sqlite.select(Hold.hold_id)
+            .where(Hold.site.eq(site) & Hold.state.eq("held") & Hold.expires_at.lte(cutoff))
+            .order_by(Hold.expires_at.asc(), Hold.hold_id.asc()).limit(limit)
+        )
+        if _FAULT == "unscoped_rollback" and not ids:
+            # Intentional bypass to prove the observer catches a write even after rollback.
+            from contextlib import suppress
+            with suppress(sqlite.ExecutionError):
+                await tx.execute(sqlite.update(Hold).set(Hold.state.to("released")).all())
+            return []
+        if _FAULT == "site_without_ids" and ids:
+            await tx.execute(
+                sqlite.update(Hold).set(Hold.state.to("released"))
+                .where(Hold.site.eq(site) & Hold.state.eq("held"))
+            )
+            return ids
+        return await release_selected(tx, site, ids)

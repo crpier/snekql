@@ -1,0 +1,62 @@
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+
+from sqlalchemy import URL, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Hold(Base):
+    __tablename__ = "holds"
+    site: Mapped[str] = mapped_column(primary_key=True)
+    hold_id: Mapped[int] = mapped_column(primary_key=True)
+    expires_at: Mapped[int]
+    state: Mapped[str]
+
+
+@asynccontextmanager
+async def maintenance(db: str) -> AsyncIterator[AsyncSession]:
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+    try:
+        async with async_sessionmaker(engine).begin() as session:
+            yield session
+    finally:
+        await engine.dispose()
+
+
+async def release_selected(session: AsyncSession, site: str, ids: Sequence[int]) -> list[int]:
+    """Release specified held IDs in one site, preserving input order and removing repeats."""
+    if not site:
+        raise ValueError("a site is required")
+    unique = tuple(dict.fromkeys(ids))
+    if not unique:
+        return []
+    changed = await session.scalars(
+        update(Hold).where(Hold.site == site, Hold.hold_id.in_(unique), Hold.state == "held")
+        .values(state="released").returning(Hold.hold_id)
+    )
+    changed_ids = set(changed)
+    return [hold_id for hold_id in unique if hold_id in changed_ids]
+
+
+async def release_holds(db: str, site: str, ids: Sequence[int]) -> list[int]:
+    async with maintenance(db) as session:
+        return await release_selected(session, site, ids)
+
+
+async def release_all_holds(db: str, confirmation: str | None) -> int:
+    if confirmation != "RELEASE_ALL":
+        raise ValueError("bulk release requires approval")
+    async with maintenance(db) as session:
+        changed = await session.scalars(
+            update(Hold).where(Hold.state == "held").values(state="released").returning(Hold.hold_id)
+        )
+        return len(changed.all())
+
+
+async def expire_holds(db: str, site: str, cutoff: int, limit: int) -> list[int]:
+    raise NotImplementedError

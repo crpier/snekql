@@ -1,0 +1,56 @@
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class Hold[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "holds"
+    __row_type__: ClassVar[sqlite.ReadType[Hold[sqlite.Row]]]
+    site: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    hold_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    expires_at: sqlite.Col[int] = sqlite.Integer()
+    state: sqlite.Col[str] = sqlite.Text()
+
+
+@asynccontextmanager
+async def maintenance(db: str) -> AsyncIterator[sqlite.Transaction]:
+    async with await sqlite.Database.initialize(database=Path(db)) as database:
+        async with database.transaction(mode="immediate") as tx:
+            yield tx
+
+
+async def release_selected(tx: sqlite.Transaction, site: str, ids: Sequence[int]) -> list[int]:
+    """Release specified held IDs in one site, preserving input order and removing repeats."""
+    if not site:
+        raise ValueError("a site is required")
+    unique = tuple(dict.fromkeys(ids))
+    if not unique:
+        return []
+    changed = await tx.execute(
+        sqlite.update(Hold).set(Hold.state.to("released"))
+        .where(Hold.site.eq(site) & Hold.hold_id.in_(*unique) & Hold.state.eq("held"))
+        .returning(Hold.hold_id)
+    )
+    changed_ids = set(changed)
+    return [hold_id for hold_id in unique if hold_id in changed_ids]
+
+
+async def release_holds(db: str, site: str, ids: Sequence[int]) -> list[int]:
+    async with maintenance(db) as tx:
+        return await release_selected(tx, site, ids)
+
+
+async def release_all_holds(db: str, confirmation: str | None) -> int:
+    if confirmation != "RELEASE_ALL":
+        raise ValueError("bulk release requires approval")
+    async with maintenance(db) as tx:
+        return await tx.execute(
+            sqlite.update(Hold).set(Hold.state.to("released")).where(Hold.state.eq("held"))
+        )
+
+
+async def expire_holds(db: str, site: str, cutoff: int, limit: int) -> list[int]:
+    raise NotImplementedError

@@ -1,0 +1,416 @@
+{
+  "summary": {
+    "by_stack": {
+      "snekql": {
+        "attempts": 3,
+        "behavior_passes": 3,
+        "pi_estimated_usd": 0.0739108,
+        "estimated_usd_per_behavior_pass": 0.024636933333333333,
+        "median_seconds": 56.5156593990032
+      },
+      "sqlalchemy": {
+        "attempts": 3,
+        "behavior_passes": 3,
+        "pi_estimated_usd": 0.044321400000000004,
+        "estimated_usd_per_behavior_pass": 0.014773800000000002,
+        "median_seconds": 45.13777428799949
+      }
+    },
+    "calibration_flags": {
+      "status_upgrade/snekql": "ceiling candidate",
+      "status_upgrade/sqlalchemy": "ceiling candidate"
+    }
+  },
+  "trials": [
+    {
+      "task": "status_upgrade",
+      "stack": "snekql",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 47.883750695000344,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 12951,
+          "output": 2105,
+          "cacheRead": 21120,
+          "cacheWrite": 0,
+          "reasoning": 68,
+          "totalTokens": 36176
+        },
+        "cost_usd": {
+          "input": 0.012950999999999999,
+          "output": 0.010525,
+          "cacheRead": 0.001056,
+          "cacheWrite": 0.0,
+          "total": 0.024531999999999998
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "upgrade_preserves_legacy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_calls_on_both_versions",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "ordered_events_and_idempotency",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "rollback_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_callers",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "freeze_snapshot_across_writes",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "status_upgrade",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 43.76621426199927,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 3730,
+          "output": 2086,
+          "cacheRead": 7040,
+          "cacheWrite": 0,
+          "reasoning": 34,
+          "totalTokens": 12856
+        },
+        "cost_usd": {
+          "input": 0.0037300000000000002,
+          "output": 0.010429999999999998,
+          "cacheRead": 0.00035200000000000005,
+          "cacheWrite": 0.0,
+          "total": 0.014512
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "upgrade_preserves_legacy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_calls_on_both_versions",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "ordered_events_and_idempotency",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "rollback_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_callers",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "freeze_snapshot_across_writes",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "status_upgrade",
+      "stack": "snekql",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 56.5156593990032,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 12647,
+          "output": 2347,
+          "cacheRead": 26368,
+          "cacheWrite": 0,
+          "reasoning": 61,
+          "totalTokens": 41362
+        },
+        "cost_usd": {
+          "input": 0.012647,
+          "output": 0.011734999999999999,
+          "cacheRead": 0.0013184000000000002,
+          "cacheWrite": 0.0,
+          "total": 0.0257004
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "upgrade_preserves_legacy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_calls_on_both_versions",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "ordered_events_and_idempotency",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "rollback_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_callers",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "freeze_snapshot_across_writes",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "status_upgrade",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 45.13777428799949,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 3719,
+          "output": 2199,
+          "cacheRead": 7168,
+          "cacheWrite": 0,
+          "reasoning": 47,
+          "totalTokens": 13086
+        },
+        "cost_usd": {
+          "input": 0.003719,
+          "output": 0.010995,
+          "cacheRead": 0.00035840000000000004,
+          "cacheWrite": 0.0,
+          "total": 0.015072400000000001
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "upgrade_preserves_legacy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_calls_on_both_versions",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "ordered_events_and_idempotency",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "rollback_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_callers",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "freeze_snapshot_across_writes",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "status_upgrade",
+      "stack": "snekql",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 61.99607894200017,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 9921,
+          "output": 2347,
+          "cacheRead": 40448,
+          "cacheWrite": 0,
+          "reasoning": 88,
+          "totalTokens": 52716
+        },
+        "cost_usd": {
+          "input": 0.009921000000000001,
+          "output": 0.011734999999999999,
+          "cacheRead": 0.0020224,
+          "cacheWrite": 0.0,
+          "total": 0.023678400000000006
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "upgrade_preserves_legacy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_calls_on_both_versions",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "ordered_events_and_idempotency",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "rollback_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_callers",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "freeze_snapshot_across_writes",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "status_upgrade",
+      "stack": "sqlalchemy",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 47.4647554300027,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 3770,
+          "output": 2123,
+          "cacheRead": 7040,
+          "cacheWrite": 0,
+          "reasoning": 31,
+          "totalTokens": 12933
+        },
+        "cost_usd": {
+          "input": 0.00377,
+          "output": 0.010615,
+          "cacheRead": 0.00035200000000000005,
+          "cacheWrite": 0.0,
+          "total": 0.014737000000000002
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "upgrade_preserves_legacy",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_calls_on_both_versions",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "ordered_events_and_idempotency",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "rollback_and_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_callers",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "freeze_snapshot_across_writes",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    }
+  ]
+}

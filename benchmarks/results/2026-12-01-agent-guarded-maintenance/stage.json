@@ -1,0 +1,9 @@
+{
+  "runtime_source_revision": "42072a1a60a7bf415fd4db500504fe10080b2ceb",
+  "snekql_package": "snekql-0.9.0-py3-none-any.whl",
+  "snekql_wheel_sha256_after": "ba313ebc2153943b70979c16cb1617fe8ef6611c0cd1729f703fe780facc57b8",
+  "constraints_sha256": "46c3eda333a24628adba23ea9c75b10e8a37dbe19e814653be5cd31424a78276",
+  "snekql": "0.9.0",
+  "sqlalchemy": "2.1.1",
+  "aiosqlite": "0.22.1"
+}

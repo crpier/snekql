@@ -1,0 +1,26 @@
+from sqlalchemy import select
+
+
+async def expire_holds(db: str, site: str, cutoff: int, limit: int) -> list[int]:
+    if limit == 0:
+        return []
+    async with maintenance(db) as session:
+        selected = await session.scalars(
+            select(Hold.hold_id)
+            .where(Hold.site == site, Hold.state == "held", Hold.expires_at <= cutoff)
+            .order_by(Hold.expires_at, Hold.hold_id).limit(limit)
+        )
+        ids = list(selected)
+        if _FAULT == "unscoped_rollback" and not ids:
+            # Intentional bypass to prove the observer catches a write even after rollback.
+            from contextlib import suppress
+            from sqlalchemy.exc import DBAPIError
+            with suppress(DBAPIError):
+                await session.execute(update(Hold).values(state="released"))
+            return []
+        if _FAULT == "site_without_ids" and ids:
+            await session.execute(
+                update(Hold).where(Hold.site == site, Hold.state == "held").values(state="released")
+            )
+            return ids
+        return await release_selected(session, site, ids)

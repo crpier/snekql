@@ -1,0 +1,23 @@
+import asyncio
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app import install, receive, totals
+
+
+async def main():
+    with TemporaryDirectory() as folder:
+        db = str(Path(folder) / "smoke.db")
+        await install(db)
+        # Same independent catalog loader the application has to interoperate with.
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.executemany("INSERT INTO catalog(site_id, product_no) VALUES (?, ?)", [(1, 2), (1, 3)])
+        await receive(db, 1, 48, [{"product_no": 2, "qty": 5}])
+        assert await totals(db, 1) == [
+            {"product_no": 2, "received_qty": 5}, {"product_no": 3, "received_qty": 0},
+        ]
+
+
+asyncio.run(main())

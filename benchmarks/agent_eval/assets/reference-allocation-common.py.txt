@@ -1,0 +1,258 @@
+from types import SimpleNamespace
+
+
+_DDL = [
+    """CREATE TABLE IF NOT EXISTS stock_lots (
+        tenant TEXT NOT NULL, sku TEXT NOT NULL, lot TEXT NOT NULL,
+        expires INTEGER NOT NULL, on_hand INTEGER NOT NULL, reserved INTEGER NOT NULL,
+        PRIMARY KEY (tenant, sku, lot), CHECK (0 <= reserved AND reserved <= on_hand)
+    ) STRICT""",
+    """CREATE TABLE IF NOT EXISTS held_orders (
+        tenant TEXT NOT NULL, hold_key TEXT NOT NULL, until INTEGER NOT NULL, status TEXT NOT NULL,
+        PRIMARY KEY (tenant, hold_key)
+    ) STRICT""",
+    """CREATE TABLE IF NOT EXISTS held_parts (
+        tenant TEXT NOT NULL, hold_key TEXT NOT NULL, slot INTEGER NOT NULL, sku TEXT NOT NULL,
+        lot TEXT NOT NULL, quantity INTEGER NOT NULL, PRIMARY KEY (tenant, hold_key, slot),
+        FOREIGN KEY (tenant, hold_key) REFERENCES held_orders(tenant, hold_key),
+        FOREIGN KEY (tenant, sku, lot) REFERENCES stock_lots(tenant, sku, lot)
+    ) STRICT""",
+    """CREATE TABLE IF NOT EXISTS tenant_clock (
+        tenant TEXT PRIMARY KEY, tick INTEGER NOT NULL, seq INTEGER NOT NULL
+    ) STRICT""",
+    """CREATE TABLE IF NOT EXISTS request_log (
+        tenant TEXT NOT NULL, request_key TEXT NOT NULL, seq INTEGER NOT NULL, tick INTEGER NOT NULL,
+        receipt TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (tenant, request_key), UNIQUE (tenant, seq)
+    ) STRICT""",
+]
+
+
+def _int(value, minimum):
+    if type(value) is not int or value < minimum:
+        raise ValueError
+    return value
+
+
+def _text(value):
+    if not isinstance(value, str) or not value:
+        raise ValueError
+    return value
+
+
+def _lines(lines):
+    if not isinstance(lines, list) or not lines:
+        raise ValueError
+    counts = {}
+    for line in lines:
+        if not isinstance(line, list) or len(line) != 2:
+            raise ValueError
+        sku, qty = line
+        sku = _text(sku)
+        counts[sku] = counts.get(sku, 0) + _int(qty, 1)
+    return [[sku, counts[sku]] for sku in sorted(counts)]
+
+
+def _normalize(op):
+    kind = _text(op["kind"])
+    at = _int(op["at"], 0)
+    normalized = {"kind": kind, "key": _text(op["key"]), "at": at}
+    match kind:
+        case "receive":
+            normalized.update(sku=_text(op["sku"]), lot=_text(op["lot"]),
+                              expires=_int(op["expires"], at + 1), quantity=_int(op["quantity"], 1))
+        case "hold":
+            normalized.update(until=_int(op["until"], at + 1), lines=_lines(op["lines"]))
+        case "capture":
+            normalized.update(hold=_text(op["hold"]), lines=_lines(op["lines"]))
+        case "release":
+            normalized.update(hold=_text(op["hold"]))
+        case "advance":
+            pass
+        case _:
+            raise ValueError
+    return normalized
+
+
+async def initialize(db):
+    async with _open_store(db, write=True) as store:
+        for statement in _DDL:
+            await store.ddl(statement)
+
+
+async def _parts(store, tenant, key):
+    rows = await store.all(Part, tenant=tenant, hold_key=key)
+    return [[p.sku, p.lot, p.quantity] for p in sorted(rows, key=lambda p: p.slot)]
+
+
+async def _finish(store, tenant, key, parts, state, amounts):
+    captured = []
+    for sku, lot, qty in parts:
+        identity = dict(tenant=tenant, sku=sku, lot=lot)
+        row = await store.get(Lot, **identity)
+        consumed = min(qty, amounts.get(sku, 0))
+        if consumed:
+            captured.append([sku, lot, consumed])
+            amounts[sku] -= consumed
+        await store.update(Lot, identity, reserved=row.reserved - qty, on_hand=row.on_hand - consumed)
+    await store.update(Hold, dict(tenant=tenant, hold_key=key), status=state)
+    return captured
+
+
+async def _expire(store, tenant, at):
+    holds = await store.all(Hold, tenant=tenant, status="open")
+    due = sorted(item.hold_key for item in holds if item.until <= at)
+    for key in due:
+        await _finish(store, tenant, key, await _parts(store, tenant, key), "expired", {})
+    return due
+
+
+async def _receive(store, tenant, op):
+    ident = dict(tenant=tenant, sku=op["sku"], lot=op["lot"])
+    row = await store.get(Lot, **ident)
+    on_hand = op["quantity"]
+    if row is None:
+        await store.add(Lot, **ident, expires=op["expires"], on_hand=on_hand, reserved=0)
+    else:
+        if row.expires != op["expires"]:
+            raise LotConflict
+        on_hand += row.on_hand
+        await store.update(Lot, ident, on_hand=on_hand)
+    return dict(kind="receive", sku=op["sku"], lot=op["lot"], on_hand=on_hand)
+
+
+async def _reserve(store, tenant, op):
+    key, until = op["key"], op["until"]
+    await store.add(Hold, tenant=tenant, hold_key=key, until=until, status="open")
+    parts = []
+    for sku, remaining in op["lines"]:
+        lots = await store.all(Lot, tenant=tenant, sku=sku)
+        for row in sorted(lots, key=lambda row: (row.expires, row.lot)):
+            qty = min(remaining, row.on_hand - row.reserved)
+            if row.expires < until or not qty:
+                continue
+            await store.update(Lot, dict(tenant=tenant, sku=sku, lot=row.lot), reserved=row.reserved + qty)
+            await store.add(Part, tenant=tenant, hold_key=key, slot=len(parts), sku=sku, lot=row.lot, quantity=qty)
+            parts.append([sku, row.lot, qty])
+            remaining -= qty
+            if not remaining:
+                break
+        if remaining:
+            raise InsufficientStock
+    return dict(kind="hold", hold=key, until=until, parts=parts)
+
+
+async def _close(store, tenant, op):
+    key = op["hold"]
+    row = await store.get(Hold, tenant=tenant, hold_key=key)
+    if row is None:
+        raise HoldNotFound
+    if row.status != "open":
+        raise HoldClosed
+    parts = await _parts(store, tenant, key)
+    if op["kind"] == "release":
+        await _finish(store, tenant, key, parts, "released", {})
+        return dict(kind="release", hold=key)
+    amounts = dict(op["lines"])
+    available = {}
+    for sku, _, qty in parts:
+        available[sku] = available.get(sku, 0) + qty
+    if any(qty > available.get(sku, 0) for sku, qty in amounts.items()):
+        raise OverCapture
+    captured = await _finish(store, tenant, key, parts, "captured", amounts)
+    return dict(kind="capture", hold=key, captured=captured)
+
+
+async def _apply_one(store, tenant, raw):
+    op = _normalize(raw)
+    payload = json.dumps(op, sort_keys=True)
+    previous = await store.get(Receipt, tenant=tenant, request_key=op["key"])
+    if previous is not None:
+        if previous.payload != payload:
+            raise RequestConflict
+        return json.loads(previous.receipt)
+    at = op["at"]
+    clock = await store.get(Clock, tenant=tenant)
+    if clock is None:
+        sequence = 1
+        await store.add(Clock, tenant=tenant, tick=at, seq=sequence)
+    elif at < clock.tick:
+        raise StaleTick
+    else:
+        sequence = clock.seq + 1
+        await store.update(Clock, dict(tenant=tenant), tick=at, seq=sequence)
+    expired = await _expire(store, tenant, at)
+    match op["kind"]:
+        case "receive":
+            receipt = await _receive(store, tenant, op)
+        case "hold":
+            receipt = await _reserve(store, tenant, op)
+        case "advance":
+            receipt = dict(kind="advance", expired=expired)
+        case _:
+            receipt = await _close(store, tenant, op)
+    await store.add(Receipt, tenant=tenant, request_key=op["key"], seq=sequence, tick=at, receipt=json.dumps(receipt), payload=payload)
+    return receipt
+
+
+async def apply_batch(db, tenant, operations):
+    if not isinstance(operations, list) or not operations:
+        raise ValueError
+    async with _open_store(db, write=True) as store:
+        return [await _apply_one(store, tenant, raw) for raw in operations]
+
+
+async def _snapshot(store, tenant):
+    clock = await store.get(Clock, tenant=tenant)
+    lots = sorted(await store.all(Lot, tenant=tenant), key=lambda row: (row.sku, row.lot))
+    holds = sorted(await store.all(Hold, tenant=tenant), key=lambda row: row.hold_key)
+    return dict(tick=None if clock is None else clock.tick,
+                lots=[dict(sku=row.sku, lot=row.lot, expires=row.expires, on_hand=row.on_hand, reserved=row.reserved) for row in lots],
+                holds=[dict(hold=row.hold_key, until=row.until, status=row.status, parts=await _parts(store, tenant, row.hold_key)) for row in holds])
+
+
+async def inventory(db, tenant):
+    async with _open_store(db) as store:
+        return await _snapshot(store, tenant)
+
+
+class _History:
+    def __init__(self):
+        self.rows = {}
+
+    async def all(self, model, **where):
+        return [row for row in self.rows.get(model, []) if all(getattr(row, attr) == expected for attr, expected in where.items())]
+
+    async def get(self, model, **where):
+        rows = await self.all(model, **where)
+        return rows[0] if rows else None
+
+    async def add(self, model, **values):
+        self.rows.setdefault(model, []).append(SimpleNamespace(**values))
+
+    async def update(self, model, where, **values):
+        row = await self.get(model, **where)
+        for attr, value in values.items():
+            setattr(row, attr, value)
+
+
+async def inventory_at(db, tenant, seq):
+    replay = _History()
+    if seq == 0:
+        return await _snapshot(replay, tenant)
+    async with _open_store(db) as store:
+        history = sorted(await store.all(Receipt, tenant=tenant), key=lambda row: row.seq)
+        if seq > len(history):
+            raise UnknownCheckpoint
+        payloads = [entry.payload for entry in history[:seq]]
+    for payload in payloads:
+        await _apply_one(replay, tenant, json.loads(payload))
+    return await _snapshot(replay, tenant)
+
+
+async def journal_page(db, tenant, cursor, limit):
+    async with _open_store(db) as store:
+        rows = sorted(await store.all(Receipt, tenant=tenant), key=lambda row: row.seq)
+        high, last = (rows[-1].seq if rows else 0, 0) if cursor is None else cursor
+        page = [row for row in rows if last < row.seq <= high][:limit + 1]
+        items = [dict(seq=row.seq, key=row.request_key, at=row.tick, receipt=json.loads(row.receipt)) for row in page[:limit]]
+        return dict(items=items, next=[high, items[-1]["seq"]] if len(page) > limit else None)

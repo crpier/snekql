@@ -1,0 +1,11 @@
+async def _relevant_holds(store, tenant, named_holds, possible_deadline):
+    due = Hold.status.eq("open") & Hold.until.lte(possible_deadline)
+    selected = due | Hold.hold_key.in_(*sorted(named_holds)) if named_holds else due
+    return await store.tx.fetch_all(sqlite.select(Hold).where(Hold.tenant.eq(tenant), selected))
+
+
+async def _rows_by_keys(store, model, tenant, field, keys):
+    if not keys:
+        return []
+    predicate = getattr(model, field).in_(*sorted(keys))
+    return await store.tx.fetch_all(sqlite.select(model).where(model.tenant.eq(tenant), predicate))

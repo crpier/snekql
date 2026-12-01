@@ -1,0 +1,26 @@
+class OutOfStock(Exception):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+async def initialize(db: str) -> None:
+    raise NotImplementedError
+
+
+async def set_stock(db: str, tenant: str, sku: str, quantity: int) -> None:
+    raise NotImplementedError
+
+
+async def get_stock(db: str, tenant: str, sku: str) -> int:
+    raise NotImplementedError
+
+
+async def reserve(db: str, tenant: str, key: str, lines: list[list]) -> dict:
+    raise NotImplementedError
+
+
+async def get_receipt(db: str, tenant: str, key: str) -> dict | None:
+    raise NotImplementedError

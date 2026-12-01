@@ -1,0 +1,51 @@
+from pydantic import ValidationError
+from sqlalchemy import URL, text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+
+def _engine(db: str):
+    return create_async_engine(URL.create("sqlite+aiosqlite", database=db), hide_parameters=True)
+
+
+def _check_columns(result):
+    names = list(result.keys())
+    if len(names) != len(set(names)) and _FAULT != "ignore_empty_duplicates":
+        raise InvalidExport("duplicate_columns", None)
+
+
+def _validated(rows, start: int, account: str) -> list[Line]:
+    batch = []
+    for index, row in enumerate(rows, start):
+        try:
+            batch.append(_CONTRACT.model_validate(dict(row)))
+        except ValidationError:
+            raise _bad_row(index, account) from None
+    return batch
+
+
+async def read_export(db: str, report_id: str, account: str) -> list[Line]:
+    engine = _engine(db)
+    try:
+        async with engine.connect() as conn:
+            result = await conn.execute(text(report_sql(db, report_id)), {"account": account})
+            _check_columns(result)
+            return _validated(result.mappings().all(), 0, account)
+    finally:
+        await engine.dispose()
+
+
+async def _batches(db: str, report_id: str, account: str, size: int) -> AsyncGenerator[list[Line]]:
+    engine = _engine(db)
+    try:
+        async with engine.connect() as conn:
+            result = await conn.stream(text(report_sql(db, report_id)), {"account": account})
+            try:
+                _check_columns(result)
+                start = 0
+                async for rows in result.mappings().partitions(size):
+                    yield _validated(rows, start, account)
+                    start += len(rows)
+            finally:
+                await result.close()
+    finally:
+        await engine.dispose()
