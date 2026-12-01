@@ -541,6 +541,24 @@ class ChunkStream[RowT]:
             raise
 
 
+async def _join_transaction_cleanup(task: asyncio.Task[BaseException | None]) -> None:
+    """Settle owned cleanup before propagating a native cancellation or failure."""
+    cancellation: asyncio.CancelledError | None = None
+    with anyio.CancelScope(shield=True):
+        while True:
+            try:
+                cleanup_error = await asyncio.shield(task)
+                break
+            except asyncio.CancelledError as error:
+                if task.cancelled():
+                    raise
+                cancellation = error
+    if cancellation is not None:
+        raise cancellation
+    if cleanup_error is not None:
+        raise cleanup_error
+
+
 class _NestedTransaction(AbstractAsyncContextManager[None]):
     """An explicit savepoint on an existing Transaction's connection."""
 
@@ -580,31 +598,45 @@ class _NestedTransaction(AbstractAsyncContextManager[None]):
         if not transaction._nested_stack or transaction._nested_stack[-1] is not self:  # noqa: SLF001
             msg = "nested transaction contexts must exit once in stack order"
             raise TransactionStateError(msg)
-        with anyio.CancelScope(shield=True):
-            async with transaction._lock:  # noqa: SLF001
-                try:
-                    if not transaction._connection_reusable:  # noqa: SLF001
-                        if exc_type is not None:
-                            return
-                        msg = "nested transaction cannot release an unsafe connection"
-                        raise DatabaseRuntimeError(msg)  # noqa: TRY301 - stack cleanup must run
-                    if exc_type is not None or self.failed:
-                        await self._control("ROLLBACK TO SAVEPOINT")
-                    await self._control("RELEASE SAVEPOINT")
-                except Exception:
-                    if exc_type is None:
-                        raise
-                    logger.error(  # noqa: TRY400 - driver text may contain raw SQL values
-                        "nested transaction cleanup failed",
-                        extra={"backend": transaction.runtime.backend_family},
-                    )
-                finally:
-                    transaction._nested_stack.pop()  # noqa: SLF001
-                    if not transaction._nested_stack:  # noqa: SLF001
-                        transaction._nested_owner = None  # noqa: SLF001
-                if self.failed and exc_type is None:
-                    msg = "nested transaction rolled back after a caught constraint failure"
-                    raise TransactionStateError(msg)
+        # Validate ownership in the caller, but let a retained task settle the
+        # savepoint before cancellation can unwind the enclosing context.
+        await _join_transaction_cleanup(asyncio.create_task(self._finish(exc_type)))
+
+    async def _finish(
+        self, exc_type: type[BaseException] | None
+    ) -> BaseException | None:
+        try:
+            await self._close_savepoint(exc_type)
+        except BaseException as error:
+            return error
+        return None
+
+    async def _close_savepoint(self, exc_type: type[BaseException] | None) -> None:
+        transaction = self._transaction
+        async with transaction._lock:  # noqa: SLF001
+            try:
+                if not transaction._connection_reusable:  # noqa: SLF001
+                    if exc_type is not None:
+                        return
+                    msg = "nested transaction cannot release an unsafe connection"
+                    raise DatabaseRuntimeError(msg)  # noqa: TRY301 - stack cleanup must run
+                if exc_type is not None or self.failed:
+                    await self._control("ROLLBACK TO SAVEPOINT")
+                await self._control("RELEASE SAVEPOINT")
+            except Exception:
+                if exc_type is None:
+                    raise
+                logger.error(  # noqa: TRY400 - driver text may contain raw SQL values
+                    "nested transaction cleanup failed",
+                    extra={"backend": transaction.runtime.backend_family},
+                )
+            finally:
+                transaction._nested_stack.pop()  # noqa: SLF001
+                if not transaction._nested_stack:  # noqa: SLF001
+                    transaction._nested_owner = None  # noqa: SLF001
+            if self.failed and exc_type is None:
+                msg = "nested transaction rolled back after a caught constraint failure"
+                raise TransactionStateError(msg)
 
     def _check_access(self) -> None:
         """Reject foreign tasks and held cursors before waiting on the connection lock."""
@@ -792,7 +824,7 @@ class Transaction[FamilyT: BackendFamily]:
         finally:
             self._entering = False
 
-    async def __aexit__(  # noqa: C901 - preserve cancellation and lease ownership together
+    async def __aexit__(
         self,
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
@@ -831,21 +863,7 @@ class Transaction[FamilyT: BackendFamily]:
         # Join owned cleanup even after repeated cancellation; its driver calls
         # retain their deadlines, and commit evidence settles before returning.
         self._close_task = asyncio.create_task(finish())
-        cancellation: asyncio.CancelledError | None = None
-        cleanup_error: BaseException | None = None
-        with anyio.CancelScope(shield=True):
-            while True:
-                try:
-                    cleanup_error = await asyncio.shield(self._close_task)
-                    break
-                except asyncio.CancelledError as error:
-                    if self._close_task.cancelled():
-                        raise
-                    cancellation = error
-        if cancellation is not None:
-            raise cancellation
-        if cleanup_error is not None:
-            raise cleanup_error
+        await _join_transaction_cleanup(self._close_task)
 
     async def _close(  # noqa: PLR0912 - retain lease ownership across all cleanup paths
         self, exc_type: type[BaseException] | None, *, owner_task: int

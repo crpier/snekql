@@ -537,6 +537,59 @@ async def native_cancellation_between_operations_rolls_back_nested_work(
     ],
     mark="slow",
 )
+async def repeated_native_cancellation_unwinds_both_savepoints(
+    backend: BackendFamily,
+) -> None:
+    """Keep the cancellation and the previously committed database contents."""
+    case = await load_fixture(provide_nested_case(backend))
+    async with case.database.transaction() as transaction:
+        await transaction.execute(
+            case.namespace.raw("INSERT INTO nested_entries VALUES (1)")
+        )
+    writing = asyncio.Event()
+
+    async def work() -> None:
+        async with case.database.transaction() as transaction:  # noqa: SIM117 - separate savepoint boundaries
+            async with transaction.begin_nested():
+                await transaction.execute(
+                    case.namespace.raw("INSERT INTO nested_entries VALUES (2)")
+                )
+                async with transaction.begin_nested():
+                    await transaction.execute(
+                        case.namespace.raw("INSERT INTO nested_entries VALUES (3)")
+                    )
+                    writing.set()
+                    await asyncio.Future[None]()
+
+    task = asyncio.create_task(work())
+    try:
+        async with asyncio.timeout(5):
+            await writing.wait()
+            task.cancel()
+            await lowlevel.checkpoint()
+            task.cancel()
+            with assert_raises(asyncio.CancelledError):
+                await task
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    assert_eq(case.database.pool_stats().discarded_connections, 0)
+    async with case.database.transaction() as transaction:
+        rows = await transaction.fetch_all(
+            case.namespace.raw("SELECT value FROM nested_entries")
+        )
+    assert_eq(rows, [{"value": 1}])
+
+
+@test(
+    [
+        Param[BackendFamily](value="sqlite", name="sqlite"),
+        Param[BackendFamily](value="mariadb", name="mariadb"),
+    ],
+    mark="slow",
+)
 async def database_transaction_nesting_still_acquires_independently(
     backend: BackendFamily,
 ) -> None:
