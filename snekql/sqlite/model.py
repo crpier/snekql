@@ -3,7 +3,6 @@
 lazy from collections.abc import Mapping
 lazy from typing import Any, ClassVar, Literal, Self, TypeVar, dataclass_transform
 
-lazy from snekql.errors import ModelValidationError
 lazy from snekql.expressions import Aggregate, _Aggregate
 lazy from snekql.indexes import NormalizedIndex
 lazy from snekql.model import (
@@ -118,10 +117,6 @@ class Record(Model[Row]):
     @classmethod
     def __row_type__(cls) -> type[Self]:
         return cls
-
-    def __init__(self, **_values: object) -> None:
-        msg = "Record is a result; use complete for a snapshot or Model for inserts"
-        raise ModelValidationError(msg)
 
 
 def complete[Result: Table[Row]](

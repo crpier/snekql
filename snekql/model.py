@@ -277,9 +277,8 @@ class ModelMeta(type):
         return model_class
 
     @staticmethod
-    def _bind_row_type(model_class: type[object], backend: BackendFamily) -> None:
-        """Require the class-body declaration to name this model's Row state."""
-        name = model_class.__name__
+    def _bind_record(model_class: type[object]) -> bool:
+        """Concrete records own their read type; install field hints before binding."""
         is_record = any(
             vars(base).get("__snekql_record__") is _MODEL_BASE_MARKER
             for base in model_class.__bases__
@@ -293,6 +292,9 @@ class ModelMeta(type):
             msg = "constructor-owned column types require Record"
             raise ModelDeclarationError(msg)
         if is_record:
+            if {"__init__", "__new__", "__snekql_record__"} & vars(model_class).keys():
+                msg = "Record declarations cannot replace construction"
+                raise ModelDeclarationError(msg)
             annotations = annotationlib.get_annotations(
                 model_class, format=annotationlib.Format.STRING
             )
@@ -304,7 +306,14 @@ class ModelMeta(type):
             if "__row_type__" in vars(model_class) or "__row_type__" in annotations:
                 msg = "Record already describes its own concrete result type"
                 raise ModelDeclarationError(msg)
+        return is_record
+
+    @staticmethod
+    def _bind_row_type(model_class: type[object], backend: BackendFamily) -> None:
+        """Require the class-body declaration to name this model's Row state."""
+        if ModelMeta._bind_record(model_class):
             return
+        name = model_class.__name__
         guidance = (
             f"declare __row_type__: ClassVar[{backend}.ReadType[{name}[{backend}.Row]]] "
             f"in the {name} class body (import {backend} from snekql and ClassVar from typing)"
@@ -937,6 +946,9 @@ class Model[StateT](Table[StateT], metaclass=ModelMeta):
     def __new__[Concrete: Model[Pending]](  # noqa: PYI019 - the Pending bound excludes Row constructors
         cls: type[Concrete], **_values: object
     ) -> Concrete:
+        if getattr(cls, "__snekql_record__", None) is _MODEL_BASE_MARKER:
+            msg = "Record is a result; use complete for a snapshot or Model for inserts"
+            raise ModelValidationError(msg)
         return object.__new__(cls)
 
     def __init__(self, **values: object) -> None:

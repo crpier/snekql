@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import sys
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,6 +17,32 @@ from snekql import sqlite as db
 
 class Cost(BaseModel):
     amount: int
+
+
+@test(mark="fast")
+def record_cannot_replace_the_guard_with_a_pending_initializer() -> None:
+    with assert_raises(db.ModelDeclarationError):
+
+        class Item(db.Record):
+            id: db.GenCol[int] = db.Integer(
+                primary_key=True, auto_increment=True, default=db.PENDING_GENERATION
+            )
+
+            def __init__(self) -> None:
+                db.Model.__init__(self)
+
+
+@test(mark="fast")
+def a_record_is_not_a_factory_even_if_the_callable_type_is_erased() -> None:
+    class Entry(db.Record):
+        id = db.integer(primary_key=True)
+
+    def make[T](factory: Callable[[], T]) -> T:
+        return factory()
+
+    with assert_raises(db.ModelValidationError):
+        make(Entry)
+    assert_eq(db.complete(Entry, id=1).id, 1)
 
 
 @test(mark="fast")

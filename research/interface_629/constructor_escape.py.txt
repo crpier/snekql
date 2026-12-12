@@ -1,0 +1,24 @@
+"""Run with the Fields wheel to reproduce the post-selection safety finding."""
+
+from collections.abc import Callable
+from typing import assert_type
+
+from snekql import sqlite as db
+
+
+class Item(db.Record):
+    id: db.GenCol[int] = db.Integer(
+        primary_key=True, auto_increment=True, default=db.PENDING_GENERATION
+    )
+
+    def __init__(self) -> None:
+        db.Model.__init__(self)
+
+
+def make[T](factory: Callable[[], T]) -> T:
+    return factory()
+
+
+row = make(Item)
+assert_type(row.id, int)
+print(row.id + 1)
