@@ -1,9 +1,8 @@
 # Class-body interface proposal
 
 This is the design record behind the class-body interface shipped in 0.8.0.
-It is not the getting-started guide. Use [models](models.md) for new code or the
-[0.8 migration guide](class-body-migration.md) when upgrading. Progress notes
-below describe the work at the time they were written.
+Use [models](models.md) for current guidance. The progress notes below describe
+work at the time they were written.
 
 The chosen names are `__row_type__` and `Row`. `ReadType` remains the annotation helper. `ready`, `complete`, and `is_complete` keep their proposed names.
 
@@ -210,7 +209,7 @@ Correlation typing remains limited. Model `where` and join `on` annotations requ
 
 Query-source typing now distinguishes bare declarations from model instances and structural lookalikes, while retaining native aliases and CTEs. Mutation and table-alias factories require declaration evidence. Runtime builders reject lifecycle specializations as sources, including UPDATE and DELETE. All 24 explicit Pending/Row source calls checked across six builders and two backends still pass ty, so this remains a runtime guarantee, not a static one. Wrong-backend mutations reject before evaluating deferred foreign-key targets.
 
-Current guides, embedded examples, and constructor docstrings now use the class-body interface. See the [migration guide](class-body-migration.md) and [checker assessment](typing-compatibility.md) for supported contracts and limits. Copied quick starts have runtime and exact-type controls. Wheel and source-distribution checks run in isolated installs. Final review and the single breaking-change PR remain.
+Current guides, embedded examples, and constructor docstrings now use the class-body interface. See [models](models.md) and the [checker assessment](typing-compatibility.md) for supported contracts and limits. Copied quick starts have runtime and exact-type controls. Wheel and source-distribution checks run in isolated installs. Final review and the single breaking-change PR remain.
 
 Implement #414 in one PR, reviewing model changes, query typing changes, and documentation separately. The names and snapshot helpers above are approved.
 

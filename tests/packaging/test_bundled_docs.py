@@ -59,13 +59,15 @@ async def wheel_contains_current_user_guides() -> None:
         "queries.md",
         "transactions.md",
         "migrations.md",
+        "migration-baselines.md",
+        "rolling-migrations.md",
+        "migration-recovery.md",
         "recorded-migrations.md",
         "recorded-migration-recovery.md",
         "api-reference.md",
         "typing.md",
         "typing-compatibility.md",
         "backend-capabilities.md",
-        "class-body-migration.md",
         "temporal-contracts.md",
     ):
         assert_in(f"snekql/docs/{name}", entries)
@@ -167,7 +169,7 @@ async def source_archive_preserves_curated_docs() -> None:
 
 @test(mark="slow")
 async def release_docs_exclude_repository_internals() -> None:
-    """An explicit selection keeps historical and maintainer material out."""
+    """Keep retired upgrade guides and maintainer material out of the bundle."""
     artifacts = await load_fixture(release_artifacts())
 
     def read_entries() -> set[str]:
@@ -180,6 +182,8 @@ async def release_docs_exclude_repository_internals() -> None:
         "contributing.md",
         "adoption.md",
         "dependency-maintenance.md",
+        "binary-uuid-migration.md",
+        "class-body-migration.md",
         "class-body-interface-proposal.md",
         "query-composition-design.md",
         "schema-compatibility-audit.md",

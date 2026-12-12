@@ -85,7 +85,7 @@ runtime scope checks; family compatibility alone does not prove SQL scope.
 Witness consistency, `complete` keyword schemas, some FK domains, named binding
 labels and domains, and SQL validity still require runtime checks. `is_complete`
 narrows the true branch only; it does not prove persistence. Freezing is shallow.
-See the [migration guide](class-body-migration.md) for application examples.
+See [models](models.md) for application examples.
 
 ## Reproduce
 

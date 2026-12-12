@@ -130,8 +130,7 @@ or database backends other than SQLite and MariaDB. **ty 0.0.84 is the only supp
 [Typing support and limits](docs/typing-compatibility.md)
 
 snekql is on **0.x**. Minor releases can break compatibility, so pin the minor
-version and read the [changelog](CHANGELOG.md) before upgrading. Moving to 0.8?
-Start with the [migration guide](docs/class-body-migration.md).
+version and read the [changelog](CHANGELOG.md) before upgrading.
 
 ## Where to go next
 
@@ -156,8 +155,8 @@ installed release. Read the offline index with:
 python -c 'from importlib.resources import files; print(files("snekql").joinpath("docs", "README.md").read_text())'
 ```
 
-The bundle includes user guides, API and typing references, upgrade guides, and
-linked recipes. Historical designs and internal reviews are not included; their
+The bundle includes user guides, API and typing references, and linked recipes.
+Historical designs and internal reviews are not included; their
 references are marked repository-only.
 
 Examples and a compact guide are also available through the CLI:
