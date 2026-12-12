@@ -29,20 +29,21 @@ which can already have created it or switched its journal to WAL.
 
 ```python
 from pathlib import Path
-from pydantic import BaseModel
+from typing import ClassVar
+
 from snekql import sqlite
 
 
-class Count(BaseModel):
-    n: int
+class Book[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Book[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
 
 
 async def book_count(path: Path) -> int:
     config = sqlite.ReadOnlyConfig(database=path, pool_size=2)
     async with await sqlite.Database.initialize(config) as db:
         async with db.transaction() as tx:
-            query = sqlite.raw("SELECT count(*) AS n FROM book", result=Count)
-            return (await tx.fetch_one(query)).n
+            return await tx.fetch_one(sqlite.select(Book.id.count()))
 ```
 
 Pass a `Path`, not a SQLite URI or `:memory:`. A relative path is made absolute
