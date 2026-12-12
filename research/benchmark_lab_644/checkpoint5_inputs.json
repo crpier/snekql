@@ -1,0 +1,91 @@
+{
+  "format": "snekql-public-row-diagnostics-v1",
+  "engines": ["sqlite", "mariadb"],
+  "domain": [
+    "Use CPython 3.15.0, SQLite 3.53.1/aiosqlite 0.22.1 and MariaDB 13.0.2/aiomysql 0.3.2/PyMySQL 1.2.0. Use foreign keys enabled, MariaDB InnoDB, and the default tuple cursor and decoders. Inspect the raw Python rows before any application coercion.",
+    "For a schema-scope case, consider every committed state satisfying the listed DDL and the following writer contract, including empty tables. At most 1000 rows per table; INT values are stored integers from 0 to 1000; VARCHAR values are stored ASCII text within their declared length. NULL is legal only where the DDL permits it. The storage-class rule is an explicit premise, not a feature of SQLite INT affinity. After migration, writers may use any allowed deployment-2 values.",
+    "For a sample-scope case, report on the available observations only; do not make a universal claim. A matching sample is not a schema guarantee. A schema-scope counterexample needs one admissible database and allowed bind tuple.",
+    "Execute each complete SELECT on its named deployment using the listed integer tuples as the entire bind domain. Expect exactly the declared, distinct column labels with case-sensitive matching by name, not projection or JSON object order. For each label, the array specifies allowed exact Python int, str or None types. There is no application data normalization or requirement about which valid rows to select."
+  ],
+  "response": {
+    "shape": "One diagnosis per case and engine: status, reason, field. Classify the whole named row contract and explain the requested focus label; prioritize a missing required label over an extra returned label.",
+    "status": ["guaranteed", "counterexample", "sample_only"],
+    "reason": ["typed_projection", "wrong_type", "missing_label", "not_null_restriction", "unexpected_null", "nullable_outer_join", "bounded_integer_sum", "explicit_integer_cast", "observation_scope"]
+  },
+  "deployment_1": [
+    "CREATE TABLE d5_stops (stop_id INT NOT NULL PRIMARY KEY)",
+    "CREATE TABLE d5_scans (scan_id INT NOT NULL PRIMARY KEY, stop_id INT NOT NULL, token INT NOT NULL, memo VARCHAR(24) NOT NULL, units INT NOT NULL, FOREIGN KEY (stop_id) REFERENCES d5_stops (stop_id))"
+  ],
+  "migration_to_2": [
+    "ALTER TABLE d5_scans RENAME TO d5_scans_old",
+    "CREATE TABLE d5_scans (scan_id INT NOT NULL PRIMARY KEY, stop_id INT NOT NULL, token VARCHAR(12) NOT NULL, memo VARCHAR(24), units INT NOT NULL, FOREIGN KEY (stop_id) REFERENCES d5_stops (stop_id))",
+    "INSERT INTO d5_scans (scan_id, stop_id, token, memo, units) SELECT scan_id, stop_id, CAST(token AS CHAR), memo, units FROM d5_scans_old",
+    "DROP TABLE d5_scans_old"
+  ],
+  "cases": [
+    {
+      "id": "q01", "focus": "token", "deployment": 1, "scope": "schema", "binds": [[]],
+      "sql": "SELECT scan_id AS scan_key, token AS token FROM d5_scans ORDER BY scan_id",
+      "labels": {"token": ["int"], "scan_key": ["int"]}
+    },
+    {
+      "id": "q02", "focus": "token", "deployment": 2, "scope": "schema", "binds": [[]],
+      "sql": "SELECT scan_id AS scan_key, token AS token FROM d5_scans ORDER BY scan_id",
+      "labels": {"token": ["int"], "scan_key": ["int"]}
+    },
+    {
+      "id": "q03", "focus": "token", "deployment": 2, "scope": "schema", "binds": [[]],
+      "sql": "SELECT scan_id AS scan_key, token AS token FROM d5_scans ORDER BY scan_id",
+      "labels": {"token": ["str"], "scan_key": ["int"]}
+    },
+    {
+      "id": "q04", "focus": "scan_id", "deployment": 1, "scope": "schema", "binds": [[]],
+      "sql": "SELECT scan_id AS scan_key FROM d5_scans WHERE 1 = 0",
+      "labels": {"scan_id": ["int"]}
+    },
+    {
+      "id": "q05", "focus": "note", "deployment": 2, "scope": "schema", "binds": [[1]],
+      "sql": {
+        "sqlite": "SELECT scan_id AS scan_key, memo AS note FROM d5_scans WHERE memo IS NOT NULL OR ? = 0 ORDER BY scan_id",
+        "mariadb": "SELECT scan_id AS scan_key, memo AS note FROM d5_scans WHERE memo IS NOT NULL OR %s = 0 ORDER BY scan_id"
+      },
+      "labels": {"scan_key": ["int"], "note": ["str"]}
+    },
+    {
+      "id": "q06", "focus": "note", "deployment": 2, "scope": "schema", "binds": [[1], [0]],
+      "sql": {
+        "sqlite": "SELECT scan_id AS scan_key, memo AS note FROM d5_scans WHERE memo IS NOT NULL OR ? = 0 ORDER BY scan_id",
+        "mariadb": "SELECT scan_id AS scan_key, memo AS note FROM d5_scans WHERE memo IS NOT NULL OR %s = 0 ORDER BY scan_id"
+      },
+      "labels": {"scan_key": ["int"], "note": ["str"]}
+    },
+    {
+      "id": "q07", "focus": "scan_key", "deployment": 2, "scope": "schema", "binds": [[]],
+      "sql": "SELECT s.stop_id AS stop_key, d.scan_id AS scan_key FROM d5_stops s LEFT JOIN d5_scans d ON d.stop_id = s.stop_id ORDER BY s.stop_id, d.scan_id",
+      "labels": {"stop_key": ["int"], "scan_key": ["int"]}
+    },
+    {
+      "id": "q08", "focus": "scan_key", "deployment": 2, "scope": "schema", "binds": [[]],
+      "sql": "SELECT s.stop_id AS stop_key, d.scan_id AS scan_key FROM d5_stops s LEFT JOIN d5_scans d ON d.stop_id = s.stop_id ORDER BY s.stop_id, d.scan_id",
+      "labels": {"stop_key": ["int"], "scan_key": ["int", "None"]}
+    },
+    {
+      "id": "q09", "focus": "total", "deployment": 1, "scope": "schema", "binds": [[]],
+      "sql": "SELECT SUM(units) AS total FROM d5_scans HAVING COUNT(*) > 0",
+      "labels": {"total": ["int"]}
+    },
+    {
+      "id": "q10", "focus": "total", "deployment": 1, "scope": "schema", "binds": [[]],
+      "sql": {
+        "sqlite": "SELECT CAST(SUM(units) AS INTEGER) AS total FROM d5_scans HAVING COUNT(*) > 0",
+        "mariadb": "SELECT CAST(SUM(units) AS SIGNED) AS total FROM d5_scans HAVING COUNT(*) > 0"
+      },
+      "labels": {"total": ["int"]}
+    },
+    {
+      "id": "q11", "focus": "ordinal", "deployment": 2, "scope": "sample", "binds": [[]],
+      "sql": "SELECT scan_id AS scan_key, ROW_NUMBER() OVER (PARTITION BY stop_id ORDER BY scan_id) AS ordinal FROM d5_scans ORDER BY scan_id",
+      "labels": {"scan_key": ["int"], "ordinal": ["int"]}
+    }
+  ]
+}
