@@ -4,7 +4,7 @@ from snekql import sqlite
 
 
 async def read_export(db: str, report_id: str, account: str) -> list[Line]:
-    report = sqlite.raw(report_sql(db, report_id), params={"account": account}, validate=_CONTRACT)
+    report = sqlite.raw(report_sql(db, report_id), params={"account": account}, result=_CONTRACT)
     async with (
         await sqlite.Database.initialize(database=Path(db)) as database,
         database.transaction() as tx,
@@ -15,12 +15,12 @@ async def read_export(db: str, report_id: str, account: str) -> list[Line]:
             if _FAULT == "ignore_empty_duplicates":
                 return []
             raise InvalidExport("duplicate_columns", None) from None
-        except sqlite.RawResultValidationError as exc:
+        except sqlite.ResultValidationError as exc:
             raise _bad_row(exc.row_index, account) from None
 
 
 async def _batches(db: str, report_id: str, account: str, size: int) -> AsyncGenerator[list[Line]]:
-    report = sqlite.raw(report_sql(db, report_id), params={"account": account}, validate=_CONTRACT)
+    report = sqlite.raw(report_sql(db, report_id), params={"account": account}, result=_CONTRACT)
     async with (
         await sqlite.Database.initialize(database=Path(db)) as database,
         database.transaction() as tx,
@@ -33,5 +33,5 @@ async def _batches(db: str, report_id: str, account: str, size: int) -> AsyncGen
             if _FAULT == "ignore_empty_duplicates":
                 return
             raise InvalidExport("duplicate_columns", None) from None
-        except sqlite.RawResultValidationError as exc:
+        except sqlite.ResultValidationError as exc:
             raise _bad_row(exc.row_index, account) from None

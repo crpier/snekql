@@ -2,6 +2,19 @@
 
 This measures the output of a coding agent, not the throughput of its submitted application. The first experiment is a **SQLite calibration pilot**, not a ranking. The SQLAlchemy arm starts with **async SQLAlchemy ORM**. The first pilot used an ORM-only audit; in current behavioral comparisons, SQLAlchemy Core operations are allowed. Both arms use the same Python, SQLite and aiosqlite versions and the same public contracts and private test cases. The assigned persistence library, idiomatic starter implementation, and offline library documentation differ by arm.
 
+**The December 1 results predate the interface redesign in #609.** `stage`
+builds the wheel from your checkout, so running the commands below today tests a
+different API and bundled documentation. `selfcheck` exercises references and
+deliberately broken variants without running any agents. A passing self-check
+does not update the recorded scores, costs or timings.
+
+For historical reproduction, use the runner revision in each `manifest.json`
+from PR #618. The runner revision and installed wheel can differ: the original
+benchmark branch's package source matched `ed476ea`, including the strict-export
+run. The post-fix skew, expanded greenfield and guarded-maintenance reports
+identify `42072a1` as their staged package and docs. Use the individual reports
+and recorded hashes where available, not the package version alone.
+
 The [December 1, 2026 pilot report](../results/2026-12-01-agent-sqlite/README.md)
 retains all 12 results and the Pi usage evidence. Both stacks hit the ceiling.
 The [harder calibrations](../results/2026-12-01-agent-hard/README.md) include

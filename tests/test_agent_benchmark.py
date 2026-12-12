@@ -152,7 +152,7 @@ def activity_reports_observed_standalone_smoke_not_compound_commands() -> None:
     assert_eq(activity.first_standalone_smoke_success_seconds, 0.5)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def code_grade_cites_frozen_source_and_rejects_fabricated_line() -> None:
     with TemporaryDirectory() as temp:
         workspace = Path(temp)
@@ -203,7 +203,7 @@ def constant_empty_feed_does_not_pass_real_fixtures() -> None:
     assert_eq(groups["keyset_pagination"], False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def empty_export_cannot_pass_valid_rows_or_duplicate_metadata() -> None:
     def always_empty(_db: str, *calls: Call) -> list[Result]:
         return [{"result": {"lines": [], "error": None}} for _ in calls]
@@ -215,7 +215,7 @@ def empty_export_cannot_pass_valid_rows_or_duplicate_metadata() -> None:
     assert_eq(groups["empty_duplicate_aliases"], False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def status_upgrade_rejects_success_without_a_durable_projection() -> None:
     def no_op(_db: str, *calls: Call) -> list[Result]:
         return [{"result": None} for _ in calls]
@@ -228,7 +228,7 @@ def status_upgrade_rejects_success_without_a_durable_projection() -> None:
     assert_eq(groups["freeze_snapshot_across_writes"].passed, False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def receiving_manifest_requires_database_enforced_schema() -> None:
     def no_op(_db: str, *calls: Call) -> list[Result]:
         return [{"result": None} for _ in calls]
@@ -240,7 +240,7 @@ def receiving_manifest_requires_database_enforced_schema() -> None:
     assert_eq(groups["named_totals"].passed, False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def conference_report_rejects_constant_empty_results_against_independent_facts() -> (
     None
 ):
@@ -271,7 +271,7 @@ def conference_report_rejects_constant_empty_results_against_independent_facts()
     )
 
 
-@test(mark="fast")
+@test(mark="medium")
 def greenfield_rejects_an_implementation_without_a_durable_ledger() -> None:
     def no_op(_db: str, *calls: Call) -> list[Result]:
         return [{"result": None} for _ in calls]
@@ -283,7 +283,7 @@ def greenfield_rejects_an_implementation_without_a_durable_ledger() -> None:
     assert_eq(groups["late_storage_failure_is_atomic"].passed, False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def scalable_greenfield_does_not_accept_missing_database_measurements() -> None:
     def no_op(_db: str, *calls: Call) -> list[Result]:
         return [{"result": None} for _ in calls]
@@ -295,7 +295,7 @@ def scalable_greenfield_does_not_accept_missing_database_measurements() -> None:
     assert_eq(groups["bounded_history_and_journal"].passed, False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def skewed_greenfield_rejects_missing_working_set_measurements() -> None:
     def no_op(_db: str, *calls: Call) -> list[Result]:
         return [{"result": None} for _ in calls]
@@ -308,7 +308,7 @@ def skewed_greenfield_rejects_missing_working_set_measurements() -> None:
     assert_eq(groups["bounded_working_set"].passed, False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def purported_empty_result_does_not_hide_attempted_hold_writes() -> None:
     def rolled_back(_db: str, *calls: Call) -> list[Result]:
         return [{"result": [], "hold_actions": ["update"]} for _ in calls]
@@ -356,7 +356,7 @@ def docs_experiment_pairs_the_same_runtime_and_balances_arm_order() -> None:
         )
 
 
-@test(mark="fast")
+@test(mark="medium")
 def candidate_guide_is_mounted_read_only_only_in_the_agent_tool() -> None:
     base = Path("/stage")
     work = Path("/workdir")
