@@ -1,0 +1,58 @@
+from sqlalchemy import Column, Integer, MetaData, Table, Text, func, select
+from sqlalchemy.engine import URL
+from sqlalchemy.ext.asyncio import create_async_engine
+
+metadata = MetaData()
+lots = Table(
+    "seed_lots", metadata,
+    Column("lot_id", Integer, primary_key=True),
+    Column("nursery", Text, nullable=False),
+    Column("code", Text, nullable=False),
+)
+trials_table = Table(
+    "germination_trials", metadata,
+    Column("trial_id", Integer, primary_key=True),
+    Column("lot_id", Integer, nullable=False),
+    Column("day", Integer, nullable=False),
+    Column("usable", Integer, nullable=False),
+    Column("sprouted", Integer, nullable=False),
+    Column("failed", Integer, nullable=False),
+)
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    if start_day >= stop_day or min_trials < 1 or not 1 <= limit <= 50:
+        raise ValueError("invalid report bounds")
+
+    lot = lots.c
+    trial = trials_table.c
+    trials = func.count(trial.trial_id)
+    sprouted = func.sum(trial.sprouted)
+    failed = func.sum(trial.failed)
+    query = (
+        select(lot.code, trials, sprouted, failed)
+        .select_from(lots.join(trials_table, lot.lot_id == trial.lot_id))
+        .where(lot.nursery == nursery, trial.usable == 1,
+               trial.day >= start_day, trial.day < stop_day)
+        .group_by(lot.lot_id, lot.code)
+        .having(trials >= min_trials, sprouted > failed)
+        .order_by(sprouted.desc(), failed.asc(), lot.code.asc())
+        .limit(limit)
+    )
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+    try:
+        async with engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+    finally:
+        await engine.dispose()
+    return [
+        LotScore(code=code, trials=count, sprouted=good, failed=bad)
+        for code, count, good, bad in rows[:limit]
+    ]

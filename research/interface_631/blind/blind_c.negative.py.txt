@@ -1,0 +1,19 @@
+from app import rank_lots
+
+
+async def scalar(db: str) -> int:
+    return await rank_lots(db, "Market", 1, 21, 2, 10)  # reject: invalid-return-type
+
+
+async def integer_code(db: str) -> int:
+    rows = await rank_lots(db, "Market", 1, 21, 2, 10)
+    return rows[0]["code"]  # reject: invalid-return-type
+
+
+async def text_total(db: str) -> str:
+    rows = await rank_lots(db, "Market", 1, 21, 2, 10)
+    return rows[0]["sprouted"]  # reject: invalid-return-type
+
+
+async def wrong_limit(db: str) -> None:
+    await rank_lots(db, "Market", 1, 21, 2, "10")  # reject: invalid-argument-type

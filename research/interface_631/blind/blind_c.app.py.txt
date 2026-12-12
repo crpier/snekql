@@ -1,0 +1,21 @@
+"""Public interface for the nursery reporting component."""
+
+from typing import TypedDict
+
+
+class LotScore(TypedDict):
+    code: str
+    trials: int
+    sprouted: int
+    failed: int
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    raise NotImplementedError

@@ -1,0 +1,63 @@
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class Sheet[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "caption_sheets"
+    __row_type__: ClassVar[sqlite.ReadType[Sheet[sqlite.Row]]]
+    sheet_id: sqlite.GenCol[int] = sqlite.Integer(
+        primary_key=True, auto_increment=True, default=sqlite.PENDING_GENERATION
+    )
+    title: sqlite.Col[str] = sqlite.Text(nullable=False)
+
+
+class Line[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "caption_lines"
+    __row_type__: ClassVar[sqlite.ReadType[Line[sqlite.Row]]]
+    sheet_id: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    ordinal: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    text: sqlite.Col[str] = sqlite.Text(nullable=False)
+
+
+async def create_sheet(db: str, title: str, captions: list[str]) -> int:
+    if not 1 <= len(captions) <= 40:
+        raise ValueError("invalid number of captions")
+
+    try:
+        async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+            async with database.transaction() as tx:
+                sheet_id = await tx.execute(sqlite.insert(Sheet(title=title)).returning(Sheet.sheet_id))
+                # Write captions.
+                for ordinal, text in enumerate(captions, 1):
+                    await tx.execute(sqlite.insert(Line(sheet_id=sheet_id, ordinal=ordinal, text=text)))
+    except sqlite.ExecutionError as exc:
+        raise CaptionWriteFailed("caption sheet was rejected") from exc
+    return sheet_id
+
+
+async def read_caption_page(
+    db: str, sheet_id: int, after: int, limit: int
+) -> CaptionPage | None:
+    if after < 0 or not 1 <= limit <= 50:
+        raise ValueError("invalid pagination bounds")
+
+    async with (
+        await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database,
+        database.transaction() as tx,
+    ):
+        sheet = await tx.fetch_one_or_none(sqlite.select(Sheet).where(Sheet.sheet_id.eq(sheet_id)))
+        if sheet is None:
+            return None
+        rows = await tx.fetch_all(
+            sqlite.select(Line.ordinal, Line.text)
+            .where(Line.sheet_id.eq(sheet_id) & Line.ordinal.gt(after))
+            .order_by(Line.ordinal.asc())
+            .limit(limit + 1)
+        )
+    lines = [CaptionLine(ordinal=n, text=text) for n, text in rows[:limit]]
+    return CaptionPage(
+        sheet_id=sheet_id, title=sheet.title, lines=lines,
+        next_after=lines[-1]["ordinal"] if len(rows) > limit else None,
+    )

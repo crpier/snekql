@@ -1,0 +1,17 @@
+from typing import assert_type
+
+from app import CaptionLine, CaptionPage, create_sheet, read_caption_page
+
+
+async def consumer(db: str) -> None:
+    sheet = await create_sheet(db, "Gallery 3", ["Entrance"])
+    assert_type(sheet, int)
+    page = await read_caption_page(db, sheet, 0, 10)
+    assert_type(page, CaptionPage | None)
+    if page is not None:
+        assert_type(page["sheet_id"], int)
+        assert_type(page["title"], str)
+        assert_type(page["lines"], list[CaptionLine])
+        assert_type(page["lines"][0]["ordinal"], int)
+        assert_type(page["lines"][0]["text"], str)
+        assert_type(page["next_after"], int | None)

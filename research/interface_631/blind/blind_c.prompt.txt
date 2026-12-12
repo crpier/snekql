@@ -1,0 +1,29 @@
+## Work order: nursery germination short list
+
+A municipal nursery imports germination trials from bench sheets. Its staff
+needs a short list of seed lots with enough evidence to consider for planting.
+The import service already owns the SQLite file and schema. Implement the async
+function in app.py without changing its public signature or result type.
+schema.sql describes the existing database; your code must neither run it nor
+create, repair, or mutate the database.
+
+For the exact, case-sensitive nursery name, consider only usable trials
+(usable = 1) with start_day <= day < stop_day. For each lot, report the number of
+those trials and the separate sums of sprouted and failed seeds. A lot qualifies
+only if it has at least min_trials such trials and its sprouted total strictly
+exceeds its failed total. Do not mix lots or nurseries. Sort qualifying lots by
+sprouted total descending, failed total ascending, then code ascending using
+SQLite's default binary order. Return the first limit results, or [] if none.
+Raise ValueError for start_day >= stop_day, min_trials < 1, or limit outside 1–50.
+
+The report runs over years of imports and must not pull detail rows into Python
+to group them or pull all group summaries into Python to rank and truncate them.
+Keep SQLite-to-Python transfer and query count bounded by the requested short
+list, not the size or shape of the import history. Typing is part of the public
+interface: callers must see exactly the annotated return type and field types.
+
+Use the assigned async persistence library's query APIs for all database access.
+Its ORM or expression builder may be used, where available. Do not use raw SQL,
+textual SQL fragments, direct driver calls, or an alternate database path. Treat
+db as the path to the specific SQLite file for each call and release database
+resources on success and failure.

@@ -1,0 +1,62 @@
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class Lot[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "seed_lots"
+    __row_type__: ClassVar[sqlite.ReadType[Lot[sqlite.Row]]]
+    lot_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    nursery: sqlite.Col[str] = sqlite.Text(nullable=False)
+    code: sqlite.Col[str] = sqlite.Text(nullable=False)
+
+
+class Trial[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "germination_trials"
+    __row_type__: ClassVar[sqlite.ReadType[Trial[sqlite.Row]]]
+    trial_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    lot_id: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    day: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    usable: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    sprouted: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    failed: sqlite.Col[int] = sqlite.Integer(nullable=False)
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    if start_day >= stop_day or min_trials < 1 or not 1 <= limit <= 50:
+        raise ValueError("invalid report bounds")
+
+    trials = Trial.trial_id.count()
+    sprouted = Trial.sprouted.sum()
+    failed = Trial.failed.sum()
+    query = (
+        sqlite.select(Lot.code, trials, sprouted, failed)
+        .join(Trial, on=Trial.lot_id.eq_col(Lot.lot_id))
+        .where(
+            Lot.nursery.eq(nursery) & Trial.usable.eq(1)
+            & Trial.day.gte(start_day) & Trial.day.lt(stop_day)
+        )
+        .group_by(Lot.lot_id, Lot.code)
+        .having(trials.gte(min_trials) & sprouted.gt_col(failed))
+        .order_by(sprouted.desc(), failed.asc(), Lot.code.asc())
+        .limit(limit)
+    )
+    async with (
+        await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database,
+        database.transaction() as tx,
+    ):
+        rows = await tx.fetch_all(query)
+
+    output: list[LotScore] = []
+    for code, count, good, bad in rows:
+        assert good is not None and bad is not None
+        output.append(LotScore(code=code, trials=count, sprouted=good, failed=bad))
+    return output[:limit]

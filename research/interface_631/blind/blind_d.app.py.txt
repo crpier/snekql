@@ -1,0 +1,29 @@
+"""Public interface for the exhibition caption component."""
+
+from typing import TypedDict
+
+
+class CaptionWriteFailed(Exception):
+    """SQLite did not accept the sheet and its captions."""
+
+
+class CaptionLine(TypedDict):
+    ordinal: int
+    text: str
+
+
+class CaptionPage(TypedDict):
+    sheet_id: int
+    title: str
+    lines: list[CaptionLine]
+    next_after: int | None
+
+
+async def create_sheet(db: str, title: str, captions: list[str]) -> int:
+    raise NotImplementedError
+
+
+async def read_caption_page(
+    db: str, sheet_id: int, after: int, limit: int
+) -> CaptionPage | None:
+    raise NotImplementedError

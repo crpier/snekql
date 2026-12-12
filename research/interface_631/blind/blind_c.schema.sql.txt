@@ -1,0 +1,16 @@
+-- Owned by the nursery import service; supplied here for local fixtures.
+CREATE TABLE seed_lots (
+    lot_id INTEGER PRIMARY KEY,
+    nursery TEXT NOT NULL,
+    code TEXT NOT NULL,
+    UNIQUE (nursery, code)
+);
+CREATE TABLE germination_trials (
+    trial_id INTEGER PRIMARY KEY,
+    lot_id INTEGER NOT NULL REFERENCES seed_lots(lot_id),
+    day INTEGER NOT NULL,
+    usable INTEGER NOT NULL CHECK (usable IN (0, 1)),
+    sprouted INTEGER NOT NULL CHECK (sprouted >= 0),
+    failed INTEGER NOT NULL CHECK (failed >= 0)
+);
+CREATE INDEX germination_trials_lot_day ON germination_trials(lot_id, day);

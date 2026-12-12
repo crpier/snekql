@@ -1,0 +1,12 @@
+from typing import assert_type
+
+from app import LotScore, rank_lots
+
+
+async def consumer(db: str) -> None:
+    result = await rank_lots(db, "Market", 1, 21, 2, 10)
+    assert_type(result, list[LotScore])
+    assert_type(result[0]["code"], str)
+    assert_type(result[0]["trials"], int)
+    assert_type(result[0]["sprouted"], int)
+    assert_type(result[0]["failed"], int)

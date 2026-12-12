@@ -1,0 +1,22 @@
+from app import CaptionPage, create_sheet, read_caption_page
+
+
+async def text_id(db: str) -> str:
+    return await create_sheet(db, "Gallery 3", ["Entrance"])  # reject: invalid-return-type
+
+
+async def required_page(db: str) -> CaptionPage:
+    return await read_caption_page(db, 3, 0, 10)  # reject: invalid-return-type
+
+
+async def cursor_always_present(db: str, page: CaptionPage) -> int:
+    return page["next_after"]  # reject: invalid-return-type
+
+
+async def number_caption(db: str) -> int | None:
+    page = await read_caption_page(db, 3, 0, 10)
+    return page["lines"][0]["text"] if page else None  # reject: invalid-return-type
+
+
+async def wrong_after(db: str) -> None:
+    await read_caption_page(db, 3, "0", 10)  # reject: invalid-argument-type

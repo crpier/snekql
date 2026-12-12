@@ -1,0 +1,64 @@
+from sqlalchemy import Column, Integer, MetaData, Table, Text, insert, select
+from sqlalchemy.engine import URL
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
+
+metadata = MetaData()
+sheets = Table(
+    "caption_sheets", metadata,
+    Column("sheet_id", Integer, primary_key=True),
+    Column("title", Text, nullable=False),
+    sqlite_autoincrement=True,
+)
+caption_lines = Table(
+    "caption_lines", metadata,
+    Column("sheet_id", Integer, primary_key=True),
+    Column("ordinal", Integer, primary_key=True),
+    Column("text", Text, nullable=False),
+)
+
+
+async def create_sheet(db: str, title: str, captions: list[str]) -> int:
+    if not 1 <= len(captions) <= 40:
+        raise ValueError("invalid number of captions")
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+    try:
+        async with engine.begin() as conn:
+            created = await conn.execute(insert(sheets).values(title=title).returning(sheets.c.sheet_id))
+            sheet_id = int(created.scalar_one())
+            # Write captions.
+            for ordinal, text in enumerate(captions, 1):
+                await conn.execute(insert(caption_lines).values(sheet_id=sheet_id, ordinal=ordinal, text=text))
+    except DBAPIError as exc:
+        raise CaptionWriteFailed("caption sheet was rejected") from exc
+    finally:
+        await engine.dispose()
+    return sheet_id
+
+
+async def read_caption_page(
+    db: str, sheet_id: int, after: int, limit: int
+) -> CaptionPage | None:
+    if after < 0 or not 1 <= limit <= 50:
+        raise ValueError("invalid pagination bounds")
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+    line = caption_lines.c
+    try:
+        async with engine.connect() as conn:
+            sheet = (await conn.execute(select(sheets.c.title).where(sheets.c.sheet_id == sheet_id))).one_or_none()
+            if sheet is None:
+                return None
+            query = (
+                select(line.ordinal, line.text)
+                .where(line.sheet_id == sheet_id, line.ordinal > after)
+                .order_by(line.ordinal.asc())
+                .limit(limit + 1)
+            )
+            rows = (await conn.execute(query)).all()
+    finally:
+        await engine.dispose()
+    lines = [CaptionLine(ordinal=n, text=text) for n, text in rows[:limit]]
+    return CaptionPage(
+        sheet_id=sheet_id, title=sheet.title, lines=lines,
+        next_after=lines[-1]["ordinal"] if len(rows) > limit else None,
+    )
