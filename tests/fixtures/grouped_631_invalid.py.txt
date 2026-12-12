@@ -1,0 +1,48 @@
+from typing import ClassVar
+
+from snekql import mariadb, sqlite
+from snekql.sqlite.grouped import grouped
+
+
+class Book[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Book[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    category: sqlite.Col[str] = sqlite.Text(nullable=False)
+    price: sqlite.Col[int | None] = sqlite.Integer()
+
+
+class Other[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Other[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+
+
+class Remote[S = mariadb.Pending](mariadb.Model[S]):
+    __row_type__: ClassVar[mariadb.ReadType[Remote[mariadb.Row]]]
+    id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
+
+
+class Peak:
+    pass
+
+
+class Lowest:
+    pass
+
+
+peaks = grouped(Book, by=Book.category, value=Book.price.max(), role=Peak, name="peaks")
+lows = grouped(Book, by=Book.category, value=Book.price.min(), role=Lowest, name="lows")
+grouped(Book, by=Other.id, value=Book.price.max(), role=Peak, name="wrong_key")  # reject
+grouped(Book, by=Book.category, value=Book.price, role=Peak, name="not_aggregate")  # reject
+grouped(Book, by=Book.category, value=Other.id.max(), role=Peak, name="wrong_value")  # reject
+grouped(Book, by=Book.category, value=Book.price.max(), role=Peak, name="wrong_filter", where=Other.id.eq(1))  # reject
+grouped(Remote, by=Remote.id, value=Remote.id.max(), role=Peak, name="wrong_backend")  # reject
+peaks.key.eq(5)  # reject
+peaks.value.eq("expensive")  # reject
+Book.id.eq_col(peaks.key)  # reject
+sqlite.select(Book).where(peaks.value.gt(5))  # reject
+sqlite.select(peaks).where(lows.value.gt(5))  # reject
+mariadb.select(peaks)  # reject
+
+
+async def loses_nullability(transaction: sqlite.Transaction) -> list[int]:
+    return await transaction.fetch_all(sqlite.select(peaks.value))  # reject

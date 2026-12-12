@@ -42,6 +42,7 @@ lazy from snekql._query_state import (
     Selectable,
     SelectState,
     UpdateState,
+    _InsertValues,
     require_column_model,
     require_column_name,
     require_field,
@@ -405,13 +406,17 @@ def _encode_insert_row(
     model_class: type[Table[Any]],
     dialect: QueryDialect,
 ) -> dict[str, object]:
-    row_model = require_insert_model(row)
+    row_model = (
+        row.model if isinstance(row, _InsertValues) else require_insert_model(row)
+    )
     if row_model is not model_class:
         msg = "bulk insert rows must be instances of the same model"
         raise QueryCompilationError(msg)
     row_values: dict[str, object] = {}
     for name, column in require_model_columns(model_class).items():
-        value = getattr(row, name)
+        value = (
+            row.fields[name] if isinstance(row, _InsertValues) else getattr(row, name)
+        )
         if value is PENDING_GENERATION:
             continue
         row_values[name] = dialect.encode_write_value(column, value)

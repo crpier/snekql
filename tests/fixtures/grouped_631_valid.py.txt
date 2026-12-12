@@ -1,0 +1,40 @@
+from typing import ClassVar, assert_type
+
+from snekql import sqlite
+from snekql.sqlite.grouped import GroupedRow, grouped
+
+
+class Book[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Book[sqlite.Row]]]
+    id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    category: sqlite.Col[str] = sqlite.Text(nullable=False)
+    price: sqlite.Col[int | None] = sqlite.Integer()
+
+
+class Peak:
+    pass
+
+
+class Volume:
+    pass
+
+
+peaks = grouped(
+    Book, by=Book.category, value=Book.price.max(), role=Peak, name="peaks",
+    where=Book.id.gt(0),
+)
+counts = grouped(
+    Book, by=Book.price, value=Book.count_all(), role=Volume, name="counts",
+)
+joined = sqlite.select(Book).join(
+    peaks, on=Book.category.eq_col(peaks.key) & Book.price.eq_col(peaks.value),
+).where(peaks.value.gte(10))
+left = sqlite.select(Book).left_join(peaks, on=Book.category.eq_col(peaks.key))
+
+
+async def read(transaction: sqlite.Transaction) -> None:
+    assert_type(await transaction.fetch_all(joined), list[tuple[Book[sqlite.Row], GroupedRow[str, int | None]]])
+    assert_type(await transaction.fetch_all(left), list[tuple[Book[sqlite.Row], GroupedRow[str, int | None] | None]])
+    assert_type(await transaction.fetch_all(sqlite.select(peaks.key)), list[str])
+    assert_type(await transaction.fetch_all(sqlite.select(peaks.value)), list[int | None])
+    assert_type(await transaction.fetch_all(sqlite.select(counts)), list[GroupedRow[int | None, int]])

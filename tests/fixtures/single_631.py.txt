@@ -1,0 +1,35 @@
+from typing import assert_type
+from pydantic import Json
+from snekql import sqlite as q, mariadb as m
+
+class Entry(q.Table):
+    id: q.GenCol[int] = q.Integer(primary_key=True, auto_increment=True, default=q.PENDING_GENERATION)
+    title: q.Col[str] = q.Text()
+    tags: q.Col[Json[list[int]]] = q.Text(default_factory=list)
+    note: q.Col[str | None] = q.Text(default=None)
+    total: q.Col[int] = q.Integer(server_default=0)
+
+async def caller(tx: q.Transaction, other: m.Transaction) -> None:
+    stmt = Entry.insert(title='a', total=3)
+    explicit = Entry.insert(title='b', total=1, tags=[1], id=5, note=None)
+    row = await tx.execute(stmt.returning())
+    assert_type(row, Entry)
+    assert_type(row.tags, list[int])
+    assert_type(row.id, int)
+    assert_type(await tx.execute(explicit.returning(Entry.id)), int)
+    assert_type(await tx.fetch_one_or_none(q.select(Entry)), Entry | None)
+    assert_type(await tx.fetch_all(q.select(Entry.tags)), list[list[int]])
+    assert_type(await tx.fetch_one(q.select(Entry), parse='no'), q.Unparsed[Entry])
+    Entry.insert(title='a')  # error: missing-argument
+    Entry.insert(title=3, total=4)  # error: invalid-argument-type
+    Entry.insert(title='a', total=4, unknown='1')  # error: unknown-argument
+    Entry.insert(title='a', total=4, id='2')  # error: invalid-argument-type
+    Entry.insert(title='a', total=4, tags='[1]')  # error: invalid-argument-type
+    Entry.insert(title='a', total=4, note=q.PENDING_GENERATION)  # error: invalid-argument-type
+    q.insert(row)  # error: invalid-argument-type
+    row.title = 'b'  # error: invalid-assignment
+    row.id = q.PENDING_GENERATION  # error: invalid-assignment
+    await other.execute(stmt)  # error: no-matching-overload
+    await tx.execute(q.delete(Entry))  # error: no-matching-overload
+    Entry.id.eq('1')  # error: invalid-argument-type
+    v: Entry = await tx.fetch_one(q.select(Entry), parse='no')  # error: invalid-assignment

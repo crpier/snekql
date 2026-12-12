@@ -177,6 +177,13 @@ throwaway native test servers, not production provisioning. See
 [test-server support](testing-mariadb.md) and the executable
 [database fixtures](../examples/service_fixtures.py).
 
+## Research branch only (#631)
+
+`sqlite.Table` describes completed rows and provides `Book.insert(**values)` to build
+an insert statement without constructing an incomplete Book. Do not call `Book()`.
+`from snekql.sqlite.grouped import grouped` builds a one-key, one-aggregate CTE.
+Neither experiment is released. The existing Model and projection paths remain available.
+
 ## Namespace export index
 
 `yes` means the name is exported, not that every operation involving it is
@@ -282,6 +289,7 @@ against both namespaces' `__all__` lists.
 | `SnekqlWarning` | yes | yes |
 | `TLSConfig` | no | yes |
 | `TelemetryEvent` | yes | yes |
+| `Table` | yes | no |
 | `Text` | yes | yes |
 | `Transaction` | yes | yes |
 | `TransactionClosedError` | yes | yes |

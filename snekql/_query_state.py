@@ -111,6 +111,14 @@ class DeleteState:
     returning_fields: tuple[Selectable, ...] = ()
 
 
+@dataclass(frozen=True, repr=False)
+class _InsertValues:
+    """Validated statement inputs. Never a result model or a pending instance."""
+
+    model: type[Table[Any]]
+    fields: frozendict[str, object]
+
+
 @dataclass(frozen=True)
 class InsertState:
     """Immutable insert-statement state shared by every insert query variant.
@@ -127,7 +135,7 @@ class InsertState:
     an explicit batch, including its backend and projection checks.
     """
 
-    rows: tuple[Table[Any], ...]
+    rows: tuple[Table[Any] | _InsertValues, ...]
     destination: type[Table[Any]] | None = None
     conflict_action: DoUpdate[Any] | type[DoNothing] | None = None
     conflict_targets: tuple[Attr[Any, Any, Any, Any, Any], ...] = ()
@@ -143,7 +151,8 @@ class InsertState:
             return self.destination
         if not self.rows:
             return None
-        return type(self.rows[0])
+        first = self.rows[0]
+        return first.model if isinstance(first, _InsertValues) else type(first)
 
 
 type WriteState = InsertState | UpdateState | DeleteState

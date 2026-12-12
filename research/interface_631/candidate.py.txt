@@ -1,0 +1,33 @@
+from pathlib import Path
+
+from snekql import sqlite as q
+from snekql.sqlite.grouped import grouped
+
+
+class Book(q.Table):
+    __tablename__ = "books"
+    id: q.GenCol[int] = q.Integer(primary_key=True, auto_increment=True, default=q.PENDING_GENERATION)
+    genre: q.Col[str] = q.Text()
+    price: q.Col[int] = q.Integer()
+
+
+class Counts: pass
+class Rival: pass
+
+
+async def example(path: Path) -> tuple[int, list[int], list[int]]:
+    # Group inside SQL. Filter before grouping; join the result by key.
+    totals = grouped(Book, by=Book.genre, value=Book.id.count(), where=Book.price.gt(0),
+                     role=Counts, name="counts")
+    popular = (q.select(Book.id).join(totals, on=Book.genre.eq_col(totals.key))
+               .where(totals.value.gte(2)).order_by(Book.id.asc()))
+    # Correlate by comparing columns. Keep ties for cheapest in each genre.
+    r = q.alias(Book, Rival, name="rival")
+    cheaper = q.select(r.column(Book.id)).where(
+        r.column(Book.genre).eq_col(Book.genre), r.column(Book.price).lt_col(Book.price))
+    best = q.select(Book.id).where(q.not_exists(cheaper)).order_by(Book.id.asc())
+    async with await q.Database.initialize(database=path) as db, db.transaction(mode="immediate") as tx:
+        created = await tx.execute(Book.insert(genre="art", price=7).returning())
+        await tx.execute(q.update(Book).set(Book.price.to(6)).where(Book.id.eq(created.id)))
+        await tx.execute(q.delete(Book).where(Book.price.lt(0)))
+        return created.id, await tx.fetch_all(popular), await tx.fetch_all(best)

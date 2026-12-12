@@ -3,7 +3,7 @@
 lazy import annotationlib
 lazy import inspect
 lazy import warnings
-lazy from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable, Iterator, Mapping
 lazy from types import EllipsisType, GenericAlias
 lazy from typing import (
     Any,
@@ -280,6 +280,25 @@ class ModelMeta(type):
     def _bind_row_type(model_class: type[object], backend: BackendFamily) -> None:
         """Require the class-body declaration to name this model's Row state."""
         name = model_class.__name__
+        if any(
+            vars(base).get("__snekql_statement_inputs__") is _MODEL_BASE_MARKER
+            for base in model_class.__bases__
+        ):
+            reserved = {
+                "__row_type__",
+                "__new__",
+                "__init__",
+                "insert",
+                "__snekql_statement_inputs__",
+            }
+            if reserved.intersection(vars(model_class)) or reserved.intersection(
+                annotationlib.get_annotations(
+                    model_class, format=annotationlib.Format.STRING
+                )
+            ):
+                msg = "Table owns construction, insert and its concrete result type"
+                raise ModelDeclarationError(msg)
+            return
         guidance = (
             f"declare __row_type__: ClassVar[{backend}.ReadType[{name}[{backend}.Row]]] "
             f"in the {name} class body (import {backend} from snekql and ClassVar from typing)"
@@ -886,6 +905,32 @@ class _RowDeclaration[Family, Result: Table[Row]](_RowValue[Result], Protocol):
     def __backend_family_type__(cls) -> Family: ...
 
 
+def _validated_inputs(
+    model: type[object], values: Mapping[str, object]
+) -> Iterator[tuple[str, object]]:
+    """Apply the same omission, defaults and validation to either input path."""
+    remaining_values = dict(values)
+    for name, column in require_model_columns(model).items():
+        if name in remaining_values:
+            value = remaining_values.pop(name)
+        else:
+            try:
+                value = column.build_default()
+            except SnekqlError:
+                raise
+            except Exception as error:
+                msg = f"default factory failed for {name!r}"
+                raise ModelValidationError(msg) from error
+        if isinstance(value, EllipsisType):
+            msg = f"missing required value for {name!r}"
+            raise ModelValidationError(msg)
+        yield name, column.validate_model_value(value)
+    if remaining_values:
+        names = ", ".join(sorted(remaining_values))
+        msg = f"unknown model values: {names}"
+        raise ModelValidationError(msg)
+
+
 class Model[StateT](Table[StateT], metaclass=ModelMeta):
     """Base class for declaring table models.
 
@@ -921,35 +966,20 @@ class Model[StateT](Table[StateT], metaclass=ModelMeta):
         self,
         values: dict[str, object],
     ) -> None:
-        require_model_columns(self.__class__)
-        remaining_values = dict(values)
+        if (
+            getattr(self.__class__, "__snekql_statement_inputs__", None)
+            is _MODEL_BASE_MARKER
+        ):
+            msg = "Table rows cannot be initialized as Pending"
+            raise ModelValidationError(msg)
         storage = cast(
             "dict[str, object]",
             object.__getattribute__(self, "__dict__"),
         )
         storage["_snekql_frozen"] = False
         storage["_snekql_state"] = "Pending"
-        for name, column in self.__class__.__snekql_columns__.items():
-            if name in remaining_values:
-                value = remaining_values.pop(name)
-            else:
-                try:
-                    value = column.build_default()
-                except SnekqlError:
-                    raise
-                except Exception as error:
-                    msg = f"default factory failed for {name!r}"
-                    raise ModelValidationError(
-                        msg,
-                    ) from error
-            if isinstance(value, EllipsisType):
-                msg = f"missing required value for {name!r}"
-                raise ModelValidationError(msg)
-            setattr(self, name, column.validate_model_value(value))
-        if remaining_values:
-            names = ", ".join(sorted(remaining_values))
-            msg = f"unknown model values: {names}"
-            raise ModelValidationError(msg)
+        for name, value in _validated_inputs(self.__class__, values):
+            setattr(self, name, value)
         storage["_snekql_frozen"] = True
 
     def __setattr__(self, name: str, value: object) -> None:

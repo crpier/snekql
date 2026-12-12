@@ -175,7 +175,7 @@ _MARIADB_ONLY_NAMES = frozenset(
     },
 )
 _SHARED_EXPECTED = _NEUTRAL_NAMES | _WRITE_VERB_NAMES | _DIALECT_NAMES
-_SQLITE_EXPECTED = _SHARED_EXPECTED | {"SQLitePlanStep", "SQLiteQueryPlan"}
+_SQLITE_EXPECTED = _SHARED_EXPECTED | {"SQLitePlanStep", "SQLiteQueryPlan", "Table"}
 _MARIADB_EXPECTED = _SHARED_EXPECTED | _MARIADB_ONLY_NAMES
 
 
@@ -250,7 +250,6 @@ def backend_namespaces_hide_implementation_types() -> None:
         "SelectModelQuery",
         "SelectTupleQuery",
         "SelectValueQuery",
-        "Table",
         "UpdateQuery",
         "UpdateReturningQuery",
         "UpdateReturningTupleQuery",
@@ -261,6 +260,8 @@ def backend_namespaces_hide_implementation_types() -> None:
             assert_not_in(name, namespace.__all__)
             assert not hasattr(namespace, name)
     assert not hasattr(mariadb, "JsonAttr")
+    assert not hasattr(mariadb, "Table")
+    assert sqlite.Table.__module__ == "snekql.sqlite._table"
 
 
 @test()

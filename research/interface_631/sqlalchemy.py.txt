@@ -1,0 +1,31 @@
+from pathlib import Path
+
+import sqlalchemy as q
+from sqlalchemy.ext.asyncio import create_async_engine
+
+books = q.Table("books", q.MetaData(),
+                q.Column("id", q.Integer, primary_key=True),
+                q.Column("genre", q.Text), q.Column("price", q.Integer))
+b = books.c
+
+
+async def example(path: Path) -> tuple[int, list[int], list[int]]:
+    # Group inside SQL. Filter before grouping; join a CTE by label.
+    totals = (q.select(b.genre, q.func.count(b.id).label("n")).where(b.price > 0)
+              .group_by(b.genre).cte("counts"))
+    popular = (q.select(b.id).join(totals, b.genre == totals.c.genre)
+               .where(totals.c.n >= 2).order_by(b.id))
+    # Correlate by comparing columns. Keep ties for cheapest in each genre.
+    r = books.alias("rival")
+    cheaper = q.select(r.c.id).where(r.c.genre == b.genre, r.c.price < b.price)
+    best = q.select(b.id).where(~cheaper.exists()).order_by(b.id)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{path}", connect_args={"autocommit": False})
+    try:
+        async with engine.begin() as tx:
+            create = q.insert(books).values(genre="art", price=7).returning(b.id)
+            book_id = (await tx.execute(create)).scalar_one()
+            await tx.execute(q.update(books).where(b.id == book_id).values(price=6))
+            await tx.execute(q.delete(books).where(b.price < 0))
+            return book_id, list((await tx.scalars(popular)).all()), list((await tx.scalars(best)).all())
+    finally:
+        await engine.dispose()

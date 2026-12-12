@@ -1,0 +1,42 @@
+from pathlib import Path
+from typing import ClassVar
+
+from pydantic import BaseModel
+from snekql import sqlite as q
+
+
+class Book[S = q.Pending](q.Model[S]):
+    __tablename__ = "books"
+    __row_type__: ClassVar[q.ReadType[Book[q.Row]]]
+    id: q.GenCol[int] = q.Integer(primary_key=True, auto_increment=True, default=q.PENDING_GENERATION)
+    genre: q.Col[str] = q.Text()
+    price: q.Col[int] = q.Integer()
+
+
+class Total(BaseModel):
+    genre: str
+    n: int
+
+
+class Counts: pass
+class Rival: pass
+
+
+async def example(path: Path) -> tuple[int, list[int], list[int]]:
+    # Group inside SQL. Filter before grouping; reuse labels to join a CTE.
+    genre, n = Book.genre.label("genre"), Book.id.count().label("n")
+    totals = (q.select(Book).where(Book.price.gt(0))
+              .project(Total, genre=genre, n=n).group_by(Book.genre)
+              .cte(Counts, name="counts"))
+    popular = (q.select(Book.id).join(totals, on=Book.genre.eq_col(totals.column(genre)))
+               .where(totals.column(n).gte(2)).order_by(Book.id.asc()))
+    # Correlate by comparing columns. Keep ties for cheapest in each genre.
+    r = q.alias(Book, Rival, name="rival")
+    cheaper = q.select(r.column(Book.id)).where(
+        r.column(Book.genre).eq_col(Book.genre), r.column(Book.price).lt_col(Book.price))
+    best = q.select(Book.id).where(q.not_exists(cheaper)).order_by(Book.id.asc())
+    async with await q.Database.initialize(database=path) as db, db.transaction(mode="immediate") as tx:
+        created = await tx.execute(q.insert(Book(genre="art", price=7)).returning())
+        await tx.execute(q.update(Book).set(Book.price.to(6)).where(Book.id.eq(created.id)))
+        await tx.execute(q.delete(Book).where(Book.price.lt(0)))
+        return created.id, await tx.fetch_all(popular), await tx.fetch_all(best)
