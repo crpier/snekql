@@ -89,6 +89,7 @@ Design documents include working proposals and decision records; they are
 - [Working purpose and interface design brief](design-brief.md)
 - [Interface design](design-checkpoint.md): start here for the target caller experience, behavior and evidence limits
 - [Defaults and nullability](default-nullability-contract.md): declaration rules and per-backend SQL defaults
+- [Implementation plan](interface-implementation-plan.md): baseline, first working example and test boundaries
 - [Declaration comparison](declaration-design-sheet.md): historical alternatives and rationale
 - [Design research inventory](design-research-index.md): experiments and preserved evidence
 - [Architecture decisions](adr/)

@@ -371,5 +371,6 @@ turn that advice into a second general-purpose runtime storage validator.
   pairs, native precision and guarded operations on both backends. Measure costs
   on representative queries. Do not claim support from examples alone.
 
-Scope implementation and public test seams separately. No production changes are
-part of this design pass.
+The [implementation plan](interface-implementation-plan.md) records the current
+baseline, proposed public test boundaries and order of work, starting with
+`Item.active`. No production changes are part of this design pass.
