@@ -5,6 +5,7 @@ from asyncio import to_thread
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
 
@@ -135,6 +136,7 @@ class FixtureProbe:
     _observe: Callable[[], Awaitable[Catalog | Finding]] = field(repr=False)
     _prepare: Callable[[_Statement], Awaitable[Finding | None]] = field(repr=False)
     _session: object = field(default_factory=object, repr=False)
+    versions: tuple[str, ...] = ()
 
     async def catalog(self) -> Catalog | Finding:
         return await self._observe()
@@ -309,6 +311,10 @@ async def sqlite_fixture_probe(
             "sqlite-explain",
             lambda: _sqlite_catalog(connection, tables),
             lambda dispatch: _sqlite_prepare(connection, dispatch),
+            versions=(
+                f"sqlite/{sqlite3.sqlite_version}",
+                f"aiosqlite/{version('aiosqlite')}",
+            ),
         )
 
 
@@ -488,9 +494,15 @@ async def mariadb_fixture_probe(
                 if write_preparation
                 else "SET SESSION TRANSACTION READ ONLY"
             )
+        server_version = str(connection.get_server_info())
         yield FixtureProbe(
             Dialect.MARIADB,
             "mariadb-prepare",
             lambda: _mariadb_catalog(connection, tables),
             lambda dispatch: _mariadb_prepare(connection, dispatch),
+            versions=(
+                f"mariadb/{server_version}",
+                f"aiomysql/{version('aiomysql')}",
+                f"pymysql/{version('pymysql')}",
+            ),
         )

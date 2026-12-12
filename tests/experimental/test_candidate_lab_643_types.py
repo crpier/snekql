@@ -6,6 +6,7 @@ from research.candidate_lab_643 import explicit_sql, specimens, visits
 from research.candidate_lab_643.core import Dialect, Read, Row
 from research.candidate_lab_643.preflight import FixtureProbe, Observation
 from research.candidate_lab_643.runner import fetch_mariadb, fetch_sqlite
+from research.candidate_lab_643.static_example.consumer import LatestSample, latest_read
 from research.candidate_lab_643.visits import QueueFilter, VisitSummary
 from snekql import mariadb, sqlite
 
@@ -53,6 +54,18 @@ async def consume_specimen_cards(
 
 async def observe_structural_sql(probe: FixtureProbe, query: Read[Row]) -> Observation:
     return assert_type(await probe.check(query), Observation)
+
+
+async def consume_window_report(
+    tx: mariadb.Transaction, station: int
+) -> list[LatestSample]:
+    report = assert_type(
+        latest_read(Dialect.MARIADB, station, detailed=True), Read[LatestSample]
+    )
+    samples = assert_type(await fetch_mariadb(tx, report), list[LatestSample])
+    for sample in samples:
+        assert_type(sample.quality, int | None)
+    return samples
 
 
 async def consume_report(

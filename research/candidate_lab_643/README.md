@@ -10,6 +10,8 @@ Revision uses these same three seams: compile a second application from its decl
 
 Checkpoint 3 and its review revision use those same seams: compilation/schema covers native preparation, catalog facts, staleness and range lowering; native transactions check side effects, text dispatch, range semantics and runtime decoding; imported typed consumers check that preflight is not a typed read and that a builder bound cannot be `None`.
 
+Round 4 stays at these seams: the offline command's JSON is compilation/schema evidence; real fixture transactions exercise the separate runtime query and decoder; the ordinary typed consumer remains a stock ty check, not an SQL proof.
+
 ## Application slices
 
 The **visit queue** (`visits.py`, with trusted SQL in `explicit_sql.py`) is site-scoped and joins an optional reviewer. Both primary keys are site-relative; a wrong join can match a reviewer from a different site. A priority change must constrain **both** site and visit. The fixture has two sites with the same IDs, distinct reviewer names, visits without reviewers, nullable priorities, and a database `CHECK (priority >= 0)`.
@@ -87,6 +89,10 @@ In each native engine and through all three authoring styles, the valid update i
 
 [Native preflight evidence](preflight.md) compares identical dispatch SQL and bindings from all three routes. On the disposable databases it separates non-executing preparation, catalog mismatches, known staleness, and actual decoded values. It includes a real schema evolution control and a grouped CTE report outside the reusable template grammar. The probe is fixture-only, not a prerequisite or a certification step for the authoring interfaces.
 
+## Round 4: offline source checking
+
+The standalone [source check and snapshot guide](static-check.md) shows a window report assembled from a sibling t-string fragment and a boolean branch. The command analyzes both paths without importing the app and matches them against separate native evidence. It does not extend the authoring grammars or certify live execution.
+
 ## Reproduction
 
 Run from this checkout's root. The test server needs local `mariadbd`, `mariadb-install-db`, and `mariadb`; it uses a private Unix socket, not an existing service. Serialize the test server under the designated lock:
@@ -106,7 +112,8 @@ flock /tmp/sq603-maria.lock env PYTHON_CONTEXT_AWARE_WARNINGS=1 \
   tests/experimental/test_candidate_lab_643_runtime.py \
   tests/experimental/test_candidate_lab_643_second.py \
   tests/experimental/test_candidate_lab_643_preflight.py \
-  tests/experimental/test_candidate_lab_643_range.py
+  tests/experimental/test_candidate_lab_643_range.py \
+  tests/experimental/test_candidate_lab_643_static.py
 
 uv run --frozen --no-sync ty check research/candidate_lab_643 \
   tests/experimental/test_candidate_lab_643*.py
@@ -117,7 +124,7 @@ uv run --frozen --no-sync ruff check research/candidate_lab_643 tests/experiment
 uv run --frozen --no-sync ruff format --check research/candidate_lab_643 tests/experimental/test_candidate_lab_643*.py
 ```
 
-Reference run: CPython 3.15.0, SQLite 3.53.1 via aiosqlite 0.22.1, disposable MariaDB 13.0.2 via aiomysql 0.3.2 and PyMySQL 1.2.0, snektest 0.16.0, ty 0.0.84, Ruff 0.16.9. Checkpoint 2's schema-reuse revision passed 22 snektest cases. Checkpoint 3 passed those plus four native preflight cases; the imported positive consumers passed ty and the negative consumer reported five intended diagnostics (the original four plus rejecting a preparation observation as an executable read). The checkpoint 3 review adds six cases (32 total) and a sixth intended ty diagnostic for a `None` builder bound. Ruff lint/format and diff checks passed. This is a cross-check on one installed environment, not backend qualification or a benchmark. Remove your private scratch directory after the run; do not attach databases or raw session logs.
+Reference run: CPython 3.15.0, SQLite 3.53.1 via aiosqlite 0.22.1, disposable MariaDB 13.0.2 via aiomysql 0.3.2 and PyMySQL 1.2.0, snektest 0.16.0, ty 0.0.84, Ruff 0.16.9. Checkpoint 2's schema-reuse revision passed 22 snektest cases. Checkpoint 3 passed those plus four native preflight cases; the imported positive consumers passed ty and the negative consumer reported five intended diagnostics (the original four plus rejecting a preparation observation as an executable read). The checkpoint 3 review adds six cases (32 total) and a sixth intended ty diagnostic for a `None` builder bound. Round 4 adds five cases (37 total) and a stock ty consumer for the new report; the six prior expected diagnostics remain. Ruff lint/format and diff checks passed. This is a cross-check on one installed environment, not backend qualification or a benchmark. Remove your private scratch directory after the run; do not attach databases or raw session logs.
 
 ## Revision TDD record
 
