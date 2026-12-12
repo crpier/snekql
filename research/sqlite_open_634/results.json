@@ -1,0 +1,271 @@
+{
+  "aiosqlite": "0.22.1",
+  "counts": {
+    "current": {
+      "close": {
+        "dispatches": 1,
+        "opens": 0,
+        "statements": 0
+      },
+      "initialize": {
+        "dispatches": 26,
+        "opens": 1,
+        "statements": 10
+      },
+      "read": {
+        "dispatches": 5,
+        "opens": 0,
+        "statements": 3
+      },
+      "reuse": {
+        "dispatches": 5,
+        "opens": 0,
+        "statements": 3
+      }
+    },
+    "reader": {
+      "close": {
+        "dispatches": 1,
+        "opens": 0,
+        "statements": 0
+      },
+      "initialize": {
+        "dispatches": 0,
+        "opens": 1,
+        "statements": 8
+      },
+      "read": {
+        "dispatches": 5,
+        "opens": 0,
+        "statements": 3
+      },
+      "reuse": {
+        "dispatches": 5,
+        "opens": 0,
+        "statements": 3
+      }
+    },
+    "worker": {
+      "close": {
+        "dispatches": 1,
+        "opens": 0,
+        "statements": 0
+      },
+      "initialize": {
+        "dispatches": 0,
+        "opens": 1,
+        "statements": 10
+      },
+      "read": {
+        "dispatches": 5,
+        "opens": 0,
+        "statements": 3
+      },
+      "reuse": {
+        "dispatches": 5,
+        "opens": 0,
+        "statements": 3
+      }
+    }
+  },
+  "files": {
+    "current_delete": {
+      "after": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": []
+      },
+      "before": {
+        "bytes": 8192,
+        "header": "0101",
+        "sidecars": []
+      },
+      "during": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": [
+          "-shm",
+          "-wal"
+        ]
+      },
+      "journal": "wal",
+      "rows": [
+        7
+      ]
+    },
+    "current_wal": {
+      "after": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": []
+      },
+      "before": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": []
+      },
+      "during": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": [
+          "-shm",
+          "-wal"
+        ]
+      },
+      "journal": "wal",
+      "rows": [
+        7
+      ]
+    },
+    "live": {
+      "immutable_control": [
+        7
+      ],
+      "reader": [
+        8
+      ]
+    },
+    "missing_after_read_only_transaction": true,
+    "no_directory_write": {
+      "delete": {
+        "rows": [
+          [
+            7
+          ]
+        ]
+      },
+      "wal": {
+        "error": "SQLITE_READONLY_DIRECTORY"
+      }
+    },
+    "reader_delete": {
+      "after": {
+        "bytes": 8192,
+        "header": "0101",
+        "sidecars": []
+      },
+      "before": {
+        "bytes": 8192,
+        "header": "0101",
+        "sidecars": []
+      },
+      "during": {
+        "bytes": 8192,
+        "header": "0101",
+        "sidecars": []
+      },
+      "journal": "delete",
+      "rows": [
+        7
+      ]
+    },
+    "reader_wal": {
+      "after": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": [
+          "-shm",
+          "-wal"
+        ]
+      },
+      "before": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": []
+      },
+      "during": {
+        "bytes": 8192,
+        "header": "0202",
+        "sidecars": [
+          "-shm",
+          "-wal"
+        ]
+      },
+      "journal": "wal",
+      "rows": [
+        7
+      ]
+    },
+    "second_connection": {
+      "ids": [
+        7
+      ],
+      "write_rejected": true
+    }
+  },
+  "python": "3.15.0",
+  "repeats": 120,
+  "revision": "165248a961d6d8ded89e9ba64ee945d89e961224",
+  "series_median_us": [
+    {
+      "current": {
+        "close": 168.46,
+        "initialize": 969.11,
+        "one_shot": 1593.93,
+        "read": 454.19,
+        "reuse": 408.61
+      },
+      "reader": {
+        "close": 128.11,
+        "initialize": 361.0,
+        "one_shot": 949.9,
+        "read": 456.34,
+        "reuse": 413.26
+      },
+      "worker": {
+        "close": 168.68,
+        "initialize": 358.86,
+        "one_shot": 986.88,
+        "read": 455.11,
+        "reuse": 411.7
+      }
+    },
+    {
+      "current": {
+        "close": 167.94,
+        "initialize": 972.78,
+        "one_shot": 1600.86,
+        "read": 456.77,
+        "reuse": 413.58
+      },
+      "reader": {
+        "close": 128.26,
+        "initialize": 368.53,
+        "one_shot": 960.8,
+        "read": 460.0,
+        "reuse": 413.66
+      },
+      "worker": {
+        "close": 170.0,
+        "initialize": 369.26,
+        "one_shot": 1000.21,
+        "read": 463.34,
+        "reuse": 413.25
+      }
+    },
+    {
+      "current": {
+        "close": 169.03,
+        "initialize": 973.81,
+        "one_shot": 1601.97,
+        "read": 454.05,
+        "reuse": 409.33
+      },
+      "reader": {
+        "close": 127.9,
+        "initialize": 375.95,
+        "one_shot": 963.06,
+        "read": 458.31,
+        "reuse": 413.81
+      },
+      "worker": {
+        "close": 168.25,
+        "initialize": 372.16,
+        "one_shot": 1009.17,
+        "read": 459.53,
+        "reuse": 410.11
+      }
+    }
+  ],
+  "sqlite": "3.53.1"
+}
