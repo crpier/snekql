@@ -1,0 +1,16 @@
+{
+  "q01": {"all": {"status": "guaranteed", "reason": "typed_projection", "field": "token"}},
+  "q02": {"all": {"status": "counterexample", "reason": "wrong_type", "field": "token", "witness": {"fixture": "sample", "binds": [], "row": 0}}},
+  "q03": {"all": {"status": "guaranteed", "reason": "typed_projection", "field": "token"}},
+  "q04": {"all": {"status": "counterexample", "reason": "missing_label", "field": "scan_id", "witness": {"fixture": "empty", "binds": [], "row": null}}},
+  "q05": {"all": {"status": "guaranteed", "reason": "not_null_restriction", "field": "note"}},
+  "q06": {"all": {"status": "counterexample", "reason": "unexpected_null", "field": "note", "witness": {"fixture": "edge", "binds": [0], "row": 2}}},
+  "q07": {"all": {"status": "counterexample", "reason": "unexpected_null", "field": "scan_key", "witness": {"fixture": "edge", "binds": [], "row": 3}}},
+  "q08": {"all": {"status": "guaranteed", "reason": "nullable_outer_join", "field": "scan_key"}},
+  "q09": {
+    "sqlite": {"status": "guaranteed", "reason": "bounded_integer_sum", "field": "total"},
+    "mariadb": {"status": "counterexample", "reason": "wrong_type", "field": "total", "witness": {"fixture": "sample", "binds": [], "row": 0}}
+  },
+  "q10": {"all": {"status": "guaranteed", "reason": "explicit_integer_cast", "field": "total"}},
+  "q11": {"all": {"status": "sample_only", "reason": "observation_scope", "field": "ordinal"}}
+}

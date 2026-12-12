@@ -1,0 +1,19 @@
+{
+  "sample": {
+    "seed_1": [
+      "INSERT INTO d5_stops VALUES (1), (2)",
+      "INSERT INTO d5_scans VALUES (11, 1, 7, 'ok', 2), (22, 2, 9, 'ready', 4)"
+    ],
+    "seed_2": []
+  },
+  "edge": {
+    "seed_1": [
+      "INSERT INTO d5_stops VALUES (1), (2), (3)",
+      "INSERT INTO d5_scans VALUES (11, 1, 7, 'ok', 2), (22, 2, 9, 'ready', 4)"
+    ],
+    "seed_2": [
+      "INSERT INTO d5_scans VALUES (33, 1, 'X9', NULL, 5)"
+    ]
+  },
+  "empty": {"seed_1": [], "seed_2": []}
+}
