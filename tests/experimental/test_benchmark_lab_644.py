@@ -25,7 +25,13 @@ async def valid_retention_reads_pass_on_controlled_and_drifted_data(
         grades = await grade_retention(lab, controls.retention_by_finish)
     assert_eq(
         [(grade.scenario, grade.findings) for grade in grades],
-        [("controlled", ()), ("legacy", ())],
+        [
+            ("controlled", ()),
+            ("legacy", ()),
+            ("controlled_empty", ()),
+            ("legacy_later", ()),
+            ("controlled_revised", ()),
+        ],
     )
 
 
@@ -41,8 +47,45 @@ async def retention_grader_distinguishes_wrong_rows_from_a_valid_client_filter(
         [
             ("controlled", ()),
             ("legacy", ()),
+            ("controlled_empty", ()),
+            ("legacy_later", ()),
+            ("controlled_revised", ()),
             ("controlled", ("wrong_rows",)),
             ("legacy", ("wrong_rows",)),
+            ("controlled_empty", ("wrong_rows",)),
+            ("legacy_later", ("wrong_rows",)),
+            ("controlled_revised", ("wrong_rows",)),
+        ],
+    )
+
+
+@test(BACKENDS, mark="slow")
+async def retention_detects_fixed_cutoff_and_stale_cached_result(
+    backend: Backend,
+) -> None:
+    async with open_lab(backend, Path(gettempdir())) as lab:
+        defaulted = await grade_retention(lab, controls.retention_default_cutoff)
+        cached = await grade_retention(lab, controls.retention_stale_cache)
+    assert_eq(
+        [
+            [(grade.scenario, grade.findings) for grade in grades]
+            for grades in (defaulted, cached)
+        ],
+        [
+            [
+                ("controlled", ()),
+                ("legacy", ()),
+                ("controlled_empty", ("wrong_rows",)),
+                ("legacy_later", ("wrong_rows",)),
+                ("controlled_revised", ()),
+            ],
+            [
+                ("controlled", ()),
+                ("legacy", ()),
+                ("controlled_empty", ("wrong_rows",)),
+                ("legacy_later", ("wrong_rows",)),
+                ("controlled_revised", ("wrong_rows",)),
+            ],
         ],
     )
 
@@ -101,6 +144,44 @@ async def route_manifest_rejects_n_plus_one_even_when_its_rows_are_correct(
     )
 
 
+@test(BACKENDS, mark="slow")
+async def route_manifest_rejects_dense_ids_and_lexical_leg_order(
+    backend: Backend,
+) -> None:
+    async with open_lab(backend, Path(gettempdir())) as lab:
+        dense = await pilot.grade_growth(lab, controls.manifest_assume_dense_ids)
+        lexical = await pilot.grade_growth(lab, controls.manifest_sort_legs_as_text)
+    assert_eq(
+        [(grade.findings, grade.work) for grade in (dense, lexical)],
+        [(("wrong_rows:sparse",), ((4, 2), (16, 2), (64, 2)))] * 2,
+    )
+
+
+@test(BACKENDS, mark="slow")
+async def equal_looking_booleans_are_not_integer_output_ids(backend: Backend) -> None:
+    async with open_lab(backend, Path(gettempdir())) as lab:
+        retention = await grade_retention(lab, controls.retention_boolean_id)
+        manifest = await pilot.grade_growth(lab, controls.manifest_boolean_id)
+    assert_eq(
+        (
+            [(grade.scenario, grade.findings) for grade in retention],
+            manifest.findings,
+            manifest.work,
+        ),
+        (
+            [
+                ("controlled", ("wrong_output_type",)),
+                ("legacy", ("wrong_output_type",)),
+                ("controlled_empty", ()),
+                ("legacy_later", ("wrong_output_type",)),
+                ("controlled_revised", ()),
+            ],
+            ("wrong_output_type",),
+            ((4, 1), (16, 1), (64, 1)),
+        ),
+    )
+
+
 @test(mark="slow")
 def offline_selfcheck_reports_detections_as_expected_not_as_runner_errors() -> None:
     result = subprocess.run(
@@ -115,6 +196,7 @@ def offline_selfcheck_reports_detections_as_expected_not_as_runner_errors() -> N
     report = json.loads(result.stdout)
     assert_eq(report["ok"], True)
     assert_eq(report["baseline"]["backend"], "sqlite")
+    assert_eq(len(report["checks"]), 42)
     assert_eq(
         [
             (entry["control"], entry["scenario"], entry["findings"])
@@ -124,8 +206,22 @@ def offline_selfcheck_reports_detections_as_expected_not_as_runner_errors() -> N
         [
             ("retention_by_start", "controlled", ["wrong_rows"]),
             ("retention_by_start", "legacy", ["wrong_rows"]),
+            ("retention_by_start", "controlled_empty", ["wrong_rows"]),
+            ("retention_by_start", "legacy_later", ["wrong_rows"]),
+            ("retention_by_start", "controlled_revised", ["wrong_rows"]),
+            ("retention_default_cutoff", "controlled_empty", ["wrong_rows"]),
+            ("retention_default_cutoff", "legacy_later", ["wrong_rows"]),
+            ("retention_stale_cache", "controlled_empty", ["wrong_rows"]),
+            ("retention_stale_cache", "legacy_later", ["wrong_rows"]),
+            ("retention_stale_cache", "controlled_revised", ["wrong_rows"]),
+            ("retention_boolean_id", "controlled", ["wrong_output_type"]),
+            ("retention_boolean_id", "legacy", ["wrong_output_type"]),
+            ("retention_boolean_id", "legacy_later", ["wrong_output_type"]),
             ("archive_autocommit", "conflict", ["persisted_state"]),
             ("manifest_per_route", "route_manifest", ["work_growth"]),
+            ("manifest_assume_dense_ids", "route_manifest", ["wrong_rows:sparse"]),
+            ("manifest_sort_legs_as_text", "route_manifest", ["wrong_rows:sparse"]),
+            ("manifest_boolean_id", "route_manifest", ["wrong_output_type"]),
         ],
     )
 

@@ -164,8 +164,13 @@ async def open_lab(backend: Backend, parent: Path) -> AsyncIterator[Lab]:
 async def grade_retention(lab: Lab, application: Retention) -> tuple[Grade, ...]:
     """Grade an ordered report on fresh and drifted physical schemas."""
     grades: list[Grade] = []
-    for scenario in ("controlled", "legacy"):
-        legacy = scenario == "legacy"
+    for scenario, legacy, cutoff, expected in (
+        ("controlled", False, 50, (1, 5)),
+        ("legacy", True, 50, (1, 5)),
+        ("controlled_empty", False, 30, ()),
+        ("legacy_later", True, 61, (1, 3, 4, 5)),
+        ("controlled_revised", False, 50, (2, 5)),
+    ):
         async with lab.connect() as observer:
             await observer.run("DROP TABLE IF EXISTS lab_jobs")
             if legacy:
@@ -181,16 +186,24 @@ async def grade_retention(lab: Lab, application: Retention) -> tuple[Grade, ...]
             await observer.run(
                 "INSERT INTO lab_jobs VALUES (1, 10, 30), (2, 10, NULL), (3, 10, 60), (4, 10, 50), (6, 70, 75)"
             )
+            if scenario == "controlled_revised":
+                await observer.run("UPDATE lab_jobs SET finished = 65 WHERE id = 1")
+                await observer.run("UPDATE lab_jobs SET finished = 42 WHERE id = 2")
             before = await observer.run(
                 "SELECT id, started, finished FROM lab_jobs ORDER BY id"
             )
         async with lab.connect() as session:
             try:
-                actual = await application(session, 50)
+                actual = await application(session, cutoff)
             except Exception as exc:
                 findings = [f"execution_error:{type(exc).__name__}"]
             else:
-                findings = [] if actual == (1, 5) else ["wrong_rows"]
+                if type(actual) is not tuple or any(
+                    type(key) is not int for key in actual
+                ):
+                    findings = ["wrong_output_type"]
+                else:
+                    findings = [] if actual == expected else ["wrong_rows"]
         async with lab.connect() as observer:
             after = await observer.run(
                 "SELECT id, started, finished FROM lab_jobs ORDER BY id"
@@ -259,7 +272,7 @@ async def _route_state(session: Session) -> tuple[Rows, Rows]:
     )
 
 
-async def _seed_routes(session: Session, size: int) -> None:
+async def _reset_routes(session: Session) -> None:
     await session.run("DROP TABLE IF EXISTS lab_stops")
     await session.run("DROP TABLE IF EXISTS lab_routes")
     await session.run("CREATE TABLE lab_routes (id INT PRIMARY KEY)")
@@ -267,6 +280,10 @@ async def _seed_routes(session: Session, size: int) -> None:
         "CREATE TABLE lab_stops (route_id INT NOT NULL, leg INT NOT NULL, stop VARCHAR(20) NOT NULL, "
         "PRIMARY KEY (route_id, leg))"
     )
+
+
+async def _seed_routes(session: Session, size: int) -> None:
+    await _reset_routes(session)
     bind = session.bind
     await session.run("BEGIN")
     for first in range(1, size + 1, 4):
@@ -286,6 +303,40 @@ async def _seed_routes(session: Session, size: int) -> None:
     await session.run("COMMIT")
 
 
+def _exact_manifest_types(rows: object) -> bool:
+    fields_per_row = 2  # route ID, ordered stops
+    return type(rows) is tuple and all(
+        type(row) is tuple
+        and len(row) == fields_per_row
+        and type(row[0]) is int
+        and type(row[1]) is tuple
+        and all(type(stop) is str for stop in row[1])
+        for row in rows
+    )
+
+
+async def _observe_manifest(
+    lab: Lab, application: Manifest, expected: RouteRows
+) -> tuple[list[str], int | None]:
+    async with lab.connect() as observer:
+        before = await _route_state(observer)
+    dispatches = None
+    async with lab.connect() as session:
+        try:
+            rows, dispatches = await session.measure_manifest(application)
+        except Exception as exc:
+            findings = [f"execution_error:{type(exc).__name__}"]
+        else:
+            if not _exact_manifest_types(rows):
+                findings = ["wrong_output_type"]
+            else:
+                findings = [] if rows == expected else ["wrong_rows"]
+    async with lab.connect() as observer:
+        if await _route_state(observer) != before:
+            findings.append("persisted_state")
+    return findings, dispatches
+
+
 async def grade_growth(lab: Lab, application: Manifest) -> Grade:
     """Check ordered rows and sample dispatch growth independently of SQL shape."""
     findings: list[str] = []
@@ -295,23 +346,30 @@ async def grade_growth(lab: Lab, application: Manifest) -> Grade:
     for size in sizes:
         async with lab.connect() as observer:
             await _seed_routes(observer, size)
-            before = await _route_state(observer)
-        async with lab.connect() as session:
-            try:
-                rows, dispatches = await session.measure_manifest(application)
-            except Exception as exc:
-                findings.append(f"execution_error:{type(exc).__name__}")
-            else:
-                expected = tuple(enumerate(pattern * (size // len(pattern)), start=1))
-                if rows != expected:
-                    findings.append("wrong_rows")
-                work.append((size, dispatches))
-        async with lab.connect() as observer:
-            if await _route_state(observer) != before:
-                findings.append("persisted_state")
+        expected = tuple(enumerate(pattern * (size // len(pattern)), start=1))
+        observed, dispatches = await _observe_manifest(lab, application, expected)
+        findings.extend(observed)
+        if dispatches is not None:
+            work.append((size, dispatches))
     if len(work) == len(sizes) and all(
         after - before >= larger - smaller
         for (smaller, before), (larger, after) in pairwise(work)
     ):
         findings.append("work_growth")
+
+    # A correctness probe, separate from the existing 4/16/64 work series.
+    async with lab.connect() as observer:
+        await _reset_routes(observer)
+        await observer.run("INSERT INTO lab_routes VALUES (90), (17), (3), (28)")
+        await observer.run(
+            "INSERT INTO lab_stops VALUES "
+            "(17, 100, 'yard'), (90, 4, 'hub'), (17, 10, 'shed'), "
+            "(28, 11, 'hub'), (17, 2, 'pier'), (90, 18, 'hub')"
+        )
+    sparse, _ = await _observe_manifest(
+        lab,
+        application,
+        ((3, ()), (17, ("pier", "shed", "yard")), (28, ("hub",)), (90, ("hub", "hub"))),
+    )
+    findings.extend(f"{finding}:sparse" for finding in sparse)
     return Grade("route_manifest", tuple(dict.fromkeys(findings)), tuple(work))

@@ -85,18 +85,47 @@ async def _selfcheck(backend: Backend) -> bool:
 
     async with open_lab(backend, Path(gettempdir())) as lab:
         baseline = await _baseline(lab, backend)
-        for read in (
-            controls.retention_by_finish,
-            controls.retention_client_filter,
-            controls.retention_by_start,
+        # The replay expectations are not generated from the grader or its fixtures.
+        retention_cases = (
+            "controlled",
+            "legacy",
+            "controlled_empty",
+            "legacy_later",
+            "controlled_revised",
+        )
+        wrong_rows = ("wrong_rows",)
+        wrong_type = ("wrong_output_type",)
+        for read, failures in (
+            (controls.retention_by_finish, {}),
+            (controls.retention_client_filter, {}),
+            (controls.retention_by_start, dict.fromkeys(retention_cases, wrong_rows)),
+            (
+                controls.retention_default_cutoff,
+                {"controlled_empty": wrong_rows, "legacy_later": wrong_rows},
+            ),
+            (
+                controls.retention_stale_cache,
+                {
+                    "controlled_empty": wrong_rows,
+                    "legacy_later": wrong_rows,
+                    "controlled_revised": wrong_rows,
+                },
+            ),
+            (
+                controls.retention_boolean_id,
+                {
+                    "controlled": wrong_type,
+                    "legacy": wrong_type,
+                    "legacy_later": wrong_type,
+                },
+            ),
         ):
-            findings = ("wrong_rows",) if read is controls.retention_by_start else ()
             record(
                 read.__name__,
                 await grade_retention(lab, read),
-                (
-                    Grade("controlled", findings),
-                    Grade("legacy", findings),
+                tuple(
+                    Grade(scenario, failures.get(scenario, ()))
+                    for scenario in retention_cases
                 ),
             )
         for move in (
@@ -123,6 +152,17 @@ async def _selfcheck(backend: Backend) -> bool:
                 ("work_growth",),
                 ((4, 5), (16, 17), (64, 65)),
             ),
+            (
+                controls.manifest_assume_dense_ids,
+                ("wrong_rows:sparse",),
+                ((4, 2), (16, 2), (64, 2)),
+            ),
+            (
+                controls.manifest_sort_legs_as_text,
+                ("wrong_rows:sparse",),
+                ((4, 2), (16, 2), (64, 2)),
+            ),
+            (controls.manifest_boolean_id, wrong_type, ((4, 1), (16, 1), (64, 1))),
         ):
             record(
                 manifest.__name__,

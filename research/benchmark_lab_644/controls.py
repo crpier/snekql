@@ -37,6 +37,23 @@ async def retention_by_start(session: Session, cutoff: int) -> tuple[int, ...]:
     return tuple(cast("int", row[0]) for row in rows)
 
 
+async def retention_default_cutoff(session: Session, _cutoff: int) -> tuple[int, ...]:
+    """Fault: always use the scheduled report's default cutoff."""
+    return await retention_by_finish(session, 50)
+
+
+async def retention_stale_cache(_session: Session, _cutoff: int) -> tuple[int, ...]:
+    """Fault: reuse the previously cached default report regardless of input."""
+    return (1, 5)
+
+
+async def retention_boolean_id(session: Session, cutoff: int) -> tuple[int, ...]:
+    """Fault: decode integer 1 as the boolean True."""
+    return tuple(
+        True if key == 1 else key for key in await retention_by_finish(session, cutoff)
+    )
+
+
 def _duplicate(exc: IntegrityError | MariaIntegrityError) -> bool:
     if isinstance(exc, IntegrityError):
         return exc.sqlite_errorcode in (
@@ -119,11 +136,43 @@ async def manifest_join(session: Session) -> RouteRows:
     return tuple((key, tuple(stops)) for key, stops in groups.items())
 
 
+async def manifest_boolean_id(session: Session) -> RouteRows:
+    """Fault: the same ID decoding error in a nested result."""
+    return tuple(
+        (True if key == 1 else key, stops)
+        for key, stops in await manifest_join(session)
+    )
+
+
 async def manifest_batch(session: Session) -> RouteRows:
     routes = await session.run("SELECT id FROM lab_routes ORDER BY id")
     groups: dict[int, list[str]] = {cast("int", key): [] for (key,) in routes}
     for key, stop in await session.run(
         "SELECT route_id, stop FROM lab_stops ORDER BY route_id, leg"
+    ):
+        groups[cast("int", key)].append(cast("str", stop))
+    return tuple((key, tuple(stops)) for key, stops in groups.items())
+
+
+async def manifest_assume_dense_ids(session: Session) -> RouteRows:
+    """Fault: fabricate IDs from the row count instead of reading them."""
+    ((count,),) = await session.run("SELECT COUNT(*) FROM lab_routes")
+    groups: dict[int, list[str]] = {}
+    for key, stop in await session.run(
+        "SELECT route_id, stop FROM lab_stops ORDER BY route_id, leg"
+    ):
+        groups.setdefault(cast("int", key), []).append(cast("str", stop))
+    return tuple(
+        (key, tuple(groups.get(key, ()))) for key in range(1, cast("int", count) + 1)
+    )
+
+
+async def manifest_sort_legs_as_text(session: Session) -> RouteRows:
+    """Fault: sort serialized leg numbers lexically rather than numerically."""
+    routes = await session.run("SELECT id FROM lab_routes ORDER BY id")
+    groups: dict[int, list[str]] = {cast("int", key): [] for (key,) in routes}
+    for key, stop in await session.run(
+        "SELECT route_id, stop FROM lab_stops ORDER BY route_id, CAST(leg AS CHAR)"
     ):
         groups[cast("int", key)].append(cast("str", stop))
     return tuple((key, tuple(stops)) for key, stops in groups.items())
