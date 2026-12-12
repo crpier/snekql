@@ -7,6 +7,7 @@ lazy from snekql.errors import SnekqlError
 EXAMPLE_FILES: dict[str, str] = {
     "basic": "basic.py",
     "mariadb": "mariadb.py",
+    "sqlite_workflow": "sqlite_workflow.py",
     "typed_queries": "typed_queries.py",
 }
 
@@ -97,6 +98,10 @@ asyncio.run(main())
 - Runtime drivers are optional extras: install `snekql[aiosqlite]` or `snekql[aiomysql]`.
 
 ## Copyable examples
+
+For generated IDs, rollback, pagination, GROUP BY/HAVING, joined CTEs and
+correlated NOT EXISTS, run `snekql --example sqlite_workflow` to print a complete
+SQLite program that uses a temporary database.
 
 ```bash
 snekql --examples

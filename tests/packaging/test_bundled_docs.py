@@ -119,6 +119,8 @@ package = files("snekql")
 docs = package.joinpath("docs")
 assert "Getting started" in docs.joinpath("README.md").read_text()
 assert "SQLite" in docs.joinpath("getting-started.md").read_text()
+assert "sqlite-workflow.md" in docs.joinpath("README.md").read_text()
+assert "snekql --example sqlite_workflow" in docs.joinpath("sqlite-workflow.md").read_text()
 assert "repository-only" in docs.joinpath("typing.md").read_text()
 for guide in docs.iterdir():
     if not guide.name.endswith(".md"):

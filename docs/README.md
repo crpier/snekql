@@ -2,6 +2,8 @@
 
 New here? Start with [your first query](getting-started.md). It is a complete
 SQLite script you can copy and run without a server.
+For generated IDs, rollback, pagination and grouped reports, run the
+[SQLite workflow](sqlite-workflow.md).
 For bulk upserts and dynamic filters, run the [SQLite batch writer](sqlite-batch-writer.md).
 
 Using a coding agent? [Install the included skill or add consumer instructions](agent-instructions.md)

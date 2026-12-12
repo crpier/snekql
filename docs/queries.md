@@ -8,6 +8,9 @@ These examples use the `User` model from [the model guide](models.md), with
 `id`, `email`, and `status` columns. Imports come from `snekql.sqlite`; use the
 MariaDB namespace for MariaDB models and transactions.
 
+For a runnable example of `insert_many`, `returning`, `group_by`, `having`,
+joined CTEs and `not_exists`, see the [SQLite workflow](sqlite-workflow.md).
+
 ## Choose what comes back
 
 ```python
