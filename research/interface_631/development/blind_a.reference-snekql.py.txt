@@ -1,0 +1,31 @@
+from collections.abc import Iterable
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class StoredReading[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[StoredReading[sqlite.Row]]]
+    __tablename__ = "readings"
+    site: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    channel: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    tick: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    state: sqlite.Col[str | None] = sqlite.Text()
+
+
+async def latest_readings(db: str, site: str, start: int, stop: int) -> list[Reading]:
+    if start >= stop:
+        raise ValueError("the time window must be nonempty")
+    statement = (
+        sqlite.select(StoredReading.channel, StoredReading.tick, StoredReading.state)
+        .where(
+            StoredReading.site.eq(site)
+            & StoredReading.tick.gte(start)
+            & StoredReading.tick.lt(stop)
+        )
+        .order_by(StoredReading.channel.asc(), StoredReading.tick.desc())
+    )
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction(read_only=True) as tx:
+            return _latest(await tx.fetch_all(statement))

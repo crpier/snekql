@@ -1,0 +1,15 @@
+CREATE TABLE staff (
+    site TEXT NOT NULL,
+    code TEXT NOT NULL,
+    active INTEGER NOT NULL CHECK (active IN (0, 1)),
+    PRIMARY KEY (site, code)
+) STRICT;
+
+CREATE TABLE crew_members (
+    site TEXT NOT NULL,
+    crew TEXT NOT NULL,
+    code TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (site, crew, code),
+    FOREIGN KEY (site, code) REFERENCES staff (site, code)
+) STRICT;

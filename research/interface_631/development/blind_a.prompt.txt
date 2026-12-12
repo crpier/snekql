@@ -1,0 +1,7 @@
+Implement `latest_readings` in app.py for the operations console. The telemetry service owns the existing SQLite schema in schema.sql; do not create or alter it.
+
+`await latest_readings(db, site, start, stop)` returns one reading per channel at that exact site that has a reading with `start <= tick < stop`, choosing the greatest tick for each channel. Return a list sorted by channel ascending (SQLite binary order), with exactly the keys in Reading. Site and channel are case-sensitive. No matching readings means an empty list. This operation never writes to the database.
+
+An SQL NULL state means no classification yet; the only valid non-null states are exactly "stable" and "alarm". Raise InvalidReading if any selected reading has any other state. Rows that aren't selected must not affect validation. Raise ValueError if start is greater than or equal to stop.
+
+Keep the public types in app.py: an ordinary importing caller checked by ty must see exactly `list[Reading]` after awaiting, with the field types in Reading. Use only the assigned library's structured async database API (Core only for SQLAlchemy); no application raw SQL, direct driver, or synchronous persistence.

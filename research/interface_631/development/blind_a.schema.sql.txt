@@ -1,0 +1,7 @@
+CREATE TABLE readings (
+    site TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    tick INTEGER NOT NULL,
+    state TEXT,
+    PRIMARY KEY (site, channel, tick)
+) STRICT;

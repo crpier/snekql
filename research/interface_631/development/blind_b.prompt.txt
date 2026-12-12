@@ -1,0 +1,7 @@
+Implement `replace_roster` in app.py for a site supervisor submitting a crew's complete desired roster. The SQLite schema in schema.sql is already deployed and must not be changed.
+
+`await replace_roster(db, site, crew, members)` makes the roster for that exact site and crew match the supplied member codes. Code, site and crew comparisons are case-sensitive. Treat duplicate codes as one request. Every requested code must be active in staff at that site (`active = 1`); if any isn't, raise IneligibleMember and change nothing. An empty list clears the roster. A crew need not have an existing roster.
+
+Delete memberships omitted from the request and insert new ones with an empty note. Keep retained memberships untouched, including their notes. Don't change staff or other rosters. Return exactly `{"added": n, "removed": m}` with the number of inserted and deleted memberships. Check eligibility and apply changes in one transaction. If a database write is rejected, raise RosterWriteFailed and leave the database unchanged.
+
+Use only the assigned library's structured async database API (Core only for SQLAlchemy); no application raw SQL, direct driver, or synchronous persistence.

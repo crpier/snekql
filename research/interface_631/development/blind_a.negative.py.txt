@@ -1,0 +1,11 @@
+from typing import Literal
+
+from app import latest_readings
+
+
+async def assume_classified() -> Literal["stable", "alarm"]:
+    return (await latest_readings("plant.db", "east", 0, 10))[0]["state"]  # reject
+
+
+async def format_tick_as_text() -> str:
+    return (await latest_readings("plant.db", "east", 0, 10))[0]["tick"]  # reject

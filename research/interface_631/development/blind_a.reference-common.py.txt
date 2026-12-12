@@ -1,0 +1,19 @@
+def _latest(rows: Iterable[tuple[str, int, str | None]]) -> list[Reading]:
+    result: list[Reading] = []
+    seen: set[str] = set()
+    for channel, tick, state in rows:
+        if channel in seen:
+            continue
+        seen.add(channel)
+        result.append({"channel": channel, "tick": tick, "state": _classify(state)})
+    return result
+
+
+def _classify(state: str | None) -> Literal["stable", "alarm"] | None:
+    if state is None:
+        return None
+    if state == "stable":
+        return "stable"
+    if state == "alarm":
+        return "alarm"
+    raise InvalidReading("unrecognized reading state")
