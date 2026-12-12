@@ -122,6 +122,11 @@ This policy was checked against aiomysql 0.3.2 and aiosqlite 0.22.1.
 - aiosqlite queues work on a connection's worker thread. Cancelling a caller is
   not proof that queued work stopped. SQLite keeps unsafe cleanup owned and does
   not treat a connection returned during shutdown as physically closed.
+- With aiosqlite 0.22.1, the native connection is handed to the driver before
+  one worker call runs the connectivity probe and applies and reads back the
+  required settings. Other versions use the ordinary async cursor methods.
+  A timed-out pool expansion retains its slot until the opening handle settles
+  and cleanup completes. If closing it fails, shutdown owns the retry.
 
 The private aiomysql pool adaptation is shared by ordinary and required-TLS
 connections. The driver dependency remains constrained to `>=0.3.2,<0.4`.
