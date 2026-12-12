@@ -32,7 +32,9 @@ The index identifies the release and routes tasks to guides for models, queries,
 results, transactions, migrations, typing, backend support, and application
 recipes. Read the guides relevant to the task by replacing `README.md` in that
 command with the guide filename. Resolve links relative to the guide resource,
-including links to packaged examples. Read `sqlite-batch-writer.md` for a runnable
+including links to packaged examples. For read-only access to an existing SQLite
+file, check `engine-settings.md` for `sqlite.ReadOnlyConfig` and WAL sidecars
+before opening the database. Read `sqlite-batch-writer.md` for a runnable
 SQLite bulk upsert, or `validated-raw-reads.md` for typed raw SQL reads, chunk
 streaming, and redacted failure handling.
 
