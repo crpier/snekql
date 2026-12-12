@@ -1,0 +1,27 @@
+from collections.abc import Iterable
+
+from sqlalchemy import Column, Integer, MetaData, Table, Text, select
+from sqlalchemy.ext.asyncio import create_async_engine
+
+readings = Table(
+    "readings", MetaData(),
+    Column("site", Text), Column("channel", Text), Column("tick", Integer),
+    Column("state", Text),
+)
+
+
+async def latest_readings(db: str, site: str, start: int, stop: int) -> list[Reading]:
+    if start >= stop:
+        raise ValueError("the time window must be nonempty")
+    c = readings.c
+    statement = (
+        select(c.channel, c.tick, c.state)
+        .where(c.site == site, c.tick >= start, c.tick < stop)
+        .order_by(c.channel, c.tick.desc())
+    )
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with engine.connect() as conn:
+            return _latest((channel, tick, state) for channel, tick, state in await conn.execute(statement))
+    finally:
+        await engine.dispose()

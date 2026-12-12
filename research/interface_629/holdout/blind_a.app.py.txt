@@ -1,0 +1,15 @@
+from typing import Literal, TypedDict
+
+
+class Reading(TypedDict):
+    channel: str
+    tick: int
+    state: Literal["stable", "alarm"] | None
+
+
+class InvalidReading(ValueError):
+    pass
+
+
+async def latest_readings(db: str, site: str, start: int, stop: int) -> list[Reading]:
+    raise NotImplementedError

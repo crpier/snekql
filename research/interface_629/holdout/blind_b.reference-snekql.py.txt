@@ -1,0 +1,50 @@
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class Staff[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Staff[sqlite.Row]]]
+    __tablename__ = "staff"
+    site: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    code: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    active: sqlite.Col[int] = sqlite.Integer(nullable=False)
+
+
+class Member[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Member[sqlite.Row]]]
+    __tablename__ = "crew_members"
+    site: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    crew: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    code: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    note: sqlite.Col[str] = sqlite.Text(nullable=False)
+
+
+async def replace_roster(
+    db: str, site: str, crew: str, members: list[str]
+) -> RosterChange:
+    desired = set(members)
+    scope = Member.site.eq(site) & Member.crew.eq(crew)
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        try:
+            async with database.transaction(mode="immediate") as tx:
+                if desired:
+                    eligible = await tx.fetch_all(
+                        sqlite.select(Staff.code).where(
+                            Staff.site.eq(site) & Staff.active.eq(1)
+                            & Staff.code.in_(*sorted(desired))
+                        )
+                    )
+                    if desired - set(eligible):
+                        raise IneligibleMember("staff code is not active at this site")
+                current = set(await tx.fetch_all(sqlite.select(Member.code).where(scope)))
+                removed, added = current - desired, desired - current
+                if removed:
+                    await tx.execute(sqlite.delete(Member).where(scope & Member.code.in_(*sorted(removed))))
+                # Add new memberships.
+                for code in sorted(added):
+                    await tx.execute(sqlite.insert(Member(site=site, crew=crew, code=code, note="")))
+        except sqlite.ExecutionError as exc:
+            raise RosterWriteFailed("could not replace roster") from exc
+    return {"added": len(added), "removed": len(removed)}

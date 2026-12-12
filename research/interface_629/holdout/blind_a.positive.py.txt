@@ -1,0 +1,16 @@
+from typing import Literal, assert_type
+
+from app import InvalidReading, Reading, latest_readings
+
+
+async def consume() -> None:
+    readings = await latest_readings("plant.db", "east", 0, 10)
+    assert_type(readings, list[Reading])
+    for reading in readings:
+        assert_type(reading["channel"], str)
+        assert_type(reading["tick"], int)
+        assert_type(reading["state"], Literal["stable", "alarm"] | None)
+
+
+def telemetry_error(exc: InvalidReading) -> ValueError:
+    return exc

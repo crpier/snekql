@@ -1,0 +1,43 @@
+from sqlalchemy import Column, Integer, MetaData, Table, Text, delete, insert, select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
+
+metadata = MetaData()
+staff = Table(
+    "staff", metadata, Column("site", Text), Column("code", Text), Column("active", Integer),
+)
+memberships = Table(
+    "crew_members", metadata, Column("site", Text), Column("crew", Text),
+    Column("code", Text), Column("note", Text),
+)
+
+
+async def replace_roster(
+    db: str, site: str, crew: str, members: list[str]
+) -> RosterChange:
+    desired = set(members)
+    c = memberships.c
+    scope = (c.site == site) & (c.crew == crew)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}", connect_args={"autocommit": False})
+    try:
+        async with engine.begin() as conn:
+            if desired:
+                eligible = await conn.scalars(
+                    select(staff.c.code).where(
+                        staff.c.site == site, staff.c.active == 1, staff.c.code.in_(desired)
+                    )
+                )
+                if desired - set(eligible):
+                    raise IneligibleMember("staff code is not active at this site")
+            current = set(await conn.scalars(select(c.code).where(scope)))
+            removed, added = current - desired, desired - current
+            if removed:
+                await conn.execute(delete(memberships).where(scope, c.code.in_(removed)))
+            # Add new memberships.
+            for code in sorted(added):
+                await conn.execute(insert(memberships).values(site=site, crew=crew, code=code, note=""))
+    except DBAPIError as exc:
+        raise RosterWriteFailed("could not replace roster") from exc
+    finally:
+        await engine.dispose()
+    return {"added": len(added), "removed": len(removed)}

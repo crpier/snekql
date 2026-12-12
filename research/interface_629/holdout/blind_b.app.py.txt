@@ -1,0 +1,20 @@
+from typing import TypedDict
+
+
+class RosterChange(TypedDict):
+    added: int
+    removed: int
+
+
+class IneligibleMember(ValueError):
+    pass
+
+
+class RosterWriteFailed(RuntimeError):
+    pass
+
+
+async def replace_roster(
+    db: str, site: str, crew: str, members: list[str]
+) -> RosterChange:
+    raise NotImplementedError
