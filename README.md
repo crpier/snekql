@@ -137,6 +137,7 @@ version and read the [changelog](CHANGELOG.md) before upgrading.
 | I want to… | Read this |
 | --- | --- |
 | Run my first query | [Getting started](docs/getting-started.md) |
+| Insert a batch, roll back a write and run grouped reports | [Runnable SQLite workflow](docs/sqlite-workflow.md) |
 | Define tables and choose column types | [Models](docs/models.md) · [Storage](docs/storage.md) |
 | Write queries and understand their results | [Queries](docs/queries.md) · [Typing](docs/typing.md) |
 | Add snekql to a web app or worker | [Transactions](docs/transactions.md) · [Service recipes](docs/service-recipes.md) |
@@ -164,6 +165,7 @@ Examples and a compact guide are also available through the CLI:
 ```sh
 snekql --examples
 snekql --example basic
+snekql --example sqlite_workflow
 snekql --agent-docs
 ```
 

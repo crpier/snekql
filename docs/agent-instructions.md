@@ -58,6 +58,7 @@ uv run python -c 'from importlib.resources import files; print(files("snekql").j
 Guide names below are relative to `files("snekql").joinpath("docs")`. Read a guide
 by replacing `README.md` in the command above with its filename:
 
+- SQLite transactions and reports: `snekql --example sqlite_workflow` (generated IDs, rollback, paging, grouping, CTEs and correlated queries).
 - SQLite batch writes: `sqlite-batch-writer.md` (runnable bulk upsert and dynamic filters).
 - Models/columns: `models.md`, `storage.md`.
 - Queries/results: `queries.md`, `results.md`, `api-reference.md`.
