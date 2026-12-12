@@ -45,14 +45,12 @@ verifies that no PR was merged and no API completion was implied.
 Current entry points are the [checkpoint](design-checkpoint.md),
 [declaration comparison](declaration-design-sheet.md),
 [default/nullability contract](default-nullability-contract.md),
-[Decimal capability research](../research/decimal_capabilities_606/README.md) and
+[Decimal capability research](../research/decimal_capabilities_606/README.md),
 [split-default typing proof](../research/split_defaults_610/README.md) and
 [Json[T] direct-driver round trips](../research/json_round_trip_603/README.md).
-Separate defaults/explicit pending, ordinary SQL nullable defaults, independent
-SQL-default value ownership and Python-mode serialization passed unchanged to the
-driver are accepted. Other contract details and production implementation are not.
-The Json[T] experiment proves round_trip=True works at the tested Pydantic/driver
-boundaries; selecting that flag for snekql is not automatically approved.
+The 2026-12-12 checkpoint resolves the caller-facing design. Its decisions include
+Python-mode round-trip output and separate JSON construction/read inputs. This
+inventory records what experiments showed at the time, not implementation status.
 Existing claims must be checked before any future implementation, without opening
 another work queue for each part of this redesign.
 
@@ -78,7 +76,7 @@ inherently invalid. Prefixes and selectors are comparison evidence, not selected
 
 **Disposition:** closed as consolidated research after preserving all changed files,
 including the review criteria and runnable omission controls. Candidate declarations
-were not merged. Exact replacement defaults syntax is still open.
+were not merged. See the current default contract for the chosen syntax.
 
 ### [#583 — Research nullability and input/read contracts](https://github.com/crpier/snekql/pull/583)
 
@@ -190,7 +188,7 @@ into nested JSON validation.
 
 **Superseded/not selected:** ReadInput was illustrative, never a chosen API. The later
 explicit driver→Pydantic decision forbids inserting a competing hidden pre-decoder.
-The construction/JSON boundary still needs a concrete design.
+The checkpoint now specifies the separate JSON construction and read inputs.
 
 **Disposition:** closed as comparison research after archiving all changed files and
 counterexamples. The favored adapter direction was not merged as a selected interface.

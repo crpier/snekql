@@ -1,7 +1,8 @@
 # Model declarations: caller-facing design sheet
 
-**2026-11-15 — core direction accepted; full contract unfinished and unimplemented.
-Not a current usage guide.**
+**Historical comparison, 2026-11-15.** Use the [current target](design-checkpoint.md)
+for design decisions, including the SQLite Decimal recipe. These examples compare
+alternatives at a fixed point in time, not current usage instructions.
 
 Now maintained under the single redesign issue #603 and PR #609. Former task numbers
 below are provenance, not separate work queues. This follows the merged
@@ -27,7 +28,7 @@ core recommendation (alternative A below), including its repeated sentinel cost:
 
 This records a design decision, not permission to implement or merge, or a claim
 that the complete contract already works. The later SQL-style nullability decision
-and remaining compatibility proposals are recorded in the linked contract.
+and supported SQL forms are recorded in the linked contract.
 
 That is an intentionally limited decision. It makes default ownership clear
 and supports independent application/schema policies without a wrapper on every
@@ -89,8 +90,7 @@ values and factories are Python behavior. Identity generation is a separate fact
 The reference is compact and implemented, but the reader must recognize markers
 to know where a default runs. The original `default=False` versus SQL `DEFAULT 0`
 misunderstanding was correctly caught by verification; it was not a verification bug.
-The [checkpoint](design-checkpoint.md#d2-defaults-need-a-clearer-design--direction-selected-syntax-open)
-records why improving this is considered worthwhile.
+The [contract](default-nullability-contract.md) explains the separate channels.
 
 ### Alternative A — accepted direction: separate named defaults, same declaration seam
 
@@ -289,12 +289,11 @@ The comparison originally retained annotation-derived physical nullability to
 control its examples. That recommendation was rejected. The accepted rule is now
 SQL-style: ordinary columns permit NULL when nullable is omitted; nullable=False
 requests NOT NULL. The annotation does not choose the SQL fact. See the current
-contract for the schema-preserving explicit flags needed when migrating these examples.
+contract for the physical meaning of explicit flags.
 
 The reverse case—Python accepts `None`, SQL forbids it—must not be silently narrowed
 into a different input type. A contract may validate a value that the database
-rejects. Whether to permit that declaration or diagnose it as a development concern
-remains open; no duplicate general write-validation layer is proposed here.
+rejects. The target allows that mapping without a duplicate write-validation layer.
 A schema-only SQL DEFAULT NULL may likewise serve other writers while a stricter
 application always supplies a non-null value. Do not automatically validate every
 SQL fallback as if it were an application's Python construction default.
@@ -337,8 +336,8 @@ class-body claims and introduced regressions. Do not copy that marker into these
 forms or promise static rejection they cannot establish. Retain runtime operation
 checks and honest documentation unless a separately reviewed design proves more.
 
-This still leaves one understandable SQLite decimal path to choose in the broader
-redesign. The comparison is not an offer of two interchangeable SQLite recipes.
+The [later decision](design-checkpoint.md) selects Pydantic serialization to
+text for SQLite, not the historical canonical type shown in this comparison.
 
 ## Why A, and what it still costs
 
@@ -357,9 +356,8 @@ redesign. The comparison is not an offer of two interchangeable SQLite recipes.
   parity. B has no verified advantage. Both need eventual imported-consumer,
   required-input, wrong-value, Pending/Row and query-result controls.
 - **Compatibility:** A keeps bare `default=value` Python-side, rather than silently
-  turning existing code into SQL defaults. It still changes server-default and
-  nullability policy and needs an explicit migration plan. B also rewrites every
-  field. Neither changes a database just because a model changes.
+  turning it into SQL defaults. B also rewrites every field. Neither changes a
+  database just because a model changes.
 
 Dependencies stay familiar: in-process Pydantic for values and ordinary metadata/
 lifecycle logic; ty as the external checker; actual SQL engines and drivers for
@@ -379,8 +377,8 @@ features are acceptable, but do not make an unwanted caller contract desirable.
 A defaultless `GenCol[T]` remains required while admitting explicit pending input.
 Do not make every `GenCol` optional merely to shorten the generated-ID example.
 Do not remove ADR 0020's lifecycle parameter or Row witness without replacement
-proof. Separate input/read generics, strict integer/bool policy, structured Unparsed
-and JSON entry-point selection are still #603 questions, not silently solved here.
+proof. See the [current design](design-checkpoint.md) for the later decisions
+about input types, strict integer/bool behavior, structured Unparsed and JSON.
 
 **The explicit-pending trade-off is settled:** the maintainer accepts clearer default
 ownership and brownfield independence at the cost of repeating
