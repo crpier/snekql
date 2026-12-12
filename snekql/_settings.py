@@ -56,6 +56,15 @@ class ConnectionSetting:
             return self.predicate(value)
         return value == self.expected_value
 
+    def verify(self, value: object, *, backend: str) -> None:
+        """Use identical verification and diagnostics on async and native probes."""
+        if not self.matches(value):
+            msg = (
+                f"{backend} connection setting {self.name!r} did not take "
+                f"effect: expected {self.describe_expectation()}, got {value!r}"
+            )
+            raise DatabaseRuntimeError(msg)
+
     def describe_expectation(self) -> str:
         """Human-readable description of the required value."""
 
@@ -78,12 +87,7 @@ async def apply_connection_settings(
         for statement in setting.apply_statements:
             await probe.execute(statement)
         value = await probe.fetch_value(setting.probe_sql)
-        if not setting.matches(value):
-            msg = (
-                f"{backend} connection setting {setting.name!r} did not take "
-                f"effect: expected {setting.describe_expectation()}, got {value!r}"
-            )
-            raise DatabaseRuntimeError(msg)
+        setting.verify(value, backend=backend)
 
 
 __all__ = [

@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import aiosqlite
 from aiosqlite import Connection, Cursor, OperationalError
 from anyio import Event, fail_after, wait_all_tasks_blocked
 from snektest import Param, assert_eq, assert_raises, fixture, load_fixture, test
@@ -308,6 +309,8 @@ async def failed_cancelled_open_cleanup_remains_owned() -> None:
     try:
         async with database.transaction(), database.transaction():
             with (
+                # Exercise the supported fallback, which closes cursors asynchronously.
+                patch.object(aiosqlite, "__version__", "999.0.0"),
                 patch.object(Cursor, "close", cancel_after_settings),
                 patch.object(Connection, "close", fail_close),
             ):

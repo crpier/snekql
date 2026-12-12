@@ -1,12 +1,13 @@
 """Local aiosqlite compatibility adapter for worker-owned buffered cleanup.
 
-Private dependency: aiosqlite's ``_execute_fetchall`` worker callback and ``_conn``
-property (0.22.1). Keep this dependency here and exercise native cleanup failures
+Private dependencies: aiosqlite's ``_execute_fetchall`` worker callback, ``_execute``
+queue and ``_conn`` property (0.22.1). Keep this dependency here and exercise native cleanup failures
 and interrupted worker lifetimes when updating the driver. Do not patch aiosqlite
 classes globally: all other driver methods retain their original implementation.
 """
 
 lazy import sqlite3
+lazy from collections.abc import Callable
 lazy from typing import Any
 
 lazy import aiosqlite
@@ -23,6 +24,10 @@ class BufferedExecuteConstraintError(Exception):
 
 class BufferedConnection(Connection):
     """Complete native cursor cleanup inside the combined worker operation."""
+
+    async def run_setup(self, setup: Callable[[sqlite3.Connection], None]) -> None:
+        """Queue setup only after the driver owns the handle, like a normal query."""
+        await self._execute(setup, self._conn)
 
     def _execute_fetchall(self, sql: str, parameters: Any) -> list[Any]:
         try:
