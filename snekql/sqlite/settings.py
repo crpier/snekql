@@ -7,9 +7,14 @@ SQLite's native journal/synchronization behavior and have no crash durability.
 Foreign-key enforcement, busy waiting, and UTF-8 verification apply to both.
 """
 
+lazy import sqlite3
+lazy from contextlib import closing
+lazy from functools import partial
+lazy from threading import Event
 lazy from typing import TYPE_CHECKING, Literal
 
 lazy from snekql._settings import ConnectionSetting, apply_connection_settings
+lazy from snekql.sqlite._buffered_connection import BufferedConnection
 
 if TYPE_CHECKING:
     lazy from aiosqlite import Connection
@@ -91,6 +96,24 @@ class _SQLiteSettingsProbe:
         return row[0] if row is not None else None
 
 
+def _setup_native(
+    settings: tuple[ConnectionSetting, ...], stopped: Event, db: sqlite3.Connection
+) -> None:
+    """Run connectivity, settings and all cursor cleanup on the owning worker."""
+    with closing(db.execute("SELECT 1")) as cursor:
+        cursor.fetchone()
+    for setting in settings:
+        for statement in setting.apply_statements:
+            if stopped.is_set():
+                return
+            db.execute(statement).close()
+        if stopped.is_set():
+            return
+        with closing(db.execute(setting.probe_sql)) as cursor:
+            row = cursor.fetchone()
+        setting.verify(row[0] if row is not None else None, backend="sqlite")
+
+
 async def apply_sqlite_connection_settings(
     connection: Connection,
     *,
@@ -105,15 +128,23 @@ async def apply_sqlite_connection_settings(
             _SQLITE_WAL_SETTING,
             _sqlite_synchronous_setting(durability),
         )
-    await apply_connection_settings(
-        _SQLiteSettingsProbe(connection),
-        (
-            file_settings + SQLITE_CONNECTION_SETTINGS
-            if file_backed
-            else SQLITE_CONNECTION_SETTINGS
-        ),
-        backend="sqlite",
+    settings = (
+        file_settings + SQLITE_CONNECTION_SETTINGS
+        if file_backed
+        else SQLITE_CONNECTION_SETTINGS
     )
+    if isinstance(connection, BufferedConnection):
+        # Cancelling an await does not cancel work already queued in SQLite.
+        # Stop between statements; the opener queues close behind the callback.
+        stopped = Event()
+        try:
+            await connection.run_setup(partial(_setup_native, settings, stopped))
+        finally:
+            stopped.set()
+    else:
+        probe = _SQLiteSettingsProbe(connection)
+        await probe.fetch_value("SELECT 1")
+        await apply_connection_settings(probe, settings, backend="sqlite")
 
 
 __all__ = [

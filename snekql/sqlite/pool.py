@@ -3,7 +3,7 @@
 lazy import asyncio
 lazy import contextlib
 lazy import logging
-lazy from collections.abc import Sequence
+lazy from collections.abc import Awaitable, Callable, Sequence
 lazy from pathlib import Path
 lazy from typing import Literal, NoReturn
 
@@ -38,29 +38,62 @@ def normalize_sqlite_database(database: object) -> str:
     )
 
 
+async def _close_partial(
+    opening: asyncio.Future[Connection],
+    quarantine: Callable[[Connection], Awaitable[None]] | None,
+) -> None:
+    """Drain even a late native open; repeated caller cancellation cannot abandon it."""
+
+    async def close() -> None:
+        try:
+            connection = await opening
+        except Exception:
+            return  # Native open failed; there is no handle to close.
+        try:
+            await connection.close()
+        except Exception:
+            if quarantine is not None:
+                await quarantine(connection)
+            else:
+                logger.warning("sqlite failed to close initial connection")
+
+    cancellation = None
+    with anyio.CancelScope(shield=True):
+        cleanup = asyncio.create_task(close())
+        while True:
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError as error:
+                if cleanup.cancelled():
+                    raise
+                cancellation = error
+            else:
+                break
+    if cancellation is not None:
+        raise cancellation
+
+
 async def open_sqlite_connection(
-    database_path: str, *, durability: Literal["normal", "full"] = "normal"
+    database_path: str,
+    *,
+    durability: Literal["normal", "full"] = "normal",
+    quarantine: Callable[[Connection], Awaitable[None]] | None = None,
 ) -> Connection:
     """Open and prove an async SQLite connection without leaking partial state."""
 
     connection: Connection | None = None
+    # aiosqlite only owns the native handle once its connect await completes.
+    # The pool may time out earlier, but must keep capacity until it is closed.
+    opening = asyncio.ensure_future(connect(database_path))
     try:
-        connection = await connect(database_path)
-        cursor = await connection.execute("SELECT 1")
-        try:
-            _ = await cursor.fetchone()
-        finally:
-            await cursor.close()
+        connection = await asyncio.shield(opening)
         await apply_sqlite_connection_settings(
             connection,
             file_backed=database_path != ":memory:",
             durability=durability,
         )
     except BaseException as error:
-        if connection is not None:
-            with anyio.CancelScope(shield=True):
-                with contextlib.suppress(Exception):
-                    await connection.close()
+        await _close_partial(opening, quarantine)
         if connection is not None and isinstance(error, Error):
             msg = "could not initialize SQLite connection"
             raise DatabaseRuntimeError(msg) from error
@@ -184,7 +217,11 @@ class SQLiteConnectionPool:
                     logger.debug("sqlite connection acquired from idle pool")
                     return connection
             opening = asyncio.create_task(
-                open_sqlite_connection(self.database_path, durability=self.durability)
+                open_sqlite_connection(
+                    self.database_path,
+                    durability=self.durability,
+                    quarantine=self._quarantine,
+                )
             )
             with anyio.fail_after(deadline - anyio.current_time()):
                 opened_connection = await asyncio.shield(opening)
@@ -270,18 +307,20 @@ class SQLiteConnectionPool:
             task.add_done_callback(self._discard_finished)
             logger.warning("sqlite connection discarded")
 
+    async def _quarantine(self, connection: Connection) -> None:
+        """Retain an uncertain handle for shutdown before freeing its pool slot."""
+        async with self.gate.condition:
+            self._pending_close_connections.append(connection)
+            self.closing = True
+            self.gate.notify_work_state_changed()
+
     async def _close_discarded(self, connection: Connection) -> None:
         """Close a detached connection before releasing its capacity slot."""
 
         try:
             await close_sqlite_connection(connection)
         except Exception:
-            # Unknown physical state cannot become spare capacity. Quarantine
-            # the pool before releasing the slot; shutdown retains the handle.
-            async with self.gate.condition:
-                self._pending_close_connections.append(connection)
-                self.closing = True
-                self.gate.notify_work_state_changed()
+            await self._quarantine(connection)
             raise
         finally:
             await self.gate.release()

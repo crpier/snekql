@@ -1,11 +1,14 @@
 """SQLite durability policy through Config and managed Transactions."""
 
-from collections.abc import AsyncGenerator, Iterable
+import sqlite3
+from collections.abc import AsyncGenerator
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
-from aiosqlite import Connection, Cursor
+import aiosqlite
 from snektest import (
     Param,
     assert_eq,
@@ -120,25 +123,35 @@ def path_spelling_of_memory_rejects_full_policy() -> None:
         sqlite.Config(database=Path(":memory:"), durability="full")
 
 
-@test(mark="medium")
-async def failed_verification_closes_initial_connection() -> None:
+class _Weakened(sqlite3.Connection):
+    """Simulate a native connection silently ignoring FULL, before readback."""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        if sql == "PRAGMA synchronous = FULL":
+            sql = "PRAGMA synchronous = NORMAL"
+        return super().execute(sql, parameters)
+
+
+@test(
+    [Param("installed", name="installed"), Param("fallback", name="fallback")],
+    mark="medium",
+)
+async def failed_verification_closes_initial_connection(driver: str) -> None:
     """A driver accepting FULL without applying it must fail initialization closed."""
     path = await load_fixture(provide_database_path())
-    native_execute = Connection.execute
-    rejected: list[Connection] = []
+    rejected: list[sqlite3.Connection] = []
     database: sqlite.Database | None = None
+    version = "999.0.0" if driver == "fallback" else aiosqlite.__version__
 
-    async def weaken_setting(
-        self: Connection, sql: str, parameters: Iterable[object] | None = None
-    ) -> Cursor:
-        if sql == "PRAGMA synchronous = FULL":
+    class Tracked(_Weakened):
+        def close(self) -> None:
+            super().close()
             rejected.append(self)
-            sql = "PRAGMA synchronous = NORMAL"
-        return await native_execute(self, sql, parameters)
 
     try:
         with (
-            patch.object(Connection, "execute", weaken_setting),
+            patch.object(aiosqlite, "__version__", version),
+            patch.object(sqlite3, "connect", partial(sqlite3.connect, factory=Tracked)),
             assert_raises(sqlite.DatabaseRuntimeError) as caught,
         ):
             database = await sqlite.Database.initialize(
@@ -146,8 +159,8 @@ async def failed_verification_closes_initial_connection() -> None:
             )
         assert_in("synchronous", str(caught.exception))
         assert_eq(len(rejected), 1)
-        with assert_raises(ValueError):
-            await rejected[0].execute("SELECT 1")
+        with assert_raises(sqlite3.ProgrammingError):
+            _ = rejected[0].in_transaction
     finally:
         if database is not None:
             await database.close()
@@ -157,22 +170,16 @@ async def failed_verification_closes_initial_connection() -> None:
 async def failed_lazy_verification_recovers_pool_capacity() -> None:
     """A failed additional connection is rejected, then a healthy lease can replace it."""
     path = await load_fixture(provide_database_path())
-    native_execute = Connection.execute
     database = await sqlite.Database.initialize(
         sqlite.Config(database=path, durability="full", pool_size=2)
     )
 
-    async def weaken_setting(
-        self: Connection, sql: str, parameters: Iterable[object] | None = None
-    ) -> Cursor:
-        if sql == "PRAGMA synchronous = FULL":
-            sql = "PRAGMA synchronous = NORMAL"
-        return await native_execute(self, sql, parameters)
-
     try:
         async with database.transaction():
             with (
-                patch.object(Connection, "execute", weaken_setting),
+                patch.object(
+                    sqlite3, "connect", partial(sqlite3.connect, factory=_Weakened)
+                ),
                 assert_raises(sqlite.DatabaseRuntimeError),
             ):
                 async with database.transaction(timeout=1):
