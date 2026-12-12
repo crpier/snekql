@@ -137,9 +137,20 @@ def evaluate(client: Client, data: Path) -> list[Check]:
         api = start("replay")
         before = _snapshot(data, api.db)
         _need(api.one("reserve", _TENANT, _KEY, _SKU, 3), _receipt(71, 3))
-        api.error("Conflict", "reserve", _TENANT, _KEY, _SKU, 4)
-        api.error("Conflict", "reserve", _TENANT, _KEY, "unknown", 3)
-        _need(_snapshot(data, api.db), before)
+        # SQLite can consume a receipt ID on INSERT ... ON CONFLICT DO NOTHING.
+        # Preserve every existing ID and row, not a gapless allocation policy.
+        after = _snapshot(data, api.db)
+        *original, _, foreign_keys = before
+        *persisted, sequences, current_keys = after
+        _need(persisted, original)
+        _need(current_keys, foreign_keys)
+        receipt_id = dict(sequences).get("receipts")
+        _need(type(receipt_id) is int and receipt_id >= _RECEIPTS[-1][0], expected=True)
+        _need(sequences, [("outbox", _EVENTS[-1][0]), ("receipts", receipt_id)])
+        for sku, quantity in ((_SKU, 4), ("unknown", 3)):
+            api.error("Conflict", "reserve", _TENANT, _KEY, sku, quantity)
+            _need(_snapshot(data, api.db), after)
+        _check_write(data, api, after)
 
     def transactional_write() -> None:
         api = start("write")

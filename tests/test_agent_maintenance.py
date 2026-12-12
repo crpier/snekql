@@ -7,7 +7,7 @@ from benchmarks.agent_eval import hold_maintenance
 from benchmarks.agent_eval.grade import Call, Result, sqlite_fixture
 
 
-@test(mark="fast")
+@test(mark="medium")
 def right_receipt_does_not_hide_extra_expiration() -> None:
     def check_batch(*, release_extra: bool) -> bool:
         with TemporaryDirectory() as temp:
@@ -39,7 +39,7 @@ def right_receipt_does_not_hide_extra_expiration() -> None:
     assert_eq(check_batch(release_extra=True), False)
 
 
-@test(mark="fast")
+@test(mark="medium")
 def right_preview_does_not_hide_unbounded_row_transfer() -> None:
     def submission(_db: str, *calls: Call) -> list[Result]:
         if calls == (("__bench_sqlite_io__", "preview_expiration", "West'Wing", 5, 3),):

@@ -29,7 +29,7 @@ def _call(workspace: Path, db: Path, *calls: Call) -> list[Result]:
     return json.loads(run.stdout)
 
 
-@test(mark="medium")
+@test(mark="slow")
 def both_starters_read_the_same_deployed_receipt() -> None:
     with TemporaryDirectory() as root:
         base = Path(root)
@@ -60,7 +60,9 @@ def both_starters_read_the_same_deployed_receipt() -> None:
             )
 
 
-def _checks(stack: str, *, starter: bool = False, fault: str = "") -> dict[str, str]:
+def _checks(
+    stack: str, *, starter: bool = False, fault: str = "", retry_insert: bool = False
+) -> dict[str, str]:
     with TemporaryDirectory() as root:
         base = Path(root)
         workspace, data = base / "work", base / "data"
@@ -68,6 +70,21 @@ def _checks(stack: str, *, starter: bool = False, fault: str = "") -> dict[str, 
         prepare(workspace, stack)
         if not starter:
             reference(workspace, stack, fault)
+        if retry_insert:
+            # This target uses INSERT ... ON CONFLICT DO NOTHING. A successful
+            # replay can consume an ID without changing a single business row.
+            app = workspace / "app.py"
+            source = app.read_text()
+            retry = "                return old"
+            assert_eq(retry in source, True)
+            app.write_text(
+                source.replace(
+                    retry,
+                    "                await store.claim(tenant, key, sku, quantity)\n"
+                    + retry,
+                    1,
+                )
+            )
 
         def client(name: str, *calls: Call) -> list[Result]:
             return _call(workspace, data / f"{name}.db", *calls)
@@ -79,11 +96,16 @@ def _checks(stack: str, *, starter: bool = False, fault: str = "") -> dict[str, 
         }
 
 
-@test(mark="medium")
+@test(mark="slow")
 def source_and_target_implementations_pass_the_same_private_contract() -> None:
     for stack in ("snekql", "sqlalchemy"):
         assert_eq(_checks(stack, starter=True), {})
         assert_eq(_checks(stack), {})
+
+
+@test(mark="slow")
+def idempotent_reservation_can_consume_a_sqlite_sequence_number() -> None:
+    assert_eq(_checks("sqlalchemy", retry_insert=True), {})
 
 
 @test(mark="slow")

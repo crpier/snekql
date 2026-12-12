@@ -117,7 +117,7 @@ def timeouts_retain_headroom_for_the_unreported_call() -> None:
     assert_eq(budget.spent, 0)
 
 
-@test(mark="medium")
+@test(mark="slow")
 def running_trial_terminates_on_budget_signal_not_wall_timeout() -> None:
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)

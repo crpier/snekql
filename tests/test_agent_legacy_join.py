@@ -52,7 +52,7 @@ _EXPECTED_RUNTIME = {
 }
 
 
-@test(_STACKS, mark="medium")
+@test(_STACKS, mark="slow")
 def references_satisfy_all_runtime_contracts(stack: str) -> None:
     checks = _checks(stack)
     assert_eq(set(checks), _EXPECTED_RUNTIME)
