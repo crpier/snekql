@@ -1,6 +1,6 @@
 # Round 4 — station inspection report evidence
 
-The standalone application contract is [ROUND4_TASK.md](ROUND4_TASK.md), SHA-256 `49cd996145c7aad4196a30b14b2c033f91ab02bfa1426c356e1ecc43efc7eb83`. The previous pilot is frozen at `c141c8e4b39e6a45285b7146e17db5f6244c4ba6`; no previous files or entry points changed.
+The official round-4 comparison used the exact published brief at `50bc2bf5f866dbbbbdf42f45a0f15320c3ed6e4f:research/benchmark_lab_644/ROUND4_TASK.md`, SHA-256 `49cd996145c7aad4196a30b14b2c033f91ab02bfa1426c356e1ecc43efc7eb83`. Use `git show` with that commit and path to recover the original bytes. The working [ROUND4_TASK.md](ROUND4_TASK.md) differs only in the whitespace of the example signature. The previous pilot is frozen at `c141c8e4b39e6a45285b7146e17db5f6244c4ba6`; no previous files or entry points changed.
 
 ## Correctness and persisted state
 
@@ -44,4 +44,4 @@ flock /tmp/sq603-maria.lock env PYTHON_CONTEXT_AWARE_WARNINGS=1 \
     tests/experimental/test_benchmark_lab_644_checkpoint3.py tests/experimental/test_benchmark_lab_644_round4.py
 ```
 
-On CPython 3.15.0, async SQLite 3.53.1 and disposable socket-only MariaDB 13.0.2 matched all **48 behavior/state records** (11 deliberately flagged), **48 work samples**, and **12 growth verdicts** (2 deliberately flagged) against the replay's separately declared expectations. The engine reports were identical apart from baseline metadata. Both prior replays matched their unchanged 42 records per engine. The combined focused suite passed 51 tests. Repository-wide `ty`, Ruff lint and diff checks passed. `ruff format --check --extend-exclude research/benchmark_lab_644/ROUND4_TASK.md .` passed; the unrestricted formatter would only rewrap the example signature in the already-published task brief. The brief remains byte-for-byte unchanged. This is public development evidence only, not a blind result, participant result, or qualification of other engines or versions.
+On CPython 3.15.0, async SQLite 3.53.1 and disposable socket-only MariaDB 13.0.2 matched all **48 behavior/state records** (11 deliberately flagged), **48 work samples**, and **12 growth verdicts** (2 deliberately flagged) against the replay's separately declared expectations. The engine reports were identical apart from baseline metadata. Both prior replays matched their unchanged 42 records per engine. The combined focused suite passed 51 tests. Repository-wide `ty`, Ruff lint and diff checks passed. After wrapping the example signature in the working brief, the unrestricted `ruff format --check .` passed. The original task bytes remain available at the commit above. This is public development evidence only, not a blind result, participant result, or qualification of other engines or versions.

@@ -50,7 +50,10 @@ from research.benchmark_lab_644.pilot import Session
 
 type ReportRows = tuple[tuple[int, int | None, int], ...]
 
-async def station_report(session: Session, revision: Literal[1, 2], cutoff: int) -> ReportRows: ...
+
+async def station_report(
+    session: Session, revision: Literal[1, 2], cutoff: int
+) -> ReportRows: ...
 ```
 
 Return actual tuples and plain Python `int` values (not booleans or driver numeric types) and `None` as specified. The borrowed `Session` exposes `.bind` (`?` for SQLite, `%s` for MariaDB) and `await session.run(sql, params=())`. Parameters are a positional tuple of `int | str | None`. Each call returns positional tuples of rows, not mappings. Bind input values passed to SQL with the supplied marker. Use only this session and read-only statements over the supplied data; do not write rows, change schema or session settings, open connections, use external state or cache across calls. Ordinary in-call Python processing is allowed. Call counts and total rows returned through `Session.run` must not grow when only older, lower-ranked history (and its measurements) grows at fixed station count, with the same winners and results. No particular SQL form or fixed number of calls is prescribed.
