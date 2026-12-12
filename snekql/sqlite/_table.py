@@ -6,7 +6,12 @@ lazy from typing import ClassVar, Literal, Self, cast
 from snekql.sqlite.model import Model
 lazy from snekql._query_state import InsertState, _InsertValues
 lazy from snekql.errors import ModelValidationError
-lazy from snekql.model import _MODEL_BASE_MARKER, Row, _validated_inputs
+lazy from snekql.model import (
+    _MODEL_BASE_MARKER,
+    Row,
+    _validated_inputs,
+    require_model_table_name,
+)
 lazy from snekql.query import InsertQuery
 
 
@@ -24,6 +29,10 @@ class Table(Model[Row]):
         msg = f"use {cls.__name__}.insert(...) to create a statement, or complete for a snapshot"
         raise ModelValidationError(msg)
 
+    def __reduce__(self) -> tuple[object, ...]:
+        # Copy and pickle restore an existing snapshot, not application inputs.
+        return (_allocate_snapshot, (type(self),), vars(self).copy())
+
     @classmethod
     def insert[T: Table, **P](
         cls: Callable[P, T], /, *args: P.args, **values: P.kwargs
@@ -33,7 +42,12 @@ class Table(Model[Row]):
             msg = "insert requires named values"
             raise ModelValidationError(msg)
         model = cast("type[T]", cls)
+        require_model_table_name(model)
         row = _InsertValues(model, frozendict(_validated_inputs(model, values)))
         return InsertQuery[Literal["sqlite"], T, T](
             InsertState(rows=(row,), destination=model)
         )
+
+
+def _allocate_snapshot[T: Table](model: type[T]) -> T:
+    return object.__new__(model)

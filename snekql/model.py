@@ -1051,6 +1051,7 @@ def _complete_model[Family, Result: Table[Row]](
     if require_model_backend(model) != backend:
         msg = f"complete requires a {backend} model declaration"
         raise ModelValidationError(msg)
+    require_model_table_name(model)
     columns = require_model_columns(model)
     if set(columns) != set(values):
         missing = sorted(set(columns) - set(values))

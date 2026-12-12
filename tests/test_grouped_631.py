@@ -181,7 +181,7 @@ def two_definitions_with_the_same_role_are_not_interchangeable() -> None:
         sqlite.select(peaks).where(other.value.gt(1)).compile()
 
 
-@test([Param("valid", name="valid"), Param("invalid", name="invalid")], mark="fast")
+@test([Param("valid", name="valid"), Param("invalid", name="invalid")], mark="slow")
 def grouped_typing_fixture(kind: str) -> None:
     expected_exit = 0 if kind == "valid" else 1
     tests = Path(__file__).resolve().parent
