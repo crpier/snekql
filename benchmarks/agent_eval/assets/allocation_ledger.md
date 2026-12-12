@@ -1,6 +1,6 @@
 # Build an expiring stock-allocation ledger from scratch
 
-Build an async SQLite application in `app.py`. Use the assigned stack's models/mapped entities, query APIs, and transactions for ordinary persistence. SQL is allowed for initial DDL and SQLite transaction-control statements. Do not store the complete application state in an opaque blob or use process-local state, counters, or locks as a substitute for database state. You may add files and tests. The assigned library is installed; docs are under `/docs`. Run `python smoke.py` for one public example. Only the spec, API stubs, smoke example and connection notes are provided: you own the application and schema.
+Build an async SQLite application in `app.py`. Use the assigned stack's structured query and transaction APIs for ordinary persistence. SQLAlchemy Core is allowed. SQL is allowed for initial DDL and SQLite transaction-control statements. Do not store the complete application state in an opaque blob or use process-local state, counters, or locks as a substitute for database state. You may add files and tests. The assigned library is installed; docs are under `/docs`. Run `python smoke.py` for one public example. Only the spec, API stubs, smoke example and connection notes are provided: you own the application and schema.
 
 ## Public API and storage requirements
 

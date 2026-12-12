@@ -1,0 +1,43 @@
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import Integer, Text, column, select, table
+from sqlalchemy.ext.asyncio import create_async_engine
+
+
+shipments = table("shipments", column("tenant", Text), column("shipment_id", Integer))
+instructions = table(
+    "dispatch_instructions",
+    column("tenant", Text),
+    column("shipment_id", Integer),
+    column("handling_tags", Text),
+)
+parse_tags: TypeAdapter[HandlingTags] = TypeAdapter(HandlingTags)
+
+
+async def list_dispatch(db: str, tenant: str) -> list[DispatchRow]:
+    query = (
+        select(shipments.c.shipment_id, instructions.c.shipment_id, instructions.c.handling_tags)
+        .outerjoin(
+            instructions,
+            (instructions.c.shipment_id == shipments.c.shipment_id)
+            & (instructions.c.tenant == shipments.c.tenant),
+        )
+        .where(shipments.c.tenant == tenant)
+        .order_by(shipments.c.shipment_id)
+    )
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with engine.connect() as connection:
+            rows = (await connection.execute(query)).all()
+    finally:
+        await engine.dispose()
+
+    roster: list[DispatchRow] = []
+    for shipment_id, matched_id, raw_tags in rows:
+        try:
+            tags: DispatchInstructions | None = (
+                None if matched_id is None else {"handling_tags": parse_tags.validate_python(raw_tags)}
+            )
+        except ValidationError:
+            raise InvalidInstructions("Invalid warehouse instructions") from None
+        roster.append({"shipment_id": shipment_id, "instructions": tags})
+    return roster

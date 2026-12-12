@@ -1,6 +1,6 @@
 # Build an inventory reservation service
 
-Implement the async functions in `app.py`. Use only the assigned stack for ordinary persistence: its models/mapped entities, query APIs and transaction API. SQL is fine for schema setup and for SQLite transaction-control statements. Do not remove or alter the public API. Python and the assigned libraries are preinstalled; use `python smoke.py` to run a basic example. No network or dependency installation is needed. The starter includes a connection example. Search `/docs` for the installed version's documentation.
+Implement the async functions in `app.py`. Use only the assigned stack for ordinary persistence: its structured query and transaction APIs (including SQLAlchemy Core). SQL is fine for schema setup and for SQLite transaction-control statements. Do not remove or alter the public API. Python and the assigned libraries are preinstalled; use `python smoke.py` to run a basic example. No network or dependency installation is needed. The starter includes a connection example. Search `/docs` for the installed version's documentation.
 
 Each function takes a filesystem `db: str` as its first argument. Calls can come from independent clients, including fresh processes. You own the schema. `initialize(db)` creates it and is safe to call again without resetting data.
 

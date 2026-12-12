@@ -1,7 +1,9 @@
 """Aggregate Pi 1.7 JSON-mode usage without double-counting streamed snapshots."""
 
 import json
+import math
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Any, BinaryIO
 
 _REQUIRED_TOKENS = ("input", "output", "cacheRead", "cacheWrite", "totalTokens")
@@ -62,6 +64,57 @@ def _contributor(record: dict[str, Any]) -> dict[str, Any] | None:
             return entry
         case _:
             return None
+
+
+class CalibrationBudget:
+    """One shared Pi estimate, with room for one unreported call per worker.
+
+    At the frozen Terra/Sol rates, even 272k input + 128k output at the
+    higher Sol tier costs less than $4. Keep that allowance for timeouts too.
+    """
+
+    reserve = 4.0
+
+    def __init__(self, *, limit: float, jobs: int) -> None:
+        self._lock = Lock()
+        self._threshold = limit - self.reserve * jobs
+        self.spent = 0.0
+        self.stopped = self._threshold <= 0
+
+    def interrupted(self) -> None:
+        with self._lock:
+            self._threshold -= self.reserve
+            self.stopped |= self.spent >= self._threshold
+
+    def observe(self, events: BinaryIO) -> None:
+        """Charge new, complete JSONL records only, retaining the partial tail."""
+        while True:
+            offset = events.tell()
+            line = events.readline()
+            if not line.endswith(b"\n"):
+                events.seek(offset)
+                return
+            try:
+                record = json.loads(line)
+            except ValueError:
+                self.stopped = True
+                return
+            item = _contributor(record)
+            if item is None:
+                continue
+            usage = item.get("usage", {})
+            price = usage.get("cost", {}).get("total")
+            with self._lock:
+                if (
+                    type(price) not in (int, float)
+                    or not math.isfinite(price)
+                    or price < 0
+                    or (not price and usage.get("totalTokens") != 0)
+                ):
+                    self.stopped = True
+                    return
+                self.spent += price
+                self.stopped |= self.spent >= self._threshold
 
 
 def measure_usage(events: BinaryIO, *, completed: bool) -> UsageReport:

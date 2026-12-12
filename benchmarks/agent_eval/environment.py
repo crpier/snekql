@@ -123,6 +123,9 @@ class Sandbox:
             "--setenv",
             "PYTHONDONTWRITEBYTECODE",
             "1",
+            "--setenv",
+            "PYTHON_CONTEXT_AWARE_WARNINGS",
+            "1",
         ]
         if self.strict_export:
             for source, name in (
@@ -141,9 +144,6 @@ class Sandbox:
                 "--setenv",
                 "PYTHONPATH",
                 "/packages:/export-contract",
-                "--setenv",
-                "PYTHON_CONTEXT_AWARE_WARNINGS",
-                "1",
             ]
         if data is None:
             args += ["--bind", str(self.workspace), "/work"]
@@ -178,7 +178,7 @@ def stage_workspace(workspace: Path, task: str, stack: str) -> str:
     name = (
         "snekql"
         if stack == "snekql"
-        else "SQLAlchemy ORM (async mapped models and AsyncSession)"
+        else "async SQLAlchemy (ORM and Core are both allowed)"
     )
     readme = (
         f"Assigned persistence stack: **{name}**.\n\n"

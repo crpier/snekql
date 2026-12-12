@@ -1,0 +1,93 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class Stock[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "stock"
+    __row_type__: ClassVar[sqlite.ReadType[Stock[sqlite.Row]]]
+    tenant: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    sku: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    available: sqlite.Col[int] = sqlite.Integer()
+
+
+class Receipt[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "receipts"
+    __row_type__: ClassVar[sqlite.ReadType[Receipt[sqlite.Row]]]
+    id: sqlite.GenCol[int] = sqlite.Integer(primary_key=True, default=sqlite.PENDING_GENERATION)
+    tenant: sqlite.Col[str] = sqlite.Text()
+    request_key: sqlite.Col[str] = sqlite.Text()
+    sku: sqlite.Col[str] = sqlite.Text()
+    quantity: sqlite.Col[int] = sqlite.Integer()
+
+
+class Event[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "outbox"
+    __row_type__: ClassVar[sqlite.ReadType[Event[sqlite.Row]]]
+    id: sqlite.GenCol[int] = sqlite.Integer(primary_key=True, default=sqlite.PENDING_GENERATION)
+    receipt_id: sqlite.Col[int] = sqlite.Integer()
+    sent: sqlite.Col[int] = sqlite.Integer()
+
+
+SQLITE_CONSTRAINT = 19  # Primary result code; extended codes retain it in the low byte.
+
+
+class StorageRejected(Exception):
+    pass
+
+
+class Store:
+    def __init__(self, tx):
+        self.tx = tx
+
+    async def receipt(self, tenant, key):
+        row = await self.tx.fetch_one_or_none(
+            sqlite.select(Receipt).where(Receipt.tenant.eq(tenant), Receipt.request_key.eq(key))
+        )
+        if row is not None:
+            return dict(id=row.id, tenant=row.tenant, key=row.request_key, sku=row.sku, quantity=row.quantity)
+
+    async def pending(self, tenant):
+        rows = await self.tx.fetch_all(
+            sqlite.select(Event.id, Event.receipt_id)
+            .join(Receipt, on=Receipt.id.eq_col(Event.receipt_id))
+            .where(Receipt.tenant.eq(tenant), Event.sent.eq(0))
+            .order_by(Event.id.asc())
+        )
+        return [dict(id=id_, receipt_id=receipt) for id_, receipt in rows]
+
+    async def has_stock(self, tenant, sku):
+        return bool(await self.tx.fetch_all(
+            sqlite.select(Stock.available).where(Stock.tenant.eq(tenant), Stock.sku.eq(sku))
+        ))
+
+    async def claim(self, tenant, key, sku, quantity):
+        row = await self.tx.execute(
+            sqlite.insert(Receipt(tenant=tenant, request_key=key, sku=sku, quantity=quantity))
+            .returning()
+        )
+        return row.id
+
+    async def debit(self, tenant, sku, quantity):
+        return await self.tx.execute(
+            sqlite.update(Stock).set(Stock.available.to_expr(Stock.available.sub(quantity)))
+            .where(Stock.tenant.eq(tenant), Stock.sku.eq(sku), Stock.available.gte(quantity))
+        )
+
+    async def enqueue(self, receipt_id):
+        await self.tx.execute(sqlite.insert(Event(receipt_id=receipt_id, sent=0)))
+
+
+@asynccontextmanager
+async def open_store(db, *, write=False):
+    try:
+        async with await sqlite.Database.initialize(database=Path(db)) as database:
+            async with database.transaction(mode="immediate" if write else "deferred") as tx:
+                yield Store(tx)
+    except sqlite.ExecutionError as exc:
+        code = exc.failure.code if exc.failure is not None else None
+        if code is not None and code & 0xFF == SQLITE_CONSTRAINT:
+            raise StorageRejected from exc
+        raise

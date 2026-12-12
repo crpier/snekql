@@ -1,6 +1,6 @@
 # Build a trustworthy reconciliation export (SQLite)
 
-Implement `read_export` and `stream_export` in `app.py`. The analytics team
+Implement `read_export`, `stream_export` and `posted_balance` in `app.py`. The analytics team
 supplies the SQL in a deployment-owned catalog alongside the existing database.
 This code does not own the schema or the SQL. Use `report_sql(db, report_id)`
 from `/export-contract/export_contract.py`; execute that one SELECT, bind the
@@ -25,7 +25,13 @@ and textual SQL are allowed; do not use the driver directly.
   yielding it. If a later row fails, already-yielded chunks remain consumed;
   the failing chunk must not yield even a valid prefix. Release resources on
   exhaustion, validation failure, or early caller exit.
-- In **both** modes, exact duplicate result names are a failure even if the
+- `await posted_balance(db, report_id, account)` returns the net of all
+  non-NULL `posted` amounts as a signed decimal **string** in major units
+  (100 minor units per major unit, exactly two fractional digits, no plus
+  sign). For example, -3 gives `"-0.03"`; an empty report gives `"0.00"`.
+  Totals can exceed 64 bits. Validate every row including voids; never
+  round or skip malformed entries. You may reuse `read_export`.
+- In **all three** operations, exact duplicate result names are a failure even if the
   SELECT returns zero rows. Raise the supplied
   `InvalidExport('duplicate_columns', None)`. For a bad row raise the supplied
   `InvalidExport('invalid_row', row_index)` with an absolute zero-based index
@@ -34,7 +40,7 @@ and textual SQL are allowed; do not use the driver directly.
   must not disclose returned values or parameter values. Internal traceback
   frame locals are not inspected.
 
-Keep both callable interfaces accurately typed: a normal `ty` caller should
+Keep all callable interfaces accurately typed: a normal `ty` caller should
 see the exact buffered and streamed batch types, not `Any`. The supplied
 contract and `/export-contract/validation.md` are read-only and available to
 both stacks. `python smoke.py` exercises the valid path with a tiny fixture;

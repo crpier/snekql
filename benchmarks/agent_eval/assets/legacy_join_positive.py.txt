@@ -1,0 +1,18 @@
+from typing import assert_type
+
+from app import DispatchInstructions, DispatchRow, InvalidInstructions, list_dispatch
+
+
+async def build_roster() -> None:
+    rows = await list_dispatch("warehouse.db", "dock")
+    assert_type(rows, list[DispatchRow])
+    for row in rows:
+        assert_type(row["shipment_id"], int)
+        instructions = row["instructions"]
+        assert_type(instructions, DispatchInstructions | None)
+        if instructions is not None:
+            assert_type(instructions["handling_tags"], list[str])
+
+
+def dispatch_error(exc: InvalidInstructions) -> ValueError:
+    return exc

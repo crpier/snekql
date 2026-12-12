@@ -62,7 +62,7 @@ def stage_status_workspace(workspace: Path, stack: str) -> str:
     name = (
         "snekql"
         if stack == "snekql"
-        else "SQLAlchemy ORM (async mapped models and AsyncSession)"
+        else "async SQLAlchemy (ORM and Core are both allowed)"
     )
     return (
         ASSETS / f"{TASK}.md"

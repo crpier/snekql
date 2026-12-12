@@ -1,0 +1,52 @@
+"""Warehouse reservation API."""
+
+from storage import StorageRejected, open_store
+
+
+class Conflict(Exception):
+    """The request key already names a different reservation."""
+
+
+class OutOfStock(Exception):
+    """The SKU is unknown or has insufficient stock."""
+
+
+class WriteRejected(Exception):
+    """The database rejected the reservation or its event."""
+
+
+async def get_receipt(db, tenant, key):
+    async with open_store(db) as store:
+        return await store.receipt(tenant, key)
+
+
+async def pending_events(db, tenant):
+    async with open_store(db) as store:
+        return await store.pending(tenant)
+
+
+async def reserve(db, tenant, key, sku, quantity):
+    if type(quantity) is not int or quantity <= 0:
+        raise ValueError("quantity must be a positive integer")
+
+    try:
+        async with open_store(db, write=True) as store:
+            old = await store.receipt(tenant, key)
+            if old is not None:
+                if (old["sku"], old["quantity"]) != (sku, quantity):
+                    raise Conflict
+                return old
+            if not await store.has_stock(tenant, sku):
+                raise OutOfStock
+            receipt_id = await store.claim(tenant, key, sku, quantity)
+            if receipt_id is None:
+                old = await store.receipt(tenant, key)
+                if (old["sku"], old["quantity"]) != (sku, quantity):
+                    raise Conflict
+                return old
+            if not await store.debit(tenant, sku, quantity):
+                raise OutOfStock
+            await store.enqueue(receipt_id)
+    except StorageRejected as exc:
+        raise WriteRejected from exc
+    return dict(id=receipt_id, tenant=tenant, key=key, sku=sku, quantity=quantity)

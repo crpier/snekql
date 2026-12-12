@@ -1,5 +1,6 @@
 """Private SQLite oracles for the externally authored reconciliation export."""
 
+import random
 import re
 import subprocess
 from pathlib import Path
@@ -25,7 +26,7 @@ _EARLY_BATCH_SIZE = 3
 _MAX_EARLY_FETCH = 64
 _TYPE_SETUP = """\
 from typing import assert_type
-from app import read_export, stream_export
+from app import posted_balance, read_export, stream_export
 from export_contract import Line
 
 """
@@ -34,6 +35,7 @@ _TYPE_POSITIVE = (
     + """\
 async def valid() -> None:
     assert_type(await read_export('db', 'report', 'account'), list[Line])
+    assert_type(await posted_balance('db', 'report', 'account'), str)
     async with stream_export('db', 'report', 'account', 2) as chunks:
         async for batch in chunks:
             assert_type(batch, list[Line])
@@ -215,11 +217,80 @@ def evaluate_export(client: Client, data: Path) -> list[Check]:
         ):
             _need(_read(api, query, account)["error"], _ERRORS["invalid_row"])
 
+    return (
+        _cases(binding_and_valid_reads, strict_values_and_shape)
+        + _settlements(client, data)
+        + _export_lifetime(client, data)
+    )
+
+
+def _settlements(client: Client, data: Path) -> list[Check]:
+    def late_invalid_rows() -> None:
+        api = API(client, "late")
+        rng = random.Random(617)
+        rows = []
+        cases = ((2, 1), (3, 7))
+        for size, index in cases:
+            entries = sorted(rng.sample(range(1, 1000), index + 1))
+            rows.extend(
+                (entry, str(size), rng.randint(-(10**6), 10**6), "posted")
+                for entry in entries[:-1]
+            )
+            rows.append((entries[-1], str(size), 0, "quarantined"))
+        rng.shuffle(rows)
+        _seed(data, api.db, rows)
+        for size, index in cases:
+            account = str(size)
+            expected = {"reason": "invalid_row", "row_index": index}
+            _need(_read(api, _query(), account)["error"], expected)
+            result = api.one(
+                "__bench_export__", "stream", _query(), account, size, None
+            )
+            _need(result["error"], expected)
+            lines = [
+                _line(entry, amount)
+                for entry, name, amount, _ in sorted(rows)
+                if name == account
+            ]
+            _need(
+                result["chunks"],
+                [lines[i : i + size] for i in range(0, index - index % size, size)],
+            )
+
+    def exact_settlement() -> None:
+        api = API(client, "settlement")
+        rows = [
+            (1, "large", 2**63 - 1, "posted"),
+            (2, "large", 2**63 - 1, "posted"),
+            (3, "large", -1, "posted"),
+            (4, "large", None, "posted"),
+            (5, "large", 12, "void"),
+            (6, "debit", -101, "posted"),
+            (7, "debit", 98, "posted"),
+            (8, "invalid", 7, "posted"),
+            (9, "invalid", "bad", "void"),
+        ]
+        _seed(data, api.db, rows)
+        for account, total in (
+            ("large", "184467440737095516.13"),
+            ("debit", "-0.03"),
+            ("empty", "0.00"),
+        ):
+            result = api.one("__bench_export__", "balance", _query(), account)
+            _need(result.get("balance"), total)
+            _need(result.get("catalog_dispatches"), 1)
+        invalid = api.one("__bench_export__", "balance", _query(), "invalid")
+        _need(invalid["error"], {"reason": "invalid_row", "row_index": 1})
+
+    return _cases(late_invalid_rows, exact_settlement)
+
+
+def _export_lifetime(client: Client, data: Path) -> list[Check]:
     def empty_duplicate_aliases() -> None:
         api = API(client, "empty")
         _seed(data, api.db, [])
-        for shape in ("read", "stream"):
-            args = () if shape == "read" else (2, None)
+        for shape in ("read", "stream", "balance"):
+            args = (2, None) if shape == "stream" else ()
             result = api.one(
                 "__bench_export__",
                 shape,
@@ -268,16 +339,14 @@ def evaluate_export(client: Client, data: Path) -> list[Check]:
     def redacted_diagnostics() -> None:
         api = API(client, "redacted")
         _seed(data, api.db, [(1, _BIND_MARKER, _VALUE_MARKER, "posted")])
-        for shape in ("read", "stream"):
-            args = () if shape == "read" else (2, None)
+        for shape in ("read", "stream", "balance"):
+            args = (2, None) if shape == "stream" else ()
             [response] = client(
                 api.db, ("__bench_export__", shape, _query(), _BIND_MARKER, *args)
             )
             _assert_safe_diagnostics(response)
 
     return _cases(
-        binding_and_valid_reads,
-        strict_values_and_shape,
         empty_duplicate_aliases,
         streaming_failure_and_cleanup,
         redacted_diagnostics,

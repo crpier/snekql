@@ -1,0 +1,48 @@
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+from snekql.errors import ResultValidationError
+
+
+class Shipment[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "shipments"
+    __row_type__: ClassVar[sqlite.ReadType[Shipment[sqlite.Row]]]
+
+    tenant: Shipment.Col[str] = sqlite.Text(primary_key=True, nullable=False)
+    shipment_id: Shipment.Col[int] = sqlite.Integer(primary_key=True, nullable=False)
+
+
+class Instruction[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "dispatch_instructions"
+    __row_type__: ClassVar[sqlite.ReadType[Instruction[sqlite.Row]]]
+
+    tenant: Instruction.Col[str] = sqlite.Text(primary_key=True, nullable=False)
+    shipment_id: Instruction.Col[int] = sqlite.Integer(primary_key=True, nullable=False)
+    handling_tags: Instruction.Col[HandlingTags] = sqlite.Text(nullable=True)
+
+
+async def list_dispatch(db: str, tenant: str) -> list[DispatchRow]:
+    query = (
+        sqlite.select(Shipment)
+        .left_join(
+            Instruction,
+            on=Instruction.shipment_id.eq_col(Shipment.shipment_id)
+            & Instruction.tenant.eq_col(Shipment.tenant),
+        )
+        .where(Shipment.tenant.eq(tenant))
+        .order_by(Shipment.shipment_id.asc())
+    )
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction() as tx:
+            try:
+                rows = await tx.fetch_all(query)
+            except ResultValidationError:
+                raise InvalidInstructions("Invalid warehouse instructions") from None
+    return [
+        {
+            "shipment_id": shipment.shipment_id,
+            "instructions": None if instruction is None else {"handling_tags": instruction.handling_tags},
+        }
+        for shipment, instruction in rows
+    ]

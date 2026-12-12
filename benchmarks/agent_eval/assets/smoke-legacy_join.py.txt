@@ -1,0 +1,26 @@
+import asyncio
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app import list_dispatch
+
+
+async def main():
+    with TemporaryDirectory() as temp:
+        db = str(Path(temp) / "legacy.db")
+        with closing(sqlite3.connect(db)) as connection, connection:
+            connection.executescript(Path("schema.sql").read_text())
+            connection.executemany("INSERT INTO shipments VALUES (?, ?)", [("hub", 8), ("hub", 2)])
+            connection.execute(
+                "INSERT INTO dispatch_instructions VALUES (?, ?, ?)",
+                ("hub", 8, '["fragile"]'),
+            )
+        assert await list_dispatch(db, "hub") == [
+            {"shipment_id": 2, "instructions": None},
+            {"shipment_id": 8, "instructions": {"handling_tags": ["fragile"]}},
+        ]
+
+
+asyncio.run(main())

@@ -92,7 +92,9 @@ async def observe_export(database, mode, query, account, batch_size=None, stop=N
     result = {"error": None, "diagnostics": ""}
     with measure_sqlite(watch_export=True) as counters:
         try:
-            if mode == "read":
+            if mode == "balance":
+                result["balance"] = await app.posted_balance(database, report_id, account)
+            elif mode == "read":
                 result["lines"] = export_lines(await app.read_export(database, report_id, account), Line)
             else:
                 chunks = result["chunks"] = []

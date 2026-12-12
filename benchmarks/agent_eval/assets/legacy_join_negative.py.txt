@@ -1,0 +1,11 @@
+from app import DispatchInstructions, list_dispatch
+
+
+async def ignore_missing_side() -> DispatchInstructions:
+    return (await list_dispatch("warehouse.db", "dock"))[0]["instructions"]  # reject
+
+
+async def treat_tags_as_storage_text() -> str:
+    instructions = (await list_dispatch("warehouse.db", "dock"))[0]["instructions"]
+    assert instructions is not None
+    return instructions["handling_tags"]  # reject
