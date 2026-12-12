@@ -224,9 +224,7 @@ def run() -> None:
             },
         }
         if confirmation:
-            frozen = json.loads(
-                (HERE / "results/development/manifest.json").read_text()
-            )
+            frozen = json.loads((HERE / "selection.json").read_text())
             if any(
                 manifest[key] != frozen[key] for key in ("baseline", "candidate")
             ) or any(
