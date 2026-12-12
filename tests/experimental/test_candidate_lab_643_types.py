@@ -4,6 +4,7 @@ from typing import assert_type
 
 from research.candidate_lab_643 import explicit_sql, specimens, visits
 from research.candidate_lab_643.core import Dialect, Read, Row
+from research.candidate_lab_643.preflight import FixtureProbe, Observation
 from research.candidate_lab_643.runner import fetch_mariadb, fetch_sqlite
 from research.candidate_lab_643.visits import QueueFilter, VisitSummary
 from snekql import mariadb, sqlite
@@ -48,3 +49,20 @@ async def consume_specimen_cards(
         assert_type(card.mass, int)
         assert_type(card.room, str | None)
     return [*await fetch_sqlite(tx, built), *cards]
+
+
+async def observe_structural_sql(probe: FixtureProbe, query: Read[Row]) -> Observation:
+    return assert_type(await probe.check(query), Observation)
+
+
+async def consume_report(
+    tx: sqlite.Transaction, site_id: int
+) -> list[explicit_sql.VisitLoad]:
+    report = assert_type(
+        explicit_sql.queue_load(Dialect.SQLITE, site_id, "queued"),
+        Read[explicit_sql.VisitLoad],
+    )
+    rows = await fetch_sqlite(tx, report)
+    for row in rows:
+        assert_type(row.priority_sum, int | None)
+    return rows

@@ -2,6 +2,7 @@
 
 from research.candidate_lab_643 import visits
 from research.candidate_lab_643.core import Dialect
+from research.candidate_lab_643.preflight import FixtureProbe, Prepared
 from research.candidate_lab_643.runner import fetch_sqlite
 from research.candidate_lab_643.visits import QueueFilter, VisitSummary
 from snekql import mariadb, sqlite
@@ -23,3 +24,9 @@ def null_is_not_text(row: VisitSummary) -> str:
 
 def wrong_filter() -> QueueFilter:
     return QueueFilter("8")  # EXPECT: invalid-argument-type
+
+
+async def evidence_is_not_dispatch(tx: sqlite.Transaction, probe: FixtureProbe) -> None:
+    observation = await probe.check(visits.build_queue(Dialect.SQLITE, QueueFilter(8)))
+    if isinstance(observation, Prepared):
+        await fetch_sqlite(tx, observation)  # EXPECT: invalid-argument-type

@@ -8,6 +8,8 @@
 
 Revision uses these same three seams: compile a second application from its declarations, check imported typed consumers, and run a real second SQLite workflow. MariaDB lowering for the second mapping is compilation evidence, not execution evidence. No new seam is added.
 
+Checkpoint 3 uses those same seams: compilation/schema covers native preparation, catalog facts, and staleness on pinned fixtures; native transactions check for side effects and exercise the separate runtime result decoder; imported typed consumers check that preflight does not refine structural rows into typed results.
+
 ## Application slices
 
 The **visit queue** (`visits.py`, with trusted SQL in `explicit_sql.py`) is site-scoped and joins an optional reviewer. Both primary keys are site-relative; a wrong join can match a reviewer from a different site. A priority change must constrain **both** site and visit. The fixture has two sites with the same IDs, distinct reviewer names, visits without reviewers, nullable priorities, and a database `CHECK (priority >= 0)`.
@@ -53,10 +55,14 @@ The adapters share the existing snekql transaction and raw structural-fetch mach
 - **Checked against a declaration:** builder output and the accepted template grammar support specific scope, binding, projection type and nullability claims *under the declared mapping*. Checked SQL can be used without a Python result check. Neither `Read` nor `Write` is a proof token or an authorization credential; these are trusted application-side execution inputs. No authoring surface proves the caller is allowed to use a given site ID, that rewritten joins encode application intent, or that a declared key is enforced on a live database.
 - **Invalid for the requested contract:** the typed routes reject an outer-joined reviewer ID as a non-null `visit_id`, even though the same checked SQL can be structurally fetched. The checker rejects a visit join missing the site pairing. Updates reject missing or wrong scope predicates, including an attempt to update specimens by `section` rather than `barcode`. Such failures do not mean the SQL is syntactically invalid. Where the template form is recognized, diagnostics identify the offending projection, key guard or hole and give a repair. Spans are zero-based, half-open offsets into assembled template text with each hole occupying one position; there is no mapping back to Python file/line spans across helpers. Builder diagnostics identify the operation or field, not a Python source span.
 - **Unknown/unsupported:** one explicitly aliased base table, at most one declared `LEFT JOIN` with ordered equality pairs, named column projections, conjoined equality or integer membership predicates, one allowlisted sort direction on a column, and single-column updates with bare-name equality guards. Template text uses uppercase keywords, simple lowercase unquoted names and canonical internal spacing; values go in unformatted holes only. No CTEs, arbitrary expressions, identifier holes, SQL dialect parser, generalized formatting, or native syntax proof. The raw route executes a CTE without implying verification. The checker rejects unrecognized forms and discovers nothing about an untaken branch. Membership is positive only with a 16-numeric-binding limit per list and explicit `IS NULL`; no claim about total driver parameter limits, collations, or SQL coercion.
-- **Stale evidence:** there is no live schema witness, catalog verifier or persisted evidence in this prototype, so nothing can be marked current and staleness is not detected. A declaration is not proven history. An independently supplied or future proof would need to name the covered backend, driver/session policy, schema revision, statements and expiry/invalidation rules.
+- **Stale evidence:** the authoring routes do not inspect a live schema. The separate checkpoint 3 probe observes selected catalog facts on pinned fixtures and detects certain changes to those facts, the issuing session, or the dispatch. It does not certify freshness at execution or persist a witness. A declaration, or a matching catalog sample, is not proven history.
 - **Runtime-checked:** all typed fetch routes check actual driver values before returning records. A legacy SQLite `VARCHAR ... NOT NULL` can contain a BLOB in the test fixture: checked SQL without the decoder returns the structural bytes; every typed route rejects them at `result.reviewer` without printing the bytes. Exact row labels are checked on actual rows; a zero-row result does not attest agreement with the Python contract. snekql still checks duplicate labels and structural width. No custom coercion, cardinality operators, streaming or per-row performance claim.
 
 In each native engine and through all three authoring styles, the valid update is visible inside the transaction, then a later invalid priority hits the database CHECK. The error escapes the context; a new transaction sees the original values and can commit a valid update without changing the other site's row. A fresh SQLite connection to the same disposable file works if the transaction adapter discards the connection after a failure. The MariaDB fixture checks Unix socket shutdown and removal of the private data directory. These tests do not establish behavior when a failure is caught inside a transaction, under uncertain commit, or across arbitrary server versions/settings.
+
+## Checkpoint 3: independent native preflight
+
+[Native preflight evidence](preflight.md) compares identical dispatch SQL and bindings from all three routes. On the disposable databases it separates non-executing preparation, catalog mismatches, known staleness, and actual decoded values. It includes a real schema evolution control and a grouped CTE report outside the reusable template grammar. The probe is fixture-only, not a prerequisite or a certification step for the authoring interfaces.
 
 ## Reproduction
 
@@ -75,18 +81,19 @@ uv sync --frozen --python "$(command -v python3.15)" --no-install-project
 flock /tmp/sq603-maria.lock env PYTHON_CONTEXT_AWARE_WARNINGS=1 \
   uv run --frozen --no-sync snektest tests/experimental/test_candidate_lab_643.py \
   tests/experimental/test_candidate_lab_643_runtime.py \
-  tests/experimental/test_candidate_lab_643_second.py
+  tests/experimental/test_candidate_lab_643_second.py \
+  tests/experimental/test_candidate_lab_643_preflight.py
 
 uv run --frozen --no-sync ty check research/candidate_lab_643 \
   tests/experimental/test_candidate_lab_643*.py
 cp research/candidate_lab_643/typing_negative.py.txt "$TMPDIR/candidate_643_negative.py"
-# Expected nonzero: two invalid-return-type and two invalid-argument-type diagnostics.
+# Expected nonzero: two invalid-return-type and three invalid-argument-type diagnostics.
 uv run --frozen --no-sync ty check --output-format concise "$TMPDIR/candidate_643_negative.py"
 uv run --frozen --no-sync ruff check research/candidate_lab_643 tests/experimental/test_candidate_lab_643*.py
 uv run --frozen --no-sync ruff format --check research/candidate_lab_643 tests/experimental/test_candidate_lab_643*.py
 ```
 
-Reference run: CPython 3.15.0, SQLite 3.53.1 via aiosqlite 0.22.1, disposable MariaDB 13.0.2 via aiomysql 0.3.2 and PyMySQL 1.2.0, snektest 0.16.0, ty 0.0.84, Ruff 0.16.9. The revised reference run passed 22 snektest cases; the imported positive consumers passed ty and the negative consumer reported the four intended diagnostics. Ruff lint/format and diff checks passed. This is a cross-check on one installed environment, not backend qualification or a benchmark. Remove your private scratch directory after the run; do not attach databases or raw session logs.
+Reference run: CPython 3.15.0, SQLite 3.53.1 via aiosqlite 0.22.1, disposable MariaDB 13.0.2 via aiomysql 0.3.2 and PyMySQL 1.2.0, snektest 0.16.0, ty 0.0.84, Ruff 0.16.9. Checkpoint 2's schema-reuse revision passed 22 snektest cases. Checkpoint 3 passed those plus four native preflight cases; the imported positive consumers passed ty and the negative consumer reported five intended diagnostics (the original four plus rejecting a preparation observation as an executable read). Ruff lint/format and diff checks passed. This is a cross-check on one installed environment, not backend qualification or a benchmark. Remove your private scratch directory after the run; do not attach databases or raw session logs.
 
 ## Revision TDD record
 
