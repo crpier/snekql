@@ -35,6 +35,21 @@ def accounting_survives_phase_boundaries_and_stops_on_damage() -> None:
                 search.remaining(root)
 
 
+@test(mark="medium")
+def assessment_exposes_only_the_starter_and_frozen_fields_guide() -> None:
+    with TemporaryDirectory() as tmp:
+        workspace = Path(tmp) / "confirm" / "trial" / "submission"
+        prompt = search.prepare(workspace, ("blind_b", 1, "candidate"))
+        assert_eq(
+            sorted(p.name for p in workspace.iterdir()),
+            ["STARTER.md", "app.py", "schema.sql"],
+        )
+        card = (search.HERE / "v3-candidate.md").read_text()
+        assert_eq((workspace / "STARTER.md").read_text(), card)
+        assert prompt.endswith(card)
+        assert "Your assigned stack is snekql" in prompt
+
+
 @test(mark="fast")
 def screen_rotates_the_first_arm_and_uses_fresh_slots() -> None:
     slots = search.schedule(("a", "b"), 3)

@@ -9,12 +9,14 @@ import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 
 from benchmarks.agent_eval import pilot
 from benchmarks.agent_eval.activity import measure_activity
 from benchmarks.agent_eval.environment import Sandbox, isolated_pi
 from benchmarks.agent_eval.usage import CalibrationBudget, measure_usage
+from research.interface_629 import holdout
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -69,7 +71,14 @@ def prepare(workspace: Path, slot: Slot) -> str:
     task, rep, arm = slot
     stack = "sqlalchemy" if arm == "sqlalchemy" else "snekql"
     trial = pilot.Trial(task, stack, rep)
-    prompt = pilot.prepare_trial(workspace.parent, workspace, trial)
+    if task in holdout.TASKS:
+        name = "snekql" if stack == "snekql" else "async SQLAlchemy Core"
+        prompt = (
+            holdout.prepare(workspace, task, stack)
+            + f"\nYour assigned stack is {name}. Work order restrictions take precedence over the general reference. See STARTER.md.\n"
+        )
+    else:
+        prompt = pilot.prepare_trial(workspace.parent, workspace, trial)
     version = {"screen": "", "scope": "v2-"}.get(workspace.parents[1].name, "v3-")
     if task == pilot.MAINTENANCE and arm == "candidate":
         app = workspace / "app.py"
@@ -138,9 +147,17 @@ def attempt(
         status = "infrastructure_error"
     checks, static = [], []
     if status in {"submitted", "timeout"}:
-        checks = pilot.evaluate(sandbox, task, folder / "evaluation-data")
-        if task in DEV:
-            static = pilot._types(task, sandbox, folder / "evaluation-typing")
+        data = folder / "evaluation-data"
+        if task in holdout.TASKS:
+            data.mkdir()
+            checks = holdout.evaluate(
+                partial(pilot._capture_call, sandbox, data), data, task
+            )
+            static = holdout.evaluate_types(sandbox, data, task)
+        else:
+            checks = pilot.evaluate(sandbox, task, data)
+            if task in DEV:
+                static = pilot._types(task, sandbox, folder / "evaluation-typing")
     row = {
         "task": task,
         "replicate": rep,
@@ -156,7 +173,7 @@ def attempt(
         and bool(checks)
         and all(c.passed for c in checks),
         "static_on_time_pass": status == "submitted"
-        and (task == pilot.MAINTENANCE or bool(static))
+        and (task in (pilot.MAINTENANCE, "blind_b") or bool(static))
         and all(c.passed for c in static),
         "activity": asdict(activity),
         "usage": asdict(usage),
@@ -174,16 +191,20 @@ def attempt(
 
 def run() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["screen", "scope", "fields"])
+    parser.add_argument(
+        "phase", choices=["screen", "scope", "fields", "confirm", "sol"]
+    )
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
-    model = MODELS["terra"]
+    model = MODELS["sol" if args.phase == "sol" else "terra"]
     jobs = JOBS
     tasks = (*DEV, pilot.MAINTENANCE) if args.phase == "fields" else DEV
-    slots = schedule(tasks, 2 if args.phase == "screen" else 3)
-    candidate = (
-        ROOT / ".git" / ("629-stage" if args.phase == "screen" else f"629-{args.phase}")
-    )
+    confirmation = args.phase in ("confirm", "sol")
+    if confirmation:
+        tasks = holdout.TASKS
+    slots = schedule(tasks, 2 if args.phase in ("screen", "sol") else 3)
+    stage = {"screen": "stage", "scope": "scope"}.get(args.phase, "fields")
+    candidate = ROOT / ".git" / f"629-{stage}"
     STORE.mkdir(exist_ok=True, mode=0o700)
     with (STORE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -207,6 +228,21 @@ def run() -> None:
             "candidate": pilot._stage_provenance(candidate),
             "files": {p.name: pilot._sha256(p) for p in HERE.iterdir() if p.is_file()},
         }
+        if confirmation:
+            frozen = json.loads((HERE / "results/fields/manifest.json").read_text())
+            if any(
+                manifest[key] != frozen[key] for key in ("baseline", "candidate")
+            ) or any(
+                pilot._sha256(HERE / f"v3-{arm}.md") != frozen["files"][f"v3-{arm}.md"]
+                for arm in ARMS
+            ):
+                msg = "assessment stage or card changed since selection"
+                raise ValueError(msg)
+            manifest["holdout_sha256"] = {
+                p.name: pilot._sha256(p)
+                for p in (HERE / "holdout").iterdir()
+                if p.is_file()
+            }
         if not args.execute:
             print(json.dumps(manifest, indent=2))
             return
