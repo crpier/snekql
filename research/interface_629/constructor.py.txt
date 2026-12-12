@@ -1,0 +1,58 @@
+"""Rejected direction: ask the class call itself to return a typed draft."""
+
+from dataclasses import field
+from typing import Self, assert_type, dataclass_transform
+
+
+class Draft[T]:
+    row: T
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(field,))
+class Meta(type):
+    def __call__[T](cls: type[T], **fields: object) -> Draft[T]:
+        raise NotImplementedError
+
+
+class Book(metaclass=Meta):
+    title: str
+    id: int = field(init=False)
+
+
+assert_type(Book(title="x"), Draft[Book])
+Book()  # should fail: missing title
+Book(title=1)  # should fail: not a string
+Book(title="x", id=5)  # should fail: not an input
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(field,))
+class Make:
+    def __new__(cls, **fields: object) -> Draft[Self]:
+        raise NotImplementedError
+
+
+class Note(Make):
+    title: str
+    id: int = field(init=False)
+
+
+assert_type(Note(title="x"), Draft[Note])
+Note()  # should fail: missing title
+Note(title=1)  # should fail: not a string
+Note(title="x", id=5)  # should fail: not an input
+
+
+@dataclass_transform(kw_only_default=True, frozen_default=True, field_specifiers=(field,))
+class Plain:
+    pass
+
+
+class Control(Plain):
+    title: str
+    id: int = field(init=False)
+
+
+assert_type(Control(title="x"), Control)
+Control()  # expected missing-argument
+Control(title=1)  # expected invalid-argument-type
+Control(title="x", id=5)  # expected unknown-argument

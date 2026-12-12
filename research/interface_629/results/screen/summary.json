@@ -1,0 +1,201 @@
+{
+  "groups": {
+    "all/candidate": {
+      "attempted": 4,
+      "complete": true,
+      "cost_per_clean_pass": 0.0255207,
+      "cost_per_pass": 0.01276035,
+      "implementation_clean_passes": 2,
+      "lookup_calls": 8,
+      "median_lines": 44.0,
+      "median_pass_seconds": 22.6263689744992,
+      "observed_usd": 0.0510414,
+      "outcomes": {
+        "pass": 4
+      },
+      "passes": 4,
+      "tokens": {
+        "cacheRead": 76288,
+        "input": 29707,
+        "output": 3504,
+        "reasoning": 150,
+        "totalTokens": 109499
+      }
+    },
+    "all/current": {
+      "attempted": 4,
+      "complete": true,
+      "cost_per_clean_pass": 0.0275549,
+      "cost_per_pass": 0.01377745,
+      "implementation_clean_passes": 2,
+      "lookup_calls": 6,
+      "median_lines": 45.0,
+      "median_pass_seconds": 23.9412270444991,
+      "observed_usd": 0.0551098,
+      "outcomes": {
+        "pass": 4
+      },
+      "passes": 4,
+      "tokens": {
+        "cacheRead": 65536,
+        "input": 35228,
+        "output": 3321,
+        "reasoning": 75,
+        "totalTokens": 104085
+      }
+    },
+    "all/sqlalchemy": {
+      "attempted": 4,
+      "complete": true,
+      "cost_per_clean_pass": 0.00811155,
+      "cost_per_pass": 0.00811155,
+      "implementation_clean_passes": 4,
+      "lookup_calls": 0,
+      "median_lines": 55.0,
+      "median_pass_seconds": 19.343901056501636,
+      "observed_usd": 0.0324462,
+      "outcomes": {
+        "pass": 4
+      },
+      "passes": 4,
+      "tokens": {
+        "cacheRead": 18304,
+        "input": 15211,
+        "output": 3264,
+        "reasoning": 97,
+        "totalTokens": 36779
+      }
+    },
+    "legacy_join/candidate": {
+      "attempted": 2,
+      "complete": true,
+      "cost_per_clean_pass": null,
+      "cost_per_pass": 0.0082866,
+      "implementation_clean_passes": 0,
+      "lookup_calls": 2,
+      "median_lines": 44.0,
+      "median_pass_seconds": 18.954408948997298,
+      "observed_usd": 0.0165732,
+      "outcomes": {
+        "pass": 2
+      },
+      "passes": 2,
+      "tokens": {
+        "cacheRead": 15744,
+        "input": 8791,
+        "output": 1399,
+        "totalTokens": 25934
+      }
+    },
+    "legacy_join/current": {
+      "attempted": 2,
+      "complete": true,
+      "cost_per_clean_pass": null,
+      "cost_per_pass": 0.0092841,
+      "implementation_clean_passes": 0,
+      "lookup_calls": 2,
+      "median_lines": 45.0,
+      "median_pass_seconds": 24.627291639499163,
+      "observed_usd": 0.0185682,
+      "outcomes": {
+        "pass": 2
+      },
+      "passes": 2,
+      "tokens": {
+        "cacheRead": 15104,
+        "input": 10548,
+        "output": 1453,
+        "totalTokens": 27105
+      }
+    },
+    "legacy_join/sqlalchemy": {
+      "attempted": 2,
+      "complete": true,
+      "cost_per_clean_pass": 0.007305,
+      "cost_per_pass": 0.007305,
+      "implementation_clean_passes": 2,
+      "lookup_calls": 0,
+      "median_lines": 55.0,
+      "median_pass_seconds": 19.343901056501636,
+      "observed_usd": 0.01461,
+      "outcomes": {
+        "pass": 2
+      },
+      "passes": 2,
+      "tokens": {
+        "cacheRead": 6400,
+        "input": 6575,
+        "output": 1543,
+        "reasoning": 25,
+        "totalTokens": 14518
+      }
+    },
+    "reconciliation_export/candidate": {
+      "attempted": 2,
+      "complete": true,
+      "cost_per_clean_pass": 0.0172341,
+      "cost_per_pass": 0.0172341,
+      "implementation_clean_passes": 2,
+      "lookup_calls": 6,
+      "median_lines": 42.5,
+      "median_pass_seconds": 28.738537303001067,
+      "observed_usd": 0.0344682,
+      "outcomes": {
+        "pass": 2
+      },
+      "passes": 2,
+      "tokens": {
+        "cacheRead": 60544,
+        "input": 20916,
+        "output": 2105,
+        "reasoning": 150,
+        "totalTokens": 83565
+      }
+    },
+    "reconciliation_export/current": {
+      "attempted": 2,
+      "complete": true,
+      "cost_per_clean_pass": 0.0182708,
+      "cost_per_pass": 0.0182708,
+      "implementation_clean_passes": 2,
+      "lookup_calls": 4,
+      "median_lines": 42.0,
+      "median_pass_seconds": 23.9412270444991,
+      "observed_usd": 0.0365416,
+      "outcomes": {
+        "pass": 2
+      },
+      "passes": 2,
+      "tokens": {
+        "cacheRead": 50432,
+        "input": 24680,
+        "output": 1868,
+        "reasoning": 75,
+        "totalTokens": 76980
+      }
+    },
+    "reconciliation_export/sqlalchemy": {
+      "attempted": 2,
+      "complete": true,
+      "cost_per_clean_pass": 0.0089181,
+      "cost_per_pass": 0.0089181,
+      "implementation_clean_passes": 2,
+      "lookup_calls": 0,
+      "median_lines": 57.5,
+      "median_pass_seconds": 21.27181185199879,
+      "observed_usd": 0.0178362,
+      "outcomes": {
+        "pass": 2
+      },
+      "passes": 2,
+      "tokens": {
+        "cacheRead": 11904,
+        "input": 8636,
+        "output": 1721,
+        "reasoning": 72,
+        "totalTokens": 22261
+      }
+    }
+  },
+  "unstarted": []
+}

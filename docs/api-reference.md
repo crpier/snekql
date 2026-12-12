@@ -316,4 +316,22 @@ against both namespaces' `__all__` lists.
 | `select` | yes | yes |
 | `update` | yes | yes |
 
+### Research branch only (#629)
+
+These SQLite prototypes are not released. `Record` maps concrete results,
+not insert inputs. `integer` and `text` carry their logical type in the field
+constructor. `transaction` opens and closes one database and transaction;
+`read` and `stream` each own a fresh read-only transaction, not a read-only
+file handle. Normal file setup, including WAL, still applies. Reuse an open
+Database for multiple operations. Do not treat trusted SQL as sandboxed.
+
+| Name | SQLite | MariaDB |
+| --- | --- | --- |
+| `Record` | yes | no |
+| `integer` | yes | no |
+| `read` | yes | no |
+| `stream` | yes | no |
+| `text` | yes | no |
+| `transaction` | yes | no |
+
 [All guides](README.md)

@@ -1,0 +1,838 @@
+[
+  {
+    "activity": {
+      "assistant_messages": 3,
+      "bash_calls_completed": 2,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "candidate",
+    "behavior_pass": true,
+    "code_lines": 42,
+    "diagnostic_codes": [
+      "invalid-argument-type",
+      "invalid-argument-type",
+      "invalid-argument-type"
+    ],
+    "groups": {
+      "invalid_json_is_rejected": true,
+      "missing_instructions": true,
+      "null_instruction_is_invalid": true,
+      "ordered_dispatch_rows": true,
+      "tenant_isolation": true
+    },
+    "implementation_clean": false,
+    "lookup_calls": 0,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "1c8b869263fd7ae1b8b9a15efd1accca4e75d804a6051d749c66deed905a3962",
+    "python_sha256": {
+      "app.py": "0c802cb9501d2c93cd386d969976861d5a3f1dd912a5e07a97b2180036281057"
+    },
+    "replicate": 1,
+    "seconds": 15.482665440998971,
+    "starter_sha256": {
+      "STARTER.md": "ac9594e51ee110350e0b34b71e489ac97e15efe6cdeb03fa3916fa2c2a46f5bd",
+      "app.py": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+      "schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+      "smoke.py": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "legacy_join",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.00016,
+        "cacheWrite": 0.0,
+        "input": 0.003046,
+        "output": 0.0031700000000000005,
+        "total": 0.006376000000000001
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 3200,
+        "cacheWrite": 0,
+        "input": 3046,
+        "output": 634,
+        "reasoning": 0,
+        "totalTokens": 6880
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 5,
+      "bash_calls_completed": 4,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "current",
+    "behavior_pass": true,
+    "code_lines": 46,
+    "diagnostic_codes": [
+      "invalid-argument-type",
+      "invalid-argument-type",
+      "invalid-argument-type"
+    ],
+    "groups": {
+      "invalid_json_is_rejected": true,
+      "missing_instructions": true,
+      "null_instruction_is_invalid": true,
+      "ordered_dispatch_rows": true,
+      "tenant_isolation": true
+    },
+    "implementation_clean": false,
+    "lookup_calls": 2,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "0d4ad14e64d5726fd6abbc91d67ba08b25b754d5df3a03d6fda8b221e895e449",
+    "python_sha256": {
+      "app.py": "ba7489f9a9ab4b4511f5159d7395461cd76b2e86eaad185331870cd786d29733"
+    },
+    "replicate": 1,
+    "seconds": 27.13961119200394,
+    "starter_sha256": {
+      "STARTER.md": "af1034075fdb6c8c3ca39feaffbbd86349efd6d0851a0b120f7a449194efe4a0",
+      "app.py": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+      "schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+      "smoke.py": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "legacy_join",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0005888,
+        "cacheWrite": 0.0,
+        "input": 0.007474999999999999,
+        "output": 0.0038699999999999997,
+        "total": 0.0119338
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 11776,
+        "cacheWrite": 0,
+        "input": 7475,
+        "output": 774,
+        "reasoning": 0,
+        "totalTokens": 20025
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 3,
+      "bash_calls_completed": 2,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "sqlalchemy",
+    "behavior_pass": true,
+    "code_lines": 55,
+    "diagnostic_codes": [],
+    "groups": {
+      "invalid_json_is_rejected": true,
+      "missing_instructions": true,
+      "null_instruction_is_invalid": true,
+      "ordered_dispatch_rows": true,
+      "tenant_isolation": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 0,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "0d18136c2f4ef991e69ba64771ed24c9387084c91d21725ef1c23d072acdfb4d",
+    "python_sha256": {
+      "app.py": "1131ca5aec991b32016e421bfb8b8f02c98f5936f4cbf3d578bf39a0e22a8a63"
+    },
+    "replicate": 1,
+    "seconds": 17.96743437799887,
+    "starter_sha256": {
+      "STARTER.md": "7ea125238878397c5cf7a9ed5846134437de66d84b548e2647da369e79e4fb21",
+      "app.py": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+      "schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+      "smoke.py": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "legacy_join",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.00016,
+        "cacheWrite": 0.0,
+        "input": 0.00323,
+        "output": 0.0037050000000000004,
+        "total": 0.007095
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 3200,
+        "cacheWrite": 0,
+        "input": 3230,
+        "output": 741,
+        "reasoning": 0,
+        "totalTokens": 7171
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 5,
+      "bash_calls_completed": 4,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "candidate",
+    "behavior_pass": true,
+    "code_lines": 46,
+    "diagnostic_codes": [
+      "invalid-argument-type"
+    ],
+    "groups": {
+      "invalid_json_is_rejected": true,
+      "missing_instructions": true,
+      "null_instruction_is_invalid": true,
+      "ordered_dispatch_rows": true,
+      "tenant_isolation": true
+    },
+    "implementation_clean": false,
+    "lookup_calls": 2,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "1c8b869263fd7ae1b8b9a15efd1accca4e75d804a6051d749c66deed905a3962",
+    "python_sha256": {
+      "app.py": "9f570477bc2be7d25f25ca803aa9293907f47bcf2f0dcbd118f2974a6c965fc3"
+    },
+    "replicate": 2,
+    "seconds": 22.426152456995624,
+    "starter_sha256": {
+      "STARTER.md": "ac9594e51ee110350e0b34b71e489ac97e15efe6cdeb03fa3916fa2c2a46f5bd",
+      "app.py": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+      "schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+      "smoke.py": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "legacy_join",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0006272000000000001,
+        "cacheWrite": 0.0,
+        "input": 0.005744999999999999,
+        "output": 0.003825,
+        "total": 0.0101972
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 12544,
+        "cacheWrite": 0,
+        "input": 5745,
+        "output": 765,
+        "reasoning": 0,
+        "totalTokens": 19054
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 3,
+      "bash_calls_completed": 2,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "current",
+    "behavior_pass": true,
+    "code_lines": 44,
+    "diagnostic_codes": [
+      "invalid-argument-type",
+      "invalid-argument-type",
+      "invalid-argument-type"
+    ],
+    "groups": {
+      "invalid_json_is_rejected": true,
+      "missing_instructions": true,
+      "null_instruction_is_invalid": true,
+      "ordered_dispatch_rows": true,
+      "tenant_isolation": true
+    },
+    "implementation_clean": false,
+    "lookup_calls": 0,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "0d4ad14e64d5726fd6abbc91d67ba08b25b754d5df3a03d6fda8b221e895e449",
+    "python_sha256": {
+      "app.py": "c8a152688db7d9b62c06b7dcc2493874069f891bfcc1d344bd4620ba39e6b316"
+    },
+    "replicate": 2,
+    "seconds": 22.114972086994385,
+    "starter_sha256": {
+      "STARTER.md": "af1034075fdb6c8c3ca39feaffbbd86349efd6d0851a0b120f7a449194efe4a0",
+      "app.py": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+      "schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+      "smoke.py": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "legacy_join",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.00016640000000000003,
+        "cacheWrite": 0.0,
+        "input": 0.0030729999999999998,
+        "output": 0.003395,
+        "total": 0.0066343999999999995
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 3328,
+        "cacheWrite": 0,
+        "input": 3073,
+        "output": 679,
+        "reasoning": 0,
+        "totalTokens": 7080
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 3,
+      "bash_calls_completed": 3,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "sqlalchemy",
+    "behavior_pass": true,
+    "code_lines": 55,
+    "diagnostic_codes": [],
+    "groups": {
+      "invalid_json_is_rejected": true,
+      "missing_instructions": true,
+      "null_instruction_is_invalid": true,
+      "ordered_dispatch_rows": true,
+      "tenant_isolation": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 0,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "0d18136c2f4ef991e69ba64771ed24c9387084c91d21725ef1c23d072acdfb4d",
+    "python_sha256": {
+      "app.py": "2428455484972644fd26ed1ec10397c18f713a36bc43dd5129366bbfcee8da1d"
+    },
+    "replicate": 2,
+    "seconds": 20.7203677350044,
+    "starter_sha256": {
+      "STARTER.md": "7ea125238878397c5cf7a9ed5846134437de66d84b548e2647da369e79e4fb21",
+      "app.py": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+      "schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+      "smoke.py": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "legacy_join",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.00016,
+        "cacheWrite": 0.0,
+        "input": 0.003345,
+        "output": 0.00401,
+        "total": 0.007514999999999999
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 3200,
+        "cacheWrite": 0,
+        "input": 3345,
+        "output": 802,
+        "reasoning": 25,
+        "totalTokens": 7347
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 7,
+      "bash_calls_completed": 6,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "candidate",
+    "behavior_pass": true,
+    "code_lines": 47,
+    "diagnostic_codes": [],
+    "groups": {
+      "binding_and_valid_reads": true,
+      "empty_duplicate_aliases": true,
+      "exact_settlement": true,
+      "late_invalid_rows": true,
+      "redacted_diagnostics": true,
+      "streaming_failure_and_cleanup": true,
+      "strict_values_and_shape": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 3,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "81a514129e74f8fa7023300c396aa5b3942b73ee74060ba39b2070b89004e982",
+    "python_sha256": {
+      "app.py": "5ca9ac4f358cf90113b7f1afb6afc654daedde0139495467b2ca98563962b689"
+    },
+    "replicate": 1,
+    "seconds": 34.650489113999356,
+    "starter_sha256": {
+      "STARTER.md": "ac9594e51ee110350e0b34b71e489ac97e15efe6cdeb03fa3916fa2c2a46f5bd",
+      "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+      "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "reconciliation_export",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0018304000000000003,
+        "cacheWrite": 0.0,
+        "input": 0.011167,
+        "output": 0.00639,
+        "total": 0.0193874
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 36608,
+        "cacheWrite": 0,
+        "input": 11167,
+        "output": 1278,
+        "reasoning": 122,
+        "totalTokens": 49053
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 5,
+      "bash_calls_completed": 4,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "current",
+    "behavior_pass": true,
+    "code_lines": 35,
+    "diagnostic_codes": [],
+    "groups": {
+      "binding_and_valid_reads": true,
+      "empty_duplicate_aliases": true,
+      "exact_settlement": true,
+      "late_invalid_rows": true,
+      "redacted_diagnostics": true,
+      "streaming_failure_and_cleanup": true,
+      "strict_values_and_shape": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 2,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "32b32f720dfae477f5268814cd1b488c160ea950f7c0cfad7d5100e71a0d3b97",
+    "python_sha256": {
+      "app.py": "4a080feb9c19df75549d70d8ee6abf81c1e9a1f862569094d885db29c81c7230"
+    },
+    "replicate": 1,
+    "seconds": 23.912240035999275,
+    "starter_sha256": {
+      "STARTER.md": "af1034075fdb6c8c3ca39feaffbbd86349efd6d0851a0b120f7a449194efe4a0",
+      "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+      "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "reconciliation_export",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0013120000000000002,
+        "cacheWrite": 0.0,
+        "input": 0.013125,
+        "output": 0.0045,
+        "total": 0.018937
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 26240,
+        "cacheWrite": 0,
+        "input": 13125,
+        "output": 900,
+        "reasoning": 30,
+        "totalTokens": 40265
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 4,
+      "bash_calls_completed": 3,
+      "bash_calls_failed": 1,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "sqlalchemy",
+    "behavior_pass": true,
+    "code_lines": 64,
+    "diagnostic_codes": [],
+    "groups": {
+      "binding_and_valid_reads": true,
+      "empty_duplicate_aliases": true,
+      "exact_settlement": true,
+      "late_invalid_rows": true,
+      "redacted_diagnostics": true,
+      "streaming_failure_and_cleanup": true,
+      "strict_values_and_shape": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 0,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "fc26666ba78644ea35f8341d194aa69f2cb55df1231e8a88863deae5c74c6819",
+    "python_sha256": {
+      "app.py": "65878b55d033108c0fc8f1634db5249740bfe4dad529b53c6e9b896a54816eff"
+    },
+    "replicate": 1,
+    "seconds": 26.3585354809984,
+    "starter_sha256": {
+      "STARTER.md": "7ea125238878397c5cf7a9ed5846134437de66d84b548e2647da369e79e4fb21",
+      "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+      "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "reconciliation_export",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0004672000000000001,
+        "cacheWrite": 0.0,
+        "input": 0.003379,
+        "output": 0.0052699999999999995,
+        "total": 0.0091162
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 9344,
+        "cacheWrite": 0,
+        "input": 3379,
+        "output": 1054,
+        "reasoning": 72,
+        "totalTokens": 13777
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 6,
+      "bash_calls_completed": 5,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "candidate",
+    "behavior_pass": true,
+    "code_lines": 38,
+    "diagnostic_codes": [],
+    "groups": {
+      "binding_and_valid_reads": true,
+      "empty_duplicate_aliases": true,
+      "exact_settlement": true,
+      "late_invalid_rows": true,
+      "redacted_diagnostics": true,
+      "streaming_failure_and_cleanup": true,
+      "strict_values_and_shape": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 3,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "81a514129e74f8fa7023300c396aa5b3942b73ee74060ba39b2070b89004e982",
+    "python_sha256": {
+      "app.py": "e1c471a937d7f4503622e5f484c11c3a5b9424ebf3790fd1c9c8c47f038e945d"
+    },
+    "replicate": 2,
+    "seconds": 22.826585492002778,
+    "starter_sha256": {
+      "STARTER.md": "ac9594e51ee110350e0b34b71e489ac97e15efe6cdeb03fa3916fa2c2a46f5bd",
+      "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+      "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "reconciliation_export",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0011968000000000003,
+        "cacheWrite": 0.0,
+        "input": 0.009748999999999999,
+        "output": 0.004135,
+        "total": 0.015080799999999998
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 23936,
+        "cacheWrite": 0,
+        "input": 9749,
+        "output": 827,
+        "reasoning": 28,
+        "totalTokens": 34512
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 5,
+      "bash_calls_completed": 4,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "current",
+    "behavior_pass": true,
+    "code_lines": 49,
+    "diagnostic_codes": [],
+    "groups": {
+      "binding_and_valid_reads": true,
+      "empty_duplicate_aliases": true,
+      "exact_settlement": true,
+      "late_invalid_rows": true,
+      "redacted_diagnostics": true,
+      "streaming_failure_and_cleanup": true,
+      "strict_values_and_shape": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 2,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "32b32f720dfae477f5268814cd1b488c160ea950f7c0cfad7d5100e71a0d3b97",
+    "python_sha256": {
+      "app.py": "924c88dad8fdd80ab88c96d268273f956d302e7642fbbc0d9dc86f2c63d81ab5"
+    },
+    "replicate": 2,
+    "seconds": 23.970214052998926,
+    "starter_sha256": {
+      "STARTER.md": "af1034075fdb6c8c3ca39feaffbbd86349efd6d0851a0b120f7a449194efe4a0",
+      "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+      "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "reconciliation_export",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.0012096000000000001,
+        "cacheWrite": 0.0,
+        "input": 0.011555,
+        "output": 0.00484,
+        "total": 0.017604599999999998
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 24192,
+        "cacheWrite": 0,
+        "input": 11555,
+        "output": 968,
+        "reasoning": 45,
+        "totalTokens": 36715
+      }
+    }
+  },
+  {
+    "activity": {
+      "assistant_messages": 3,
+      "bash_calls_completed": 2,
+      "bash_calls_failed": 0,
+      "bash_calls_unfinished": 0,
+      "first_standalone_smoke_success_seconds": null,
+      "stream_parseable": true
+    },
+    "arm": "sqlalchemy",
+    "behavior_pass": true,
+    "code_lines": 51,
+    "diagnostic_codes": [],
+    "groups": {
+      "binding_and_valid_reads": true,
+      "empty_duplicate_aliases": true,
+      "exact_settlement": true,
+      "late_invalid_rows": true,
+      "redacted_diagnostics": true,
+      "streaming_failure_and_cleanup": true,
+      "strict_values_and_shape": true
+    },
+    "implementation_clean": true,
+    "lookup_calls": 0,
+    "outcome": "pass",
+    "pi_exit": 0,
+    "prompt_sha256": "fc26666ba78644ea35f8341d194aa69f2cb55df1231e8a88863deae5c74c6819",
+    "python_sha256": {
+      "app.py": "ba4cb4d4c0d590a4d1a9e5b3da06701232535b28ef07dfc9f0cf750a8185c252"
+    },
+    "replicate": 2,
+    "seconds": 16.185088222999184,
+    "starter_sha256": {
+      "STARTER.md": "7ea125238878397c5cf7a9ed5846134437de66d84b548e2647da369e79e4fb21",
+      "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+      "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+    },
+    "static_groups": {
+      "exact_consumer_types": true,
+      "reject_wrong_consumer_types": true
+    },
+    "static_on_time_pass": true,
+    "status": "submitted",
+    "task": "reconciliation_export",
+    "usage": {
+      "assistant_error": false,
+      "assistant_models": [
+        "openai/gpt-6.1-terra"
+      ],
+      "complete": true,
+      "cost_usd": {
+        "cacheRead": 0.00012800000000000002,
+        "cacheWrite": 0.0,
+        "input": 0.0052569999999999995,
+        "output": 0.003335,
+        "total": 0.00872
+      },
+      "response_models": [],
+      "settled": true,
+      "tokens": {
+        "cacheRead": 2560,
+        "cacheWrite": 0,
+        "input": 5257,
+        "output": 667,
+        "reasoning": 0,
+        "totalTokens": 8484
+      }
+    }
+  }
+]

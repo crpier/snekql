@@ -18,7 +18,7 @@ class Line(BaseModel):
     label: str
 
 
-@test()
+@test(mark="medium")
 async def all_binds_native_values_and_hides_sql_and_bindings() -> None:
     params = {"amount": 42, "label": "bound ' text"}
     report = query(
@@ -39,7 +39,7 @@ async def all_binds_native_values_and_hides_sql_and_bindings() -> None:
     assert_eq(lines, [Line(amount=42, label="bound ' text")])
 
 
-@test()
+@test(mark="medium")
 async def one_checks_exact_cardinality_before_validation() -> None:
     single = query("SELECT ? AS amount, ? AS label", result=Line, params=(5, "one"))
     empty = query("SELECT 5 AS amount, 'none' AS label WHERE 0", result=Line)
@@ -61,7 +61,7 @@ async def one_checks_exact_cardinality_before_validation() -> None:
         await single.one(tx)
 
 
-@test()
+@test(mark="medium")
 async def batches_validate_incrementally_and_release_the_transaction() -> None:
     seen: list[int] = []
 
@@ -108,7 +108,7 @@ async def batches_validate_incrementally_and_release_the_transaction() -> None:
             pass
 
 
-@test()
+@test(mark="medium")
 async def reads_preserve_pydantic_defaults_aliases_and_explicit_strictness() -> None:
     class AliasedLine(BaseModel):
         model_config = ConfigDict(extra="forbid")
@@ -160,7 +160,7 @@ async def reads_preserve_pydantic_defaults_aliases_and_explicit_strictness() -> 
         assert_eq(raised.exception.code, "extra_forbidden")
 
 
-@test()
+@test(mark="medium")
 async def raw_shape_errors_are_not_reclassified_as_pydantic_errors() -> None:
     report = query("SELECT 1 AS private_alias, 2 AS private_alias WHERE 0", result=Line)
     async with (
@@ -184,7 +184,7 @@ async def raw_shape_errors_are_not_reclassified_as_pydantic_errors() -> None:
         assert_eq(await positional.one(tx, parse="strict"), (b"\x00\xff", None))
 
 
-@test()
+@test(mark="medium")
 async def validation_error_escaping_the_transaction_rolls_back() -> None:
     report = query("SELECT amount, label FROM report_lines", result=Line)
     async with await sqlite.Database.initialize(database=":memory:") as db:
@@ -209,7 +209,7 @@ async def validation_error_escaping_the_transaction_rolls_back() -> None:
             assert_eq(await report.all(tx), [])
 
 
-@test()
+@test(mark="slow")
 def stock_ty_infers_consumer_results_and_rejects_targeted_misuse() -> None:
     root = Path(__file__).resolve().parents[1]
     fixtures = root / "tests" / "fixtures"
