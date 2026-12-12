@@ -13,7 +13,7 @@ class SQLiteInitial[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[SQLiteInitial[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    is_admin: sqlite.Col[bool] = sqlite.Integer()
+    is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
 
 class SQLiteExpanded[S = sqlite.Pending](sqlite.Model[S]):
@@ -22,7 +22,7 @@ class SQLiteExpanded[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[SQLiteExpanded[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    is_admin: sqlite.Col[bool] = sqlite.Integer()
+    is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
     role: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
 
@@ -32,7 +32,7 @@ class SQLiteAccount[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[SQLiteAccount[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    role: sqlite.Col[str] = sqlite.Text()
+    role: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 class MariaDBInitial[S = mariadb.Pending](mariadb.Model[S]):
@@ -41,7 +41,7 @@ class MariaDBInitial[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[MariaDBInitial[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    is_admin: mariadb.Col[bool] = mariadb.Integer()
+    is_admin: mariadb.Col[bool] = mariadb.Integer(nullable=False)
 
 
 class MariaDBExpanded[S = mariadb.Pending](mariadb.Model[S]):
@@ -50,7 +50,7 @@ class MariaDBExpanded[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[MariaDBExpanded[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    is_admin: mariadb.Col[bool] = mariadb.Integer()
+    is_admin: mariadb.Col[bool] = mariadb.Integer(nullable=False)
     role: mariadb.Col[str | None] = mariadb.Text(nullable=True)
 
 
@@ -60,7 +60,7 @@ class MariaDBAccount[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[MariaDBAccount[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    role: mariadb.Col[str] = mariadb.Text()
+    role: mariadb.Col[str] = mariadb.Text(nullable=False)
 
 
 FIRST_SQLITE = m.compile(m.generate("001_accounts", [SQLiteInitial], backend="sqlite"))

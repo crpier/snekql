@@ -28,7 +28,7 @@ class Account[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__: ClassVar[str] = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    role: sqlite.Col[str] = sqlite.Text()
+    role: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 @test(mark="medium")
@@ -169,7 +169,7 @@ class NativeInitial[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__: ClassVar[str] = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[NativeInitial[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    is_admin: mariadb.Col[bool] = mariadb.Integer()
+    is_admin: mariadb.Col[bool] = mariadb.Integer(nullable=False)
 
 
 class NativeExpanded[S = mariadb.Pending](mariadb.Model[S]):
@@ -178,7 +178,7 @@ class NativeExpanded[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__: ClassVar[str] = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[NativeExpanded[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    is_admin: mariadb.Col[bool] = mariadb.Integer()
+    is_admin: mariadb.Col[bool] = mariadb.Integer(nullable=False)
     role: mariadb.Col[str | None] = mariadb.Text(nullable=True)
 
 
@@ -188,7 +188,7 @@ class NativeAccount[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__: ClassVar[str] = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[NativeAccount[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    role: mariadb.Col[str] = mariadb.Text()
+    role: mariadb.Col[str] = mariadb.Text(nullable=False)
 
 
 @test(mark="slow")

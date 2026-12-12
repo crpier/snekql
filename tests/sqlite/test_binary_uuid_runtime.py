@@ -9,8 +9,13 @@ from pydantic import UUID4, BeforeValidator, PlainSerializer
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from tests.helpers import initialized_database
+
+
+def encode_uuid(value: UUID) -> bytes:
+    """Bind the network-order bytes that the unchecked reads below inspect."""
+    return value.bytes
 
 
 class Account[S = sqlite.Pending](sqlite.Model[S]):
@@ -19,7 +24,9 @@ class Account[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
 
     id: Account.Col[int] = sqlite.Integer(primary_key=True)
-    account_id: Account.Col[UUID] = sqlite.Blob(nullable=False)
+    account_id: Account.Col[
+        Annotated[UUID, PlainSerializer(encode_uuid, return_type=bytes)]
+    ] = sqlite.Blob(nullable=False)
 
 
 @test(mark="medium")
@@ -39,7 +46,7 @@ async def uuid_blob_stores_sixteen_bytes() -> None:
             )
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(sqlite.select(Account.account_id), validate=False)
+            raw = await tx.fetch_one(sqlite.select(Account.account_id), parse="no")
 
     assert_eq(raw, bytes.fromhex("00112233445546778899aabbccddeeff"))
 
@@ -88,7 +95,7 @@ async def uuid_update_writes_binary_values() -> None:
             )
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(sqlite.select(Account.account_id), validate=False)
+            raw = await tx.fetch_one(sqlite.select(Account.account_id), parse="no")
 
     assert_eq(raw, bytes.fromhex("00112233445546778899aabbccddeeff"))
 
@@ -103,7 +110,9 @@ async def constrained_uuid_versions_still_validate_on_fetch() -> None:
         __row_type__: ClassVar[sqlite.ReadType[Versioned[sqlite.Row]]]
 
         id: Versioned.Col[int] = sqlite.Integer(primary_key=True)
-        account_id: Versioned.Col[UUID4] = sqlite.Blob(nullable=False)
+        account_id: Versioned.Col[
+            Annotated[UUID4, PlainSerializer(encode_uuid, return_type=bytes)]
+        ] = sqlite.Blob(nullable=False)
 
     account_id = UUID("00112233-4455-4677-8899-aabbccddeeff")
     async with await initialized_database(
@@ -122,7 +131,7 @@ async def constrained_uuid_versions_still_validate_on_fetch() -> None:
             valid = await tx.fetch_one(
                 sqlite.select(Versioned.account_id).where(Versioned.id.eq(1))
             )
-            with assert_raises(ModelValidationError):
+            with assert_raises(ResultValidationError):
                 await tx.fetch_one(
                     sqlite.select(Versioned.account_id).where(Versioned.id.eq(2))
                 )
@@ -165,7 +174,7 @@ async def custom_uuid_bytes_serializer_keeps_control_of_wire_form() -> None:
             await setup.execute(sqlite.insert(Custom(account_id=account_id)))
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(sqlite.select(Custom.account_id), validate=False)
+            raw = await tx.fetch_one(sqlite.select(Custom.account_id), parse="no")
             logical = await tx.fetch_one(
                 sqlite.select(Custom.account_id).where(Custom.account_id.eq(account_id))
             )
@@ -183,7 +192,9 @@ async def text_uuid_encoding_is_unchanged() -> None:
 
         __row_type__: ClassVar[sqlite.ReadType[TextAccount[sqlite.Row]]]
 
-        account_id: TextAccount.Col[UUID] = sqlite.Text(nullable=False)
+        account_id: TextAccount.Col[
+            Annotated[UUID, PlainSerializer(str, return_type=str)]
+        ] = sqlite.Text(nullable=False)
 
     async with await initialized_database(
         database=":memory:", models=[TextAccount]
@@ -196,8 +207,6 @@ async def text_uuid_encoding_is_unchanged() -> None:
             )
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(
-                sqlite.select(TextAccount.account_id), validate=False
-            )
+            raw = await tx.fetch_one(sqlite.select(TextAccount.account_id), parse="no")
 
     assert_eq(raw, "00112233-4455-4677-8899-aabbccddeeff")

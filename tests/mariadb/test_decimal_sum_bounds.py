@@ -105,7 +105,7 @@ def sum_bounds_reject_nonfinite_decimals(value: str) -> None:
 async def oversized_individual_writes_still_fail(
     write_kind: str,
 ) -> None:
-    """The SUM encoder does not replace the storage codec on writes."""
+    """The server, not the model validator, rejects the oversized write."""
 
     server = await load_fixture(provide_mariadb_server())
     async with await initialized_database(server.config(), models=[Price]) as database:
@@ -113,7 +113,7 @@ async def oversized_individual_writes_still_fail(
             await setup.execute(mariadb.insert(Price(amount=Decimal(600))))
 
         async with database.transaction() as tx:
-            with assert_raises(ModelValidationError):
+            with assert_raises(mariadb.ExecutionError):
                 if write_kind == "update":
                     await tx.execute(
                         mariadb.update(Price).set(Price.amount.to(Decimal(-1000))).all()
@@ -128,12 +128,12 @@ async def oversized_individual_writes_still_fail(
 
 
 @test(mark="fast")
-def scalar_minimum_and_maximum_keep_the_column_codec() -> None:
-    """Only SUM is widened; ordinary operands and extrema retain their codec."""
+def scalar_minimum_and_maximum_do_not_clip_bounds() -> None:
+    """The bound is a Decimal, not a value being stored in DECIMAL(5,2)."""
 
-    with assert_raises(ModelValidationError):
-        mariadb.select(Price.amount).where(Price.amount.gt(Decimal(1000))).compile()
+    bound = Decimal("1000.001")
+    scalar = mariadb.select(Price.amount).where(Price.amount.gt(bound))
+    assert_eq(scalar.compile().params, (bound,))
     for operand in (Price.amount.min(), Price.amount.max()):
-        query = mariadb.select(operand).having(operand.gt(Decimal(1000)))
-        with assert_raises(ModelValidationError):
-            query.compile()
+        query = mariadb.select(operand).having(operand.gt(bound))
+        assert_eq(query.compile().params, (bound,))

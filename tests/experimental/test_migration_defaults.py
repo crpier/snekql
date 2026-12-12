@@ -15,27 +15,46 @@ class Defaults[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[Defaults[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    number: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
-    flag: mariadb.GenCol[bool] = mariadb.Boolean(default=mariadb.LiteralDefault(True))
-    label: mariadb.GenCol[str] = mariadb.Text(default=mariadb.LiteralDefault("seed"))
+    number: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
+    flag: mariadb.GenCol[bool] = mariadb.Boolean(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=True
+    )
+    label: mariadb.GenCol[str] = mariadb.Text(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default="seed"
+    )
     nullable_text: mariadb.GenCol[str | None] = mariadb.Text(
-        nullable=True, default=mariadb.LiteralDefault("NULL")
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default="NULL"
     )
     collated: mariadb.GenCol[str] = mariadb.Text(
-        collation="utf8mb4_general_ci", default=mariadb.LiteralDefault("Case")
+        nullable=False,
+        collation="utf8mb4_general_ci",
+        default=mariadb.PENDING_GENERATION,
+        server_default="Case",
     )
-    empty: mariadb.GenCol[str] = mariadb.Text(default=mariadb.LiteralDefault(""))
+    empty: mariadb.GenCol[str] = mariadb.Text(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=""
+    )
     clock_text: mariadb.GenCol[UtcDatetime] = mariadb.Text(
-        default=mariadb.CurrentTimestamp
+        nullable=False,
+        default=mariadb.PENDING_GENERATION,
+        server_default=mariadb.CurrentTimestamp,
     )
     escaped: mariadb.GenCol[str] = mariadb.Text(
-        default=mariadb.LiteralDefault("A'\\é\0 DEFAULT")
+        nullable=False,
+        default=mariadb.PENDING_GENERATION,
+        server_default="A'\\é\0 DEFAULT",
     )
     minimum: mariadb.GenCol[int] = mariadb.Integer(
-        default=mariadb.LiteralDefault(-9223372036854775808)
+        nullable=False,
+        default=mariadb.PENDING_GENERATION,
+        server_default=-9223372036854775808,
     )
     clock: mariadb.GenCol[UtcDatetime] = mariadb.DateTime(
-        default=mariadb.CurrentTimestamp
+        nullable=False,
+        default=mariadb.PENDING_GENERATION,
+        server_default=mariadb.CurrentTimestamp,
     )
 
 
@@ -149,7 +168,7 @@ class NoDefaults[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[NoDefaults[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    required: mariadb.Col[int] = mariadb.Integer()
+    required: mariadb.Col[int] = mariadb.Integer(nullable=False)
     optional: mariadb.Col[int | None] = mariadb.Integer(nullable=True)
 
 

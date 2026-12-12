@@ -15,7 +15,11 @@ lazy from snekql._scaffold import (
 )
 lazy from snekql._schema_dialect import SchemaDialect
 lazy from snekql._schema_shape import ColumnShape, IndexShape
-lazy from snekql._server_defaults import LiteralDefaultShape, render_literal_default
+lazy from snekql._server_defaults import (
+    ClockDefaultShape,
+    LiteralDefaultShape,
+    render_literal_default,
+)
 lazy from snekql.defaults import LiteralDefault
 lazy from snekql.sqlite._dialect_sql import current_timestamp_sql
 lazy from snekql.sqlite.identifiers import quote_identifier
@@ -105,7 +109,7 @@ def _expected_column_shape(planned_column: PlannedColumn) -> ColumnShape:
         primary_key=column.primary_key,
         auto_increment=column.auto_increment,
         server_default=(
-            "CurrentTimestamp"
+            ClockDefaultShape("CurrentTimestamp")
             if column.server_default is CurrentTimestamp
             else LiteralDefaultShape("sqlite", column.server_default.value)
             if isinstance(column.server_default, LiteralDefault)

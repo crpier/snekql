@@ -10,7 +10,7 @@ from decimal import Decimal
 from operator import delitem
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, cast
 
-from pydantic import BaseModel, Json, PositiveInt
+from pydantic import BaseModel, Json, PositiveInt, StrictInt
 from snektest import (
     Param,
     assert_eq,
@@ -28,7 +28,6 @@ from snekql.sqlite import (
     PENDING_GENERATION,
     Blob,
     Canonical,
-    CanonicalDecimal,
     Duration,
     ForeignKey,
     FrozenModelError,
@@ -41,11 +40,13 @@ from snekql.sqlite import (
     ModelValidationError,
     OrderPreserving,
     Pending,
+    QueryConstructionError,
     ReadType,
     Real,
     Row,
     Text,
     UtcDatetime,
+    complete,
 )
 from snekql.sqlite import GenCol as GeneratedColumn
 from tests.fixtures.model_without_future_annotations import Memory
@@ -176,7 +177,6 @@ def text_decimal_columns_warn_without_canonical_wire_form() -> None:
             __row_type__: ClassVar[ReadType[SqlitePrice[Row]]]
 
             unsafe_amount: SqlitePrice.Col[Decimal] = Text(nullable=False)
-            curated_amount: SqlitePrice.Col[CanonicalDecimal] = Text(nullable=False)
             safe_amount: SqlitePrice.Col[SafeCanonicalTextDecimal] = Text(
                 nullable=False
             )
@@ -197,6 +197,10 @@ def text_decimal_columns_warn_without_canonical_wire_form() -> None:
     assert_true(all(item.category is LexicalDecimalWarning for item in caught_warnings))
     assert_true("unsafe_amount" in str(caught_warnings[0].message))
     assert_true("unsafe_amount" in str(caught_warnings[1].message))
+    assert_true("text equality" in str(caught_warnings[0].message))
+    # A user marker does not turn stored text into native Decimal storage.
+    with assert_raises(QueryConstructionError):
+        SqlitePrice.ordered_amount.asc()
 
 
 @test(mark="fast")
@@ -732,55 +736,39 @@ def unchecked_construct_is_not_available() -> None:
 
 
 @test(mark="fast")
-def optional_annotation_requires_nullable_true() -> None:
-    """A ``| None`` read type must agree with a runtime-nullable column."""
+def optional_annotation_can_target_not_null_storage() -> None:
+    """The constructor validates the Python contract; the database enforces NOT NULL."""
 
-    with assert_raises(ModelDeclarationError):
+    class Entry[S = Pending](Model[S]):
+        __row_type__: ClassVar[ReadType[Entry[Row]]]
+        maybe: Entry.Col[str | None] = Text(nullable=False)
 
-        class MissingNullable[S = Pending](Model[S]):
-            """A `| None` annotation without nullable=True is a contradiction."""
-
-            __row_type__: ClassVar[ReadType[MissingNullable[Row]]]
-
-            maybe: MissingNullable.Col[str | None] = Text(nullable=False)
+    assert_is(Entry.maybe.nullable, False)
+    assert_is(Entry(maybe=None).maybe, None)
 
 
 @test(mark="fast")
-def optional_annotation_derives_nullable_when_unset() -> None:
-    """An unset ``nullable=`` derives from the field's logical annotation."""
-
-    class DerivedNullable[S = Pending](Model[S]):
-        """A `| None` annotation is the source of truth for SQL nullability."""
-
-        __row_type__: ClassVar[ReadType[DerivedNullable[Row]]]
-
-        maybe: DerivedNullable.Col[str | None] = Text(default=None)
-
-    assert_is(DerivedNullable.maybe.nullable, True)
-
-
-@test(mark="fast")
-def unset_nullable_defaults_to_not_null() -> None:
-    """Omitting ``nullable=`` produces a NOT NULL column (#203 F9).
-
-    The column's static read type is non-optional, so the runtime column must be
-    NOT NULL; the F2 cross-check accepts the declaration and the stored
-    nullability is ``False``, not the old tri-state ``None``.
-    """
+def nullability_defaults_do_not_depend_on_python_types() -> None:
+    """Only a key implies NOT NULL, regardless of optional Python arguments."""
 
     class Account[S = Pending](Model[S]):
-        """A non-optional column declared without nullable= is NOT NULL."""
-
         __row_type__: ClassVar[ReadType[Account[Row]]]
-
         id: Account.GenCol[int] = Integer(
-            primary_key=True,
-            auto_increment=True,
-            default=PENDING_GENERATION,
+            primary_key=True, auto_increment=True, default=PENDING_GENERATION
         )
         name: Account.Col[str] = Text()
+        note: Account.Col[str | None] = Text(default=None)
 
-    assert_is(Account.name.nullable, False)
+    assert_is(Account.name.nullable, True)
+    assert_is(Account.note.nullable, True)
+    assert_is(Account.id.nullable, False)
+
+
+@test(mark="fast")
+def explicit_nullability_must_be_boolean() -> None:
+    """Explicit None is not the same as omitting the keyword."""
+    with assert_raises(ModelDeclarationError):
+        Text(nullable=None)  # ty: ignore[invalid-argument-type] - deliberate runtime rejection
 
 
 @test(mark="fast")
@@ -798,17 +786,15 @@ def optional_primary_key_annotation_is_rejected() -> None:
 
 
 @test(mark="fast")
-def non_optional_annotation_rejects_nullable_true() -> None:
-    """A non-optional read type must not be declared runtime-nullable."""
+def nullable_storage_does_not_relax_python_validation() -> None:
+    """A string field still requires a string, even over nullable storage."""
 
-    with assert_raises(ModelDeclarationError):
+    class Entry[S = Pending](Model[S]):
+        __row_type__: ClassVar[ReadType[Entry[Row]]]
+        value: Entry.Col[str] = Text(nullable=True)
 
-        class NullableNonOptional[S = Pending](Model[S]):
-            """nullable=True without `| None` would decode None into a `str`."""
-
-            __row_type__: ClassVar[ReadType[NullableNonOptional[Row]]]
-
-            value: NullableNonOptional.Col[str] = Text(nullable=True)
+    with assert_raises(ModelValidationError):
+        _ = complete(Entry, value=None)
 
 
 @test(mark="fast")
@@ -840,7 +826,7 @@ def integer_columns_reject_float_in_strict_mode() -> None:
 
         __row_type__: ClassVar[ReadType[Counter[Row]]]
 
-        value: Counter.Col[int] = Integer(nullable=False)
+        value: Counter.Col[StrictInt] = Integer(nullable=False)
 
     with assert_raises(ModelValidationError):
         _ = Counter(value=1.0)  # ty: ignore[invalid-argument-type] - exercise runtime validation

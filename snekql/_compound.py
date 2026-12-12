@@ -134,7 +134,9 @@ def build_compound(
         "__snekql_union",
         (_CompoundRelation,),
         {
-            "definition": _CteDefinition(name="__snekql_union", state=left),
+            "definition": _CteDefinition(
+                name="__snekql_union", state=left, compound_right=other
+            ),
             "role": _CompoundRole,
             "__tablename__": "__snekql_union",
             "__snekql_backend__": require_model_backend(left.model),

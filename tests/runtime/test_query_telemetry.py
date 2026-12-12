@@ -292,9 +292,9 @@ async def validation_failure_is_not_driver_failure(backend: BackendFamily) -> No
 
     async with case.database.transaction() as transaction:
         events.clear()
-        with assert_raises(sqlite.RawResultValidationError):
+        with assert_raises(sqlite.ResultValidationError):
             await transaction.fetch_one(
-                case.namespace.raw("SELECT 'secret-value' AS amount", validate=Total)
+                case.namespace.raw("SELECT 'secret-value' AS amount", result=Total)
             )
         recorded = tuple(events)
 
@@ -379,11 +379,11 @@ async def caught_stream_failure_marks_lifetime(backend: BackendFamily) -> None:
     async with (
         case.database.transaction() as transaction,
         transaction.fetch_chunks(
-            case.namespace.raw("SELECT 'secret-value' AS amount", validate=Total),
+            case.namespace.raw("SELECT 'secret-value' AS amount", result=Total),
             size=1,
         ) as stream,
     ):
-        with assert_raises(sqlite.RawResultValidationError):
+        with assert_raises(sqlite.ResultValidationError):
             await anext(stream)
 
     assert_eq(
@@ -630,7 +630,7 @@ async def validation_runs_outside_driver_measurement() -> None:
         await transaction.fetch_one(
             sqlite.raw(
                 "SELECT 1 AS number",
-                validate=Annotated[object, BeforeValidator(validate)],
+                result=Annotated[object, BeforeValidator(validate)],
             )
         )
 

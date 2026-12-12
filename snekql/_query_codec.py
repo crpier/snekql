@@ -27,7 +27,7 @@ lazy from snekql._query_plan import (
     compile_write_plan_for_dialect,
 )
 lazy from snekql._query_state import DeleteState, InsertState, UpdateState
-lazy from snekql.errors import QueryCompilationError
+lazy from snekql.errors import ParseMode, QueryCompilationError
 lazy from snekql.query import AnySelectQuery, _ExecutableSelect, _ExecutableWrite
 lazy from snekql.storage import StorageBackend
 
@@ -68,7 +68,7 @@ class DialectQueryCodec:
         query: _ExecutableSelect[Any, Any, Any, ResultT],
         *,
         cardinality: SelectCardinality,
-        validate: Literal[True] = True,
+        parse: Literal["default", "strict"] = "default",
         allow_buffered_limit: bool = False,
     ) -> SelectPlan[ResultT]: ...
 
@@ -78,7 +78,7 @@ class DialectQueryCodec:
         query: _ExecutableSelect[Any, Any, Any, ResultT],
         *,
         cardinality: SelectCardinality,
-        validate: Literal[False],
+        parse: Literal["no"],
         allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
@@ -88,7 +88,7 @@ class DialectQueryCodec:
         query: _ExecutableSelect[Any, Any, Any, ResultT],
         *,
         cardinality: SelectCardinality,
-        validate: bool,
+        parse: ParseMode,
         allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
@@ -97,7 +97,7 @@ class DialectQueryCodec:
         query: object,
         *,
         cardinality: SelectCardinality,
-        validate: bool = True,
+        parse: ParseMode = "default",
         allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]:
         """Compile a select and capture its execution policy in one plan."""
@@ -106,7 +106,7 @@ class DialectQueryCodec:
             query,
             self.dialect,
             cardinality=cardinality,
-            validate=validate,
+            parse=parse,
             allow_buffered_limit=allow_buffered_limit,
         )
 
@@ -115,7 +115,7 @@ class DialectQueryCodec:
         self,
         query: _ExecutableWrite[Any, ResultT],
         *,
-        validate: Literal[True] = True,
+        parse: Literal["default", "strict"] = "default",
     ) -> WritePlan[ResultT]: ...
 
     @overload
@@ -123,7 +123,7 @@ class DialectQueryCodec:
         self,
         query: _ExecutableWrite[Any, ResultT],
         *,
-        validate: Literal[False],
+        parse: Literal["no"],
     ) -> WritePlan[object]: ...
 
     @overload
@@ -131,21 +131,21 @@ class DialectQueryCodec:
         self,
         query: _ExecutableWrite[Any, ResultT],
         *,
-        validate: bool,
+        parse: ParseMode,
     ) -> WritePlan[object]: ...
 
     def compile_write_plan(
         self,
         query: object,
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> WritePlan[object]:
         """Compile a write and capture its execution policy in one plan."""
 
         return compile_write_plan_for_dialect(
             query,
             self.dialect,
-            validate=validate,
+            parse=parse,
         )
 
     def materialize_select_row(
@@ -153,7 +153,7 @@ class DialectQueryCodec:
         query: AnySelectQuery,
         row: Sequence[object],
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> object:
         """Decode one result row according to a select query."""
 
@@ -161,7 +161,7 @@ class DialectQueryCodec:
             query.state,
             row,
             backend=self.backend,
-            validate=validate,
+            parse=parse,
         )
 
     def materialize_write_rows(
@@ -169,7 +169,7 @@ class DialectQueryCodec:
         query: object,
         rows: Sequence[Sequence[object]],
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> list[object]:
         """Decode ``RETURNING`` rows from a write query."""
 
@@ -181,5 +181,5 @@ class DialectQueryCodec:
             state,
             rows,
             backend=self.backend,
-            validate=validate,
+            parse=parse,
         )

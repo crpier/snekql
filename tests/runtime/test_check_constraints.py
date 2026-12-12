@@ -296,7 +296,7 @@ async def sqlite_verifies_hand_created_check(case: str) -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        balance: sqlite.Col[int] = sqlite.Integer()
+        balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[sqlite.CheckConstraint[Account[S]]]:
@@ -350,7 +350,7 @@ async def mariadb_verifies_hand_created_check(case: str) -> None:
 
     class Account[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Account[mariadb.Row]]]
-        balance: mariadb.Col[int] = mariadb.Integer()
+        balance: mariadb.Col[int] = mariadb.Integer(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[mariadb.CheckConstraint[Account[S]]]:
@@ -606,7 +606,7 @@ async def sqlite_null_keyword_is_not_a_quoted_column() -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        NULL: sqlite.Col[int] = sqlite.Integer()
+        NULL: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[sqlite.CheckConstraint[Account[S]]]:
@@ -666,7 +666,7 @@ async def unsupported_sqlite_expression_is_not_a_match(expression: str) -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        balance: sqlite.Col[int] = sqlite.Integer()
+        balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[sqlite.CheckConstraint[Account[S]]]:
@@ -710,7 +710,7 @@ async def unmanaged_checks_share_one_fact_per_name() -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        balance: sqlite.Col[int] = sqlite.Integer()
+        balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -752,7 +752,7 @@ async def non_sql_whitespace_is_not_discarded() -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        balance: sqlite.Col[int] = sqlite.Integer()
+        balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[sqlite.CheckConstraint[Account[S]]]:
@@ -780,8 +780,8 @@ async def unicode_identifier_is_not_constraint_keyword() -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        constraınt: sqlite.Col[int] = sqlite.Integer()  # noqa: PLC2401 - intentional SQL keyword lookalike
-        balance: sqlite.Col[int] = sqlite.Integer()
+        constraınt: sqlite.Col[int] = sqlite.Integer(nullable=False)  # noqa: PLC2401 - intentional SQL keyword lookalike
+        balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[sqlite.CheckConstraint[Account[S]]]:

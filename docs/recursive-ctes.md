@@ -113,8 +113,8 @@ before execution. Windows have no typed builder entry point.
   endpoints from full-width literal anchors. Each case terminates after two rows.
 - Unchanged UUID/JSON fields, reordered named bindings and completed CTE aliases.
 - Invalid intermediate result constraints filtered by SQL before materialization.
-  Python field validators run only on the returned rows, once per row.
-- Strict final validation with source validation both enabled and disabled.
+  Python validators run on parsed results, not inside the SQL recursion.
+  See [result parsing](results.md) for per-fetch behavior.
 - An all-NULL recursive member distinguished from an absent outer-joined row.
 
 Construction also rejects nullability widening, INTEGER/TEXT codec substitution

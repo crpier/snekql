@@ -69,9 +69,7 @@ async def alias_serializer_is_preserved() -> None:
         async with database.transaction() as transaction:
             await transaction.execute(sqlite.insert(Entry(value=3)))
         async with database.transaction() as transaction:
-            wire = await transaction.fetch_one(
-                sqlite.select(Entry.value), validate=False
-            )
+            wire = await transaction.fetch_one(sqlite.select(Entry.value), parse="no")
 
     assert_eq(wire, 6)
 

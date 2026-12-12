@@ -48,6 +48,14 @@ support needed for the change. Consult the typing and backend references when
 annotations or SQLite/MariaDB differences affect it. Use the installed release's
 contracts rather than conventions from another query builder.
 
+Check SQL nullability independently of the Python annotation: ordinary columns
+allow NULL unless `nullable=False`. Use `default` or `default_factory` for Python
+omission, `server_default` for SQL omission, and an explicit pending default on
+omittable generated fields. Check `storage.md` for Pydantic serialization and
+driver binding. For reads, follow `results.md`: declare raw row contracts with
+`raw(..., result=...)`, choose `parse` per fetch or RETURNING operation, and
+keep unchecked results separate from parsed values.
+
 For schema changes, identify the existing runner family first: read `migrations.md`
 for raw-SQL history, or `recorded-migrations.md` and `recorded-migration-recovery.md`
 for experimental packages/lifetime joins. Review the explicit SQL or frozen

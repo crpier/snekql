@@ -82,7 +82,7 @@ def scaffold_emits_create_table_and_index_ddl() -> None:
 
 
 class ScaffoldDefaultNull[S = Pending](Model[S]):
-    """Model whose column omits ``nullable=`` to exercise the NOT NULL default."""
+    """An ordinary column whose Python contract requires strings."""
 
     __row_type__: ClassVar[ReadType[ScaffoldDefaultNull[Row]]]
 
@@ -91,16 +91,13 @@ class ScaffoldDefaultNull[S = Pending](Model[S]):
 
 
 @test(mark="fast")
-def scaffold_defaults_unset_nullable_to_not_null() -> None:
-    """A column declared without ``nullable=`` scaffolds as NOT NULL (#203 F9).
-
-    The non-optional ``Col[str]`` read type promises a non-``None`` value, so the
-    physical column must reject NULL rather than silently admitting one.
-    """
-
-    ddl = scaffold([ScaffoldDefaultNull])
-
-    assert_true('"name" TEXT NOT NULL' in ddl)
+def scaffold_allows_null_for_an_ordinary_column_unless_requested() -> None:
+    """The key stays an identity; Python's str does not impose SQL NOT NULL."""
+    assert_eq(
+        scaffold([ScaffoldDefaultNull]),
+        'CREATE TABLE "scaffold_default_null" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, '
+        '"name" TEXT) STRICT;',
+    )
 
 
 @test(mark="fast")

@@ -405,11 +405,15 @@ class LikePredicate[OwnerT, FamilyT = Any](_PredicateNode[OwnerT, FamilyT]):
             msg = f"{name}() is only valid for text columns"
             raise QueryCompilationError(msg)
         rendered, operand_params = compiler.render_operand(self.operand)
-        encode = compiler.value_encoder(self.operand)
+        # Patterns are SQL syntax supplied as a bound string, not an instance of
+        # the column's logical type (which can have length or format constraints).
+        if not isinstance(self.pattern, str):
+            msg = "LIKE requires a string pattern"
+            raise QueryCompilationError(msg)
         operator = "NOT LIKE" if self.negated else "LIKE"
         return (
             f"{rendered} {operator} {compiler.placeholder}",
-            (*operand_params, encode(self.pattern)),
+            (*operand_params, self.pattern),
         )
 
 

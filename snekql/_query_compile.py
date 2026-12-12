@@ -8,6 +8,7 @@ compilation).
 
 lazy from collections.abc import Callable
 lazy from dataclasses import dataclass, replace
+lazy from dataclasses import field as dataclass_field
 lazy from typing import Any, cast
 
 lazy from snekql._aliases import _AliasRelation
@@ -16,9 +17,15 @@ lazy from snekql._compiled import CompiledQuery
 lazy from snekql._cte import _CteOutput, _CteRelation
 lazy from snekql._cte_graph import collect_cte_definitions
 lazy from snekql._dialect_expr import CompileCtx, DialectSelectable
-lazy from snekql._materialization_shape import JoinedRowShape, SourceRowShape
+lazy from snekql._materialization_shape import (
+    JoinedRowShape,
+    ProjectionPresence,
+    SourceRowShape,
+)
 lazy from snekql._named_projection import NamedProjection
 lazy from snekql._output_domain import output_domain
+lazy from snekql._output_layout import OutputLayout
+lazy from snekql._output_provenance import OutputProvenance
 lazy from snekql._query_dialect import QueryDialect, query_dialect_for_backend
 lazy from snekql._query_scope import (
     ScopeResolver,
@@ -69,6 +76,7 @@ lazy from snekql.storage import (
     UtcDatetime,
     ZonedDatetime,
     _annotation_core_types,
+    _contains_decimal,
 )
 
 
@@ -224,13 +232,29 @@ class _PredicateCompileContext:
     def ensure_comparable(
         self, left: object, right: object, *, subquery: bool = False
     ) -> None:
-        """Known temporal meanings cannot be compared just because wires look alike."""
+        """Check logical meaning and wire compatibility, including derived inputs."""
         if isinstance(right, _Scalar):
             right = require_single_column_subquery(right.subquery).fields[0]
         elif subquery:
             right = require_single_column_subquery(right).fields[0]
         left_types = _annotation_core_types(output_domain(left).logical)
         right_types = _annotation_core_types(output_domain(right).logical)
+        if _contains_decimal(left_types) or _contains_decimal(right_types):
+            first = OutputProvenance.for_source(left)
+            second = OutputProvenance.for_source(right)
+            # Native DECIMAL values (including SUM) need not have the same scale.
+            # Text equality, on the other hand, depends on the encoding contract.
+            native = all(
+                isinstance(source, Attr) and source.storage_type_name == "Decimal"
+                for source in (first.numeric_source, second.numeric_source)
+            )
+            same_encoding = (
+                first.decode_policy is not None
+                and first.decode_policy == second.decode_policy
+            )
+            if left_types != right_types or not (native or same_encoding):
+                msg = "comparison operands have incompatible Decimal representations"
+                raise QueryCompilationError(msg)
         temporal = (UtcDatetime, LocalDatetime, ZonedDatetime)
         if (
             any(item in temporal for item in (*left_types, *right_types))
@@ -617,12 +641,107 @@ def _compile_delete_sql(
     return sql, params
 
 
+@dataclass(frozen=True, slots=True)
+class _SelectOutput:
+    """Only materialized rows and derived sources need private SQL columns.
+
+    Predicate and scalar subqueries use the empty output policy, even when
+    a dialect drops their outer scope while compiling a derived operand.
+    """
+
+    joined: JoinedRowShape | None = None
+    presence: ProjectionPresence = dataclass_field(default_factory=ProjectionPresence)
+    witness_names: tuple[str | None, ...] | None = None
+    presence_name: str | None = None
+
+    @classmethod
+    def for_definition(cls, state: SelectState, layout: OutputLayout) -> _SelectOutput:
+        return cls(
+            presence=ProjectionPresence.for_state(state),
+            witness_names=layout.witness_names,
+            presence_name=layout.presence_name,
+        )
+
+    def compound_names(self, state: SelectState) -> tuple[str | None, ...] | None:
+        if (
+            state.compound
+            and self.presence.hidden
+            and issubclass(state.model, _CteRelation)
+        ):
+            return state.model.definition.layout.witness_names
+        return None
+
+    def markers(
+        self, state: SelectState, dialect: QueryDialect
+    ) -> list[tuple[str, str | None]]:
+        """Align branch evidence by visible position; an unextended slot is present."""
+        hidden: list[str] = []
+        for field in self.presence.hidden:
+            value = _render_selectable(field, dialect, qualified=True)[0]
+            # Do not expose an unselected comparison key to the driver.
+            hidden.append(
+                f"CASE WHEN {value} IS NOT NULL THEN 1 END"
+                if isinstance(field, Attr)
+                else value
+            )
+        if self.witness_names is None:
+            return [(sql, None) for sql in hidden]
+        markers: list[tuple[str, str | None]] = []
+        for position, name in enumerate(self.witness_names):
+            if name is None:
+                continue
+            witness = self.presence.witnesses[position]
+            if witness is None:
+                sql = "1"
+            elif witness < len(state.fields):
+                column = _render_selectable(
+                    state.fields[witness], dialect, qualified=True
+                )[0]
+                sql = f"CASE WHEN {column} IS NOT NULL THEN 1 END"
+            else:
+                sql = hidden[witness - len(state.fields)]
+            markers.append((sql, name))
+        return markers
+
+
+def _compile_select_values(
+    fields: tuple[Selectable, ...],
+    dialect: QueryDialect,
+    scope: ScopeResolver,
+    distinct_markers: tuple[int, ...],
+) -> tuple[list[str], tuple[object, ...]]:
+    """Keep placeholders in textual order, including repeated window keys."""
+    parts: list[str] = []
+    bindings: list[tuple[object, ...]] = []
+    for field in fields:
+        sql, params = (
+            _compile_scalar_sql(field, dialect, scope=scope)
+            if isinstance(field, _Scalar)
+            else _render_selectable(
+                field, dialect, qualified=scope.qualified, projection=True, scope=scope
+            )
+        )
+        parts.append(sql)
+        bindings.append(params)
+    if distinct_markers:
+        partition = ", ".join(
+            sql for i, sql in enumerate(parts) if i not in distinct_markers
+        )
+        # Markers themselves have no bindings.
+        keys = tuple(value for group in bindings for value in group)
+        for index in distinct_markers:
+            parts[index] = f"MAX({parts[index]}) OVER (PARTITION BY {partition})"
+            bindings[index] = keys
+    return parts, tuple(value for group in bindings for value in group)
+
+
 def _compile_select_list(
     state: SelectState,
     dialect: QueryDialect,
     *,
     scope: ScopeResolver,
-    presence_name: str | None = None,
+    output: _SelectOutput,
+    collapse_union: bool,
 ) -> tuple[str, tuple[object, ...]]:
     """Render the projected columns, collecting any scalar-subquery parameters.
 
@@ -631,27 +750,13 @@ def _compile_select_list(
     first in textual order, which is exactly the order returned here.
     """
 
-    parts: list[str] = []
-    params: tuple[object, ...] = ()
-    for field in state.fields:
-        if isinstance(field, _Scalar):
-            scalar_sql, scalar_params = _compile_scalar_sql(
-                field,
-                dialect,
-                scope=scope,
-            )
-            parts.append(scalar_sql)
-            params = (*params, *scalar_params)
-            continue
-        field_sql, field_params = _render_selectable(
-            field,
-            dialect,
-            qualified=scope.qualified,
-            projection=True,
-            scope=scope,
-        )
-        parts.append(field_sql)
-        params = (*params, *field_params)
+    parts, params = _compile_select_values(
+        output.joined.sql_fields if output.joined else state.fields,
+        dialect,
+        scope,
+        output.joined.inherited_indices if output.joined and state.distinct else (),
+    )
+    visible = tuple(parts)
     if state.named_projection is not None:
         labels = state.named_projection.labels
         if len(parts) != len(labels):
@@ -661,8 +766,21 @@ def _compile_select_list(
             f"{sql} AS {dialect.quote_identifier(label)}"
             for sql, label in zip(parts, labels, strict=True)
         ]
-    if presence_name is not None:
-        parts.append(f"1 AS {dialect.quote_identifier(presence_name)}")
+    # Presence is evidence, never an additional grouping or DISTINCT key.
+    # A matched NULL must still be validated if it collapses with a missing one.
+    visible_params = params
+    for marker, name in output.markers(state, dialect):
+        sql = marker
+        if state.groupings or collapse_union:
+            sql = f"MAX({sql})"
+        if state.distinct:
+            sql = f"MAX({sql}) OVER (PARTITION BY {', '.join(visible)})"
+            params = (*params, *visible_params)
+        if name is not None:
+            sql = f"{sql} AS {dialect.quote_identifier(name)}"
+        parts.append(sql)
+    if output.presence_name is not None:
+        parts.append(f"1 AS {dialect.quote_identifier(output.presence_name)}")
     return ", ".join(parts), params
 
 
@@ -735,13 +853,16 @@ def _compile_select_source(
     *,
     shape: SourceRowShape | None,
     outer: ScopeResolver | None,
+    compound_names: tuple[str | None, ...] | None,
 ) -> tuple[str, tuple[object, ...]]:
     """Derived operands preserve binary grouping on both supported dialects."""
     if state.compound is None:
         return _compile_source_sql(state.model, dialect, shape=shape), ()
     if not dialect.supports_correlated_compound_derived_tables:
         outer = None
-    sql, params = _compile_compound_operands(state.compound, dialect, outer=outer)
+    sql, params = _compile_compound_operands(
+        state.compound, dialect, outer=outer, witness_names=compound_names
+    )
     alias = dialect.quote_identifier(require_model_table_name(state.model))
     return f"({sql}) AS {alias}", params
 
@@ -751,8 +872,7 @@ def _compile_select_state(
     dialect: QueryDialect,
     *,
     outer: ScopeResolver | None = None,
-    presence_name: str | None = None,
-    joined_shape: JoinedRowShape | None = None,
+    output: _SelectOutput | None = None,
 ) -> tuple[str, tuple[object, ...]]:
     if (
         state.compound is not None
@@ -767,8 +887,7 @@ def _compile_select_state(
         state,
         dialect,
         outer=outer,
-        presence_name=presence_name,
-        joined_shape=joined_shape,
+        output=output or _SelectOutput(),
     )
 
 
@@ -777,11 +896,9 @@ def _compile_select_core(
     dialect: QueryDialect,
     *,
     outer: ScopeResolver | None,
-    presence_name: str | None,
-    joined_shape: JoinedRowShape | None,
+    output: _SelectOutput,
 ) -> tuple[str, tuple[object, ...]]:
-    if joined_shape is None and state.returns_model and state.joins:
-        joined_shape = JoinedRowShape.for_sources(state.model, state.joins)
+    joined_shape = output.joined
     own_models = state.result_models()
     # A subquery layers the enclosing query's scope as outer, so correlated
     # references resolve against it; the resolver's qualification then makes
@@ -802,20 +919,28 @@ def _compile_select_core(
             own_only=True,
         )
     ensure_grouping_covers_projection(state)
+    compound_names = output.compound_names(state)
+    collapse_union = (
+        compound_names is not None
+        and state.compound is not None
+        and state.compound.operator == "UNION"
+    )
     quoted_columns, params = _compile_select_list(
-        state, dialect, scope=scope, presence_name=presence_name
+        state, dialect, scope=scope, output=output, collapse_union=collapse_union
     )
     select_keyword = "SELECT DISTINCT" if state.distinct else "SELECT"
     quoted_table, source_params = _compile_select_source(
         state,
         dialect,
         shape=joined_shape.spans[0].shape if joined_shape is not None else None,
+        compound_names=compound_names,
         outer=outer,
     )
     params = (*params, *source_params)
     sql_parts = [
         f"{select_keyword} {quoted_columns} FROM {quoted_table}",
     ]
+    sources = dict(output.presence.sources)
     for index, join in enumerate(state.joins):
         join_table = _compile_source_sql(
             join.model,
@@ -823,7 +948,7 @@ def _compile_select_core(
             shape=(
                 joined_shape.spans[index + 1].shape
                 if joined_shape is not None
-                else None
+                else sources.get(join.model)
             ),
         )
         # ON can see the FROM anchor and preceding joins, never a later join.
@@ -849,6 +974,12 @@ def _compile_select_core(
         if state.named_projection is None
         else replace(scope, force_qualification=True)
     )
+    if collapse_union:
+        # UNION ALL plus grouping by visible outputs preserves SQL duplicate
+        # elimination while retaining evidence from either contributing row.
+        sql_parts.append(
+            "GROUP BY " + ", ".join(str(i + 1) for i in range(len(state.fields)))
+        )
     if state.groupings:
         sql_parts.append(
             _compile_group_by_sql(state, dialect, qualified=output_scope.qualified)
@@ -885,12 +1016,21 @@ def _compile_compound_operands(
     dialect: QueryDialect,
     *,
     outer: ScopeResolver | None,
+    witness_names: tuple[str | None, ...] | None = None,
 ) -> tuple[str, tuple[object, ...]]:
-    left_sql, left_params = _compile_select_state(compound.left, dialect, outer=outer)
-    right_sql, right_params = _compile_select_state(
-        compound.right, dialect, outer=outer
-    )
-    return f"{left_sql} {compound.operator} {right_sql}", (*left_params, *right_params)
+    def operand(state: SelectState) -> tuple[str, tuple[object, ...]]:
+        output = _SelectOutput()
+        if witness_names is not None:
+            output = _SelectOutput(
+                presence=ProjectionPresence.for_state(state),
+                witness_names=witness_names,
+            )
+        return _compile_select_state(state, dialect, outer=outer, output=output)
+
+    left_sql, left_params = operand(compound.left)
+    right_sql, right_params = operand(compound.right)
+    operator = "UNION ALL" if witness_names is not None else compound.operator
+    return f"{left_sql} {operator} {right_sql}", (*left_params, *right_params)
 
 
 def _compile_native_correlated_compound(
@@ -966,22 +1106,31 @@ def compile_select_sql_for_dialect(
     definitions = collect_cte_definitions(
         state, outer_models=outer.models if outer is not None else ()
     )
-    sql, params = _compile_select_state(
-        state, dialect, outer=outer, joined_shape=joined_shape
-    )
+    output = _SelectOutput()
+    if outer is None:
+        if joined_shape is None and state.returns_model and state.joins:
+            joined_shape = JoinedRowShape.for_sources(state.model, state.joins)
+        output = _SelectOutput(
+            joined=joined_shape, presence=ProjectionPresence.for_state(state)
+        )
+    sql, params = _compile_select_state(state, dialect, outer=outer, output=output)
     if not definitions:
         return sql, params
     parts: list[str] = []
     definition_params: tuple[object, ...] = ()
     for definition in definitions:
         body, bindings = _compile_select_state(
-            definition.state, dialect, presence_name=definition.presence_name
+            definition.state,
+            dialect,
+            output=_SelectOutput.for_definition(definition.state, definition.layout),
         )
         if definition.recursive_step is not None:
             member, member_bindings = _compile_select_state(
                 definition.recursive_step,
                 dialect,
-                presence_name=definition.presence_name,
+                output=_SelectOutput.for_definition(
+                    definition.recursive_step, definition.layout
+                ),
             )
             body = f"{body} UNION ALL {member}"
             bindings = (*bindings, *member_bindings)

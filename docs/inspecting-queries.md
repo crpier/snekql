@@ -21,7 +21,7 @@ compiled.backend  # 'sqlite'
 ```
 
 Both backend namespaces export `CompiledQuery`. Its fields are frozen, and
-`params` is an ordered tuple of dialect-encoded bindings. SQLite uses `?`
+`params` is an ordered tuple of driver bindings. SQLite uses `?`
 placeholders; MariaDB uses `%s` and backtick-quoted identifiers. The query's
 models determine the backend; compilation cannot retarget a query.
 
@@ -74,7 +74,7 @@ Incomplete queries and ordinary compilation failures render a fixed
 `<ClassName inspection unavailable>` marker through default formatting. Exception
 messages can contain sensitive inputs, so they are not included. Use `.compile()`
 for deliberate validation and structured parameter access; it still raises
-compilation and codec errors. Process-control exceptions are not suppressed.
+compilation and serialization errors. Process-control exceptions are not suppressed.
 
 Query text does not include bindings, inlined SQL, or compilation errors by
 default. Code parsing older display text

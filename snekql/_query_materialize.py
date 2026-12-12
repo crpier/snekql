@@ -10,76 +10,21 @@ lazy from dataclasses import dataclass
 
 lazy from snekql._materialization_shape import (
     JoinedRowShape,
+    ProjectionPresence,
     SourceDecoders,
     SourceRowShape,
+    materialize_projection,
 )
 lazy from snekql._model_materialization import decode_model_values
-lazy from snekql._named_projection import NamedProjection
 lazy from snekql._query_state import (
     InsertState,
-    Selectable,
     SelectState,
     WriteState,
 )
 lazy from snekql._value_decode import resolve_projection_decoder
+lazy from snekql.errors import ParseMode, QueryCompilationError, _InvalidValueError
 lazy from snekql.model import require_model_columns
 lazy from snekql.storage import StorageBackend
-
-
-def _decode_field(decode: Callable[[object], object], value: object) -> object:
-    """Apply a decoder without letting StopIteration truncate native iteration.
-
-    The former generator expression converted a hook's StopIteration into this
-    RuntimeError. A bare map would instead silently return an incomplete row.
-    """
-    try:
-        return decode(value)
-    except StopIteration as error:
-        msg = "generator raised StopIteration"
-        raise RuntimeError(msg) from error
-
-
-def _materialize_insert_returning_fields(
-    fields: tuple[Selectable, ...],
-    rows: Sequence[Sequence[object]],
-    *,
-    backend: StorageBackend,
-    validate: bool,
-    projection: NamedProjection | None = None,
-) -> list[object]:
-    """Decode RETURNING rows for an explicit column projection.
-
-    Mirrors a projection select: one projected column yields a decoded scalar per
-    row, several yield a tuple per row, both through the shared selectable decode.
-    """
-
-    decoders = tuple(
-        resolve_projection_decoder(
-            field, nullable_models=frozenset(), backend=backend, validate=validate
-        )
-        for field in fields
-    )
-    materialized: list[object] = []
-    if len(fields) == 1:
-        decode = decoders[0]
-        for row in rows:
-            assert len(row) == 1, (  # noqa: S101
-                "returning row shape did not match the projection"
-            )
-            value = decode(row[0])
-            materialized.append(
-                projection.materialize((value,)) if projection is not None else value
-            )
-        return materialized
-    for row in rows:
-        assert len(row) == len(fields), (  # noqa: S101
-            "returning row shape did not match the projection"
-        )
-        decoded = tuple(map(_decode_field, decoders, row, strict=True))
-        materialized.append(
-            projection.materialize(decoded) if projection is not None else decoded
-        )
-    return materialized
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,15 +38,17 @@ class SelectMaterialization:
     # Consumption facts followed by source shape facts.
     backend: StorageBackend
     state: SelectState
-    validate: bool
+    parse: ParseMode
     joined: JoinedRowShape | None
+    presence: ProjectionPresence
+    width: int
     decoders: tuple[Callable[[object], object], ...]
     source: SourceRowShape | None
     joined_decoders: tuple[SourceDecoders, ...]
 
     @classmethod
     def for_state(
-        cls, state: SelectState, *, backend: StorageBackend, validate: bool
+        cls, state: SelectState, *, backend: StorageBackend, parse: ParseMode
     ) -> SelectMaterialization:
         """Resolve whole-source shapes separately from fixed projections."""
         joined = (
@@ -114,28 +61,34 @@ class SelectMaterialization:
             if state.returns_model and not state.joins
             else None
         )
-        nullable_models = frozenset(
-            join.model for join in state.joins if join.join_type == "LEFT"
-        )
+        presence = ProjectionPresence.for_state(state)
         decoders = (
             tuple(
                 resolve_projection_decoder(
                     column,
-                    nullable_models=nullable_models,
+                    nullable_models=frozenset(),
                     backend=backend,
-                    validate=validate,
+                    parse=parse,
                 )
                 for column in state.fields
             )
-            if not state.returns_model
+            if parse != "no"
+            and (
+                not state.returns_model
+                or (source is not None and source.projection is not None)
+            )
             else ()
         )
         return cls(
             state=state,
             backend=backend,
-            validate=validate,
+            parse=parse,
             joined=joined,
-            joined_decoders=joined.resolve_decoders(backend=backend, validate=validate)
+            presence=presence,
+            width=len(joined.sql_fields)
+            if joined
+            else len(state.fields) + len(presence.hidden),
+            joined_decoders=joined.resolve_decoders(backend=backend, parse=parse)
             if joined is not None
             else (),
             source=source,
@@ -144,31 +97,27 @@ class SelectMaterialization:
 
     def materialize(self, row: Sequence[object]) -> object:
         """Decode the result without reconstructing source widths or presence."""
-        assert len(row) == len(self.state.fields), (  # noqa: S101
-            "database row shape did not match select query"
-        )
+        if len(row) != self.width:
+            msg = "database row shape did not match select query"
+            raise QueryCompilationError(msg)
         if self.joined is not None:
             return self.joined.materialize(
                 row,
                 backend=self.backend,
-                validate=self.validate,
+                parse=self.parse,
                 decoders=self.joined_decoders,
             )
         if self.source is not None:
             return self.source.materialize(
-                row, backend=self.backend, validate=self.validate
+                row, backend=self.backend, parse=self.parse, decoders=self.decoders
             )
-        if len(self.decoders) == 1:
-            value = self.decoders[0](row[0])
-            return (
-                self.state.named_projection.materialize((value,))
-                if self.state.named_projection is not None
-                else value
-            )
-        decoded_values = tuple(map(_decode_field, self.decoders, row, strict=True))
-        if self.state.named_projection is not None:
-            return self.state.named_projection.materialize(decoded_values)
-        return decoded_values
+        return materialize_projection(
+            row,
+            self.decoders,
+            self.state.named_projection,
+            parse=self.parse,
+            witnesses=self.presence.witnesses,
+        )
 
 
 def materialize_select_row_for_backend(
@@ -176,11 +125,11 @@ def materialize_select_row_for_backend(
     row: Sequence[object],
     *,
     backend: StorageBackend,
-    validate: bool = True,
+    parse: ParseMode = "default",
 ) -> object:
     """Decode a standalone row; execution plans retain the resolved decoder."""
     return SelectMaterialization.for_state(
-        state, backend=backend, validate=validate
+        state, backend=backend, parse=parse
     ).materialize(row)
 
 
@@ -189,7 +138,7 @@ def materialize_write_returning_rows_for_backend(
     rows: Sequence[Sequence[object]],
     *,
     backend: StorageBackend,
-    validate: bool = True,
+    parse: ParseMode = "default",
 ) -> list[object]:
     """Materialize ``RETURNING`` rows from a write into the query result shape.
 
@@ -200,25 +149,38 @@ def materialize_write_returning_rows_for_backend(
 
     model_class = state.model() if isinstance(state, InsertState) else state.model
     returning_fields = state.returning_fields
-    if returning_fields:
-        return _materialize_insert_returning_fields(
-            returning_fields,
-            rows,
-            backend=backend,
-            validate=validate,
-            projection=state.named_projection,
-        )
     if model_class is None:
         return []
     columns = require_model_columns(model_class)
+    decoders = (
+        tuple(
+            resolve_projection_decoder(
+                field, nullable_models=frozenset(), backend=backend, parse=parse
+            )
+            for field in returning_fields
+        )
+        if parse != "no"
+        else ()
+    )
+    width = len(returning_fields or columns)
     materialized: list[object] = []
-    for row in rows:
-        assert len(row) == len(columns), (  # noqa: S101
-            "returning row shape did not match the written model"
-        )
-        materialized.append(
-            decode_model_values(
-                model_class, columns, row, backend=backend, validate=validate
-            ),
-        )
+    for index, row in enumerate(rows):
+        if len(row) != width:
+            msg = "returning row shape did not match the projection"
+            raise QueryCompilationError(msg)
+        try:
+            if returning_fields:
+                result = materialize_projection(
+                    row, decoders, state.named_projection, parse=parse
+                )
+            else:
+                result = decode_model_values(
+                    model_class, columns, row, backend=backend, parse=parse
+                )
+        except _InvalidValueError as error:
+            failure = error.public("execute", parse, index)
+        else:
+            materialized.append(result)
+            continue
+        raise failure
     return materialized

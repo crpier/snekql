@@ -146,7 +146,7 @@ async def labeled_native_json_retains_decoding_and_nulls() -> None:
 
 @test(mark="slow")
 async def labeled_native_json_cannot_bypass_final_validation() -> None:
-    """Disabling column validation does not disable the named result contract."""
+    """A label preserves validation unless the whole result is unchecked."""
     database = await load_fixture(provide_mariadb_documents())
 
     class WrongResult(BaseModel):
@@ -158,8 +158,14 @@ async def labeled_native_json_cannot_bypass_final_validation() -> None:
     )
 
     async with database.transaction() as transaction:
-        with assert_raises(mariadb.ModelValidationError):
-            await transaction.fetch_one(query, validate=False)
+        with assert_raises(mariadb.ResultValidationError):
+            await transaction.fetch_one(query, parse="strict")
+        driver_row = await transaction.fetch_one(
+            mariadb.raw(
+                "SELECT JSON_EXTRACT(payload, '$[0]') AS value FROM maria_document"
+            )
+        )
+        assert_eq(await transaction.fetch_one(query, parse="no"), driver_row)
 
 
 @test(mark="medium")

@@ -1,0 +1,32 @@
+from typing import Literal, assert_type
+from snekql import __BACKEND__ as db
+from models import __ITEM__ as Item
+
+
+def consume(row: Item[db.Row]) -> None:
+    assert_type(row.payload, dict[str, int])
+
+
+async def caller(tx: db.Transaction, policy: Literal["default", "strict", "no"]) -> None:
+    item = Item(payload={"x": 1})
+    Item(payload='{"x":1}')  # error: invalid-argument-type
+    Item(payload=1)  # error: invalid-argument-type
+    db.Text(nullable=None)  # error: invalid-argument-type
+    result = await tx.execute(db.insert(item).returning())
+    consume(result)
+    query = db.select(Item)
+    assert_type(await tx.fetch_one(query, parse=policy), Item[db.Row] | db.Unparsed[Item[db.Row]])
+    raw = await tx.fetch_one(query, parse="no")
+    assert_type(raw, db.Unparsed[Item[db.Row]])
+    consume(raw)  # error: invalid-argument-type
+    raw.payload  # error: unresolved-attribute
+    db.insert(raw)  # error: invalid-argument-type
+    await tx.fetch_one(query, parse="lax")  # error: no-matching-overload
+    values = db.select(Item.payload)
+    assert_type(await tx.fetch_all(values, parse="strict"), list[dict[str, int]])
+    unchecked = await tx.fetch_all(values, parse="no")
+    assert_type(unchecked, list[db.Unparsed[dict[str, int]]])
+    unchecked[0]["x"]  # error: not-subscriptable
+    async with tx.fetch_chunks(query, size=1, parse="no") as batches:
+        assert_type(await anext(batches), list[db.Unparsed[Item[db.Row]]])
+    assert_type(await tx.execute(db.insert(item).returning(), parse="no"), db.Unparsed[Item[db.Row]])

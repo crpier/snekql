@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Sequence
 from typing import Any, ClassVar
 
+from pydantic import Json
 from snektest import (
     assert_eq,
     assert_raises,
@@ -591,7 +592,7 @@ async def mariadb_json_path_hostile_input_remains_a_bound_value() -> None:
         __tablename__ = "issue255_json_path_binding"
 
         id: Document.Col[int] = mariadb.Integer(primary_key=True)
-        payload: Document.JsonCol[dict[str, object]] = mariadb.Json()
+        payload: Document.JsonCol[Json[dict[str, object]]] = mariadb.Json()
 
     database = await load_fixture(database_session([Document]))
     async with database.transaction() as tx:

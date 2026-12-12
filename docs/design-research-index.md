@@ -32,9 +32,27 @@ notes explain why each draft was retired, not proposals to close still-open PRs.
 
 No branches were deleted. The six completed research/documentation issues were closed
 only after preserving their original context and recording their bounded completion.
-Defaults issue #473 and ergonomics issue #474 remain open for unresolved design work;
-#603 remains open while #604 awaits review/merge. Other issues were not retired.
-Existing issue assignments and claims must be checked before any future implementation.
+At that point, the core design issues remained open pending checkpoint review.
+**Subsequent consolidation, 2026-11-15:** #604 is merged; #473, #474 and #579
+were superseded into #603, not solved. The maintainer required **one continuing
+redesign issue (#603) and one draft PR (#609)**, rather than additional task/PR pairs.
+Work from #607/#609/#611/#613 and task context from #606/#608/#610/#612 is preserved
+in that single branch and the [verified pre-consolidation archive](design-evidence/redesign-consolidation-2026-11-15/README.md).
+PRs #607/#611/#613 and issues #606/#608/#610/#612 are now closed with redirects.
+The [closure record](design-evidence/redesign-consolidation-2026-11-15/retirement.json)
+verifies that no PR was merged and no API completion was implied.
+
+Current entry points are the [checkpoint](design-checkpoint.md),
+[declaration comparison](declaration-design-sheet.md),
+[default/nullability contract](default-nullability-contract.md),
+[Decimal capability research](../research/decimal_capabilities_606/README.md),
+[split-default typing proof](../research/split_defaults_610/README.md) and
+[Json[T] direct-driver round trips](../research/json_round_trip_603/README.md).
+The 2026-12-12 checkpoint resolves the caller-facing design. Its decisions include
+Python-mode round-trip output and separate JSON construction/read inputs. This
+inventory records what experiments showed at the time, not implementation status.
+Existing claims must be checked before any future implementation, without opening
+another work queue for each part of this redesign.
 
 ## Defaults and nullability
 
@@ -58,7 +76,7 @@ inherently invalid. Prefixes and selectors are comparison evidence, not selected
 
 **Disposition:** closed as consolidated research after preserving all changed files,
 including the review criteria and runnable omission controls. Candidate declarations
-were not merged. Exact replacement defaults syntax is still open.
+were not merged. See the current default contract for the chosen syntax.
 
 ### [#583 — Research nullability and input/read contracts](https://github.com/crpier/snekql/pull/583)
 
@@ -170,7 +188,7 @@ into nested JSON validation.
 
 **Superseded/not selected:** ReadInput was illustrative, never a chosen API. The later
 explicit driver→Pydantic decision forbids inserting a competing hidden pre-decoder.
-The construction/JSON boundary still needs a concrete design.
+The checkpoint now specifies the separate JSON construction and read inputs.
 
 **Disposition:** closed as comparison research after archiving all changed files and
 counterexamples. The favored adapter direction was not merged as a selected interface.
@@ -237,6 +255,8 @@ The checkpoint records the actual directions and rejected approaches, the eviden
 capsules retain concrete examples, and the full per-PR archive preserves all changed
 files and pre-closure metadata. Commit-pinned reports retain external provenance too.
 This avoids treating retired draft branches as competing specifications. Preservation
-is part of #604, not yet merged into main; archived sources are not supported runtime
-modules or automatically maintained tests. Future branch/issue cleanup requires its
-own authorization.
+was merged in #604 for the older archive. The later consolidation lives in the single
+continuing PR #609. Archived source snapshots are not installed runtime modules or
+automatically maintained tests; the isolated research harnesses in #609 remain
+explicit evidence, not production API changes. No new redesign issue/PR is needed
+for each subsequent discussion or bounded investigation.

@@ -82,7 +82,7 @@ async def mariadb_literal_establishes_recursive_anchor_width(
         .compile()
     )
     sql = f"WITH RECURSIVE walk(depth) AS ({anchor.sql} UNION ALL SELECT depth + %s FROM walk WHERE depth = %s) SELECT depth FROM walk ORDER BY depth"
-    query = mariadb.raw(sql, params=(*anchor.params, increment, start), validate=Depth)
+    query = mariadb.raw(sql, params=(*anchor.params, increment, start), result=Depth)
 
     async with database.transaction() as transaction:
         rows = await transaction.fetch_all(query)

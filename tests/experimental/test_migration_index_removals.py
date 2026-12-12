@@ -241,7 +241,9 @@ class NonUnique[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[sqlite.ReadType[NonUnique[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
     __indexes__: ClassVar = [sqlite.Index(value, name="by_value")]
 
 
@@ -251,7 +253,9 @@ class NativeNonUnique[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeNonUnique[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
     __indexes__: ClassVar = [mariadb.Index(value, name="by_value")]
 
 
@@ -447,7 +451,7 @@ class NativeUntouched[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "untouched"
     __row_type__: ClassVar[mariadb.ReadType[NativeUntouched[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    title: mariadb.Col[str] = mariadb.Text(length=255)
+    title: mariadb.Col[str] = mariadb.Text(nullable=False, length=255)
     __indexes__: ClassVar = [mariadb.Index(title, name="by_title", prefix_lengths=(8,))]
 
 

@@ -9,7 +9,7 @@ from annotated_types import Ge
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from snekql.sqlite import UtcDatetime
 from tests.helpers import initialized_database
 
@@ -45,35 +45,34 @@ async def extrema_respect_validation_policy(case: tuple[str, str, str]) -> None:
         async with database.transaction() as tx:
 
             async def read_extremum() -> object:
-                """Exercise the selected public read method with one validation flag."""
+                """Exercise the selected public read method with one parse mode."""
 
-                validate = case[2] == "validated"
+                parse = "default" if case[2] == "validated" else "no"
                 if case[1] == "one":
-                    return await tx.fetch_one(query, validate=validate)
+                    return await tx.fetch_one(query, parse=parse)
                 if case[1] == "all":
-                    return await tx.fetch_all(query, validate=validate)
+                    return await tx.fetch_all(query, parse=parse)
                 if case[1] == "scalar":
                     return await tx.fetch_one(
                         sqlite.select(Reading.score.count(), sqlite.scalar(query)),
-                        validate=validate,
+                        parse=parse,
                     )
                 values: list[object] = []
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     async for batch in chunks:
                         values.extend(batch)
                 return values
 
             if case[2] == "validated":
-                with assert_raises(ModelValidationError):
-                    await read_extremum()
+                with assert_raises(ResultValidationError):
+                    await tx.fetch_one(sqlite.select(Reading.score))
+            value = await read_extremum()
+            if case[1] == "one":
+                assert_eq(value, -1)
+            elif case[1] == "scalar":
+                assert_eq(value, (1, -1))
             else:
-                value = await read_extremum()
-                if case[1] == "one":
-                    assert_eq(value, -1)
-                elif case[1] == "scalar":
-                    assert_eq(value, (1, -1))
-                else:
-                    assert_eq(value, [-1])
+                assert_eq(value, [-1])
 
 
 @test([Param(value=mode, name=mode) for mode in ("raw", "validated")], mark="medium")
@@ -92,7 +91,7 @@ async def empty_aggregates_keep_null_and_count_semantics(mode: str) -> None:
                 Reading.score.sum(),
                 Reading.score.avg(),
             ),
-            validate=mode == "validated",
+            parse="default" if mode == "validated" else "no",
         )
 
     assert_eq(row, (None, None, 0, None, None))
@@ -114,7 +113,7 @@ async def numeric_aggregate_normalization_is_unchanged(mode: str) -> None:
                 sqlite.select(
                     Reading.score.count(), Reading.score.sum(), Reading.score.avg()
                 ),
-                validate=mode == "validated",
+                parse="default" if mode == "validated" else "no",
             )
 
     assert isinstance(row, tuple)

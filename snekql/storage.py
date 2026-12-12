@@ -5,10 +5,8 @@ lazy import inspect
 lazy import sys
 lazy from collections.abc import Callable, Mapping
 lazy from dataclasses import dataclass
-lazy from datetime import UTC, date, datetime, timedelta
+lazy from datetime import date, datetime, timedelta
 lazy from decimal import Decimal
-lazy from json import JSONDecodeError, loads
-lazy from math import isfinite
 lazy from types import EllipsisType, UnionType
 lazy from typing import (
     TYPE_CHECKING,
@@ -27,7 +25,6 @@ lazy from typing import (
     get_origin,
     overload,
 )
-lazy from uuid import UUID
 
 lazy from pydantic import (
     AfterValidator,
@@ -35,19 +32,22 @@ lazy from pydantic import (
     BeforeValidator,
     PlainSerializer,
     TypeAdapter,
-    ValidationError,
 )
 lazy from pydantic import (
     Json as _PydanticJson,
 )
-lazy from pydantic_core import (
-    PydanticSerializationError,
-)
+lazy from pydantic_core import SchemaValidator
 
 lazy from snekql._declaration_binding import _OnceBinding
-lazy from snekql._json_wire import JsonWireCodec
+lazy from snekql._json_wire import json_reader
 lazy from snekql._output_label import _NullExtendedLabel
-lazy from snekql._temporal import LocalDatetime, UtcDatetime, ZonedDatetime
+lazy from snekql._temporal import (
+    LocalDatetime,
+    NativeCivil,
+    NativeUtc,
+    UtcDatetime,
+    ZonedDatetime,
+)
 lazy from snekql._value_expression import ExpressionMethods, ValueExpression
 lazy from snekql.defaults import LiteralDefault
 lazy from snekql.errors import (
@@ -55,7 +55,6 @@ lazy from snekql.errors import (
     ModelDeclarationError,
     ModelValidationError,
     QueryConstructionError,
-    SnekqlError,
 )
 lazy from snekql.expressions import (
     Aggregate,
@@ -82,16 +81,6 @@ type ReferentialAction = Literal["CASCADE", "RESTRICT", "SET NULL", "NO ACTION"]
 # ``pydantic.Json`` is typed as a special form but is a real class at runtime;
 # bind the runtime class for ``isinstance`` marker detection.
 _JSON_MARKER_TYPE: type = cast("type", _PydanticJson)  # ty: ignore[disjoint-cast]
-
-# Inclusive bounds of a signed 64-bit integer. SQLite INTEGER and MariaDB BIGINT
-# both top out here; values outside the range cannot be persisted, so the codec
-# rejects them with a domain error instead of letting the driver overflow.
-_NATIVE_DATE_MIN_YEAR = 1000
-"""Documented lower year for MariaDB native DATE and DATETIME storage."""
-
-_INT64_MIN = -(2**63)
-_INT64_MAX = 2**63 - 1
-
 
 # Curated logical types. Each curated type keeps its validators, serializer,
 # ``Annotated`` alias, and lexical-safety guard together in one block, preceded
@@ -309,34 +298,9 @@ def _text_column_logical(column: Attr[Any, Any, Any, Any, Any]) -> object | None
         return None
 
 
-def _normalize_canonical_decimal(value: Decimal) -> Decimal:
-    """Canonicalize without arithmetic that can round under the decimal context.
-
-    Plain formatting and string construction are exact regardless of precision,
-    exponent limits or rounding traps. Remove only fractional trailing zeros;
-    zero is special-cased so negative zero has the same wire form as zero.
-    """
-
-    if value.is_zero():
-        return Decimal(0)
-    plain = format(value, "f")
-    if "." in plain:
-        plain = plain.rstrip("0").rstrip(".")
-    return Decimal(plain)
-
-
-def _serialize_canonical_decimal(value: Decimal) -> str:
-    """Serialize decimals as minimal plain text, never exponent notation."""
-
-    return format(_normalize_canonical_decimal(value), "f")
-
-
-CanonicalDecimal = Annotated[
-    Decimal,
-    AfterValidator(_normalize_canonical_decimal),
-    PlainSerializer(_serialize_canonical_decimal, return_type=str, when_used="json"),
-    Canonical,
-]
+def _contains_decimal(cores: list[object]) -> bool:
+    """Recognize Decimal domains even under aliases, annotations and unions."""
+    return any(isinstance(core, type) and issubclass(core, Decimal) for core in cores)
 
 
 def column_lacks_canonical_decimal(
@@ -347,7 +311,7 @@ def column_lacks_canonical_decimal(
     logical = _text_column_logical(column)
     if logical is None or _carries_canonical_marker(logical):
         return False
-    return any(core_type is Decimal for core_type in _annotation_core_types(logical))
+    return _contains_decimal(_annotation_core_types(logical))
 
 
 def _decode_duration_milliseconds(value: object) -> object:
@@ -377,9 +341,7 @@ Duration = Annotated[
     timedelta,
     BeforeValidator(_decode_duration_milliseconds),
     AfterValidator(_normalize_duration_milliseconds),
-    PlainSerializer(
-        _serialize_duration_milliseconds, return_type=int, when_used="json"
-    ),
+    PlainSerializer(_serialize_duration_milliseconds, return_type=int),
 ]
 
 
@@ -394,25 +356,49 @@ def column_lacks_order_preserving_duration(
     return any(core_type is timedelta for core_type in _annotation_core_types(logical))
 
 
-@dataclass(frozen=True, kw_only=True)
-class _BackendCodec:
-    """The small set of wire-format decisions that vary between backends.
+def _native_datetime_annotation(annotation: Any) -> Any:
+    """Bind the explicit native temporal meaning inside aliases and metadata."""
+    if annotation is UtcDatetime:
+        return NativeUtc
+    if annotation is LocalDatetime:
+        return NativeCivil
+    if get_origin(annotation) is Annotated:
+        payload, *metadata = get_args(annotation)
+        native = _native_datetime_annotation(payload)
+        return Annotated[(native, *metadata)]
+    if get_origin(annotation) is UnionType:
+        members = tuple(
+            _native_datetime_annotation(item) for item in get_args(annotation)
+        )
+        return Union[members]  # noqa: UP007 - runtime tuple of types
+    expanded = _scalar_alias_value(annotation, frozenset())
+    if expanded is annotation:
+        return annotation
+    return _native_datetime_annotation(expanded)
 
-    Everything else about value encoding -- Boolean as ``0``/``1``, Json through
-    the column's pydantic adapter, scalar pass-through -- is backend-independent
-    and lives once on :class:`Attr`. Only these points differ, so they are the
-    whole per-backend surface. This stays private: promote it to a public seam
-    only when a third backend needs materially different wire semantics.
-    """
 
-    decode_datetime: Callable[[object, str], datetime]
-    json_accepts_bytes: bool
-    # Length ceilings for the variable-width text/binary storage families, or
-    # ``None`` when the backend imposes no practical limit. Encoding rejects
-    # oversized values with a domain error rather than letting the driver
-    # silently truncate (MariaDB non-strict mode) or raise a raw error.
-    max_text_chars: int | None
-    max_blob_bytes: int | None
+@dataclass(frozen=True, slots=True)
+class _ValueAdapters:
+    """Share the two contracts except for Json and explicit native timestamps."""
+
+    application: TypeAdapter[Any]
+    declared: TypeAdapter[Any]
+    json_validator: TypeAdapter[Any] | SchemaValidator | None = None
+
+    @classmethod
+    def from_annotation(
+        cls, annotation: object, *, native_datetime: bool
+    ) -> _ValueAdapters:
+        annotation = _complete_alias_defaults(annotation)
+        marked, payload = _json_payload_annotation(annotation)
+        application: TypeAdapter[Any] = TypeAdapter(cast("TypeForm[Any]", payload))
+        if marked:
+            declared: TypeAdapter[Any] = TypeAdapter(cast("TypeForm[Any]", annotation))
+            return cls(application, declared, json_reader(declared))
+        if native_datetime:
+            native = _native_datetime_annotation(annotation)
+            return cls(application, TypeAdapter(native))
+        return cls(application, application)
 
 
 WriteOwnerT = TypeVar("WriteOwnerT")
@@ -435,6 +421,9 @@ PENDING_GENERATION = sentinel("PENDING_GENERATION")
 type SchemaPolicy = Literal["strict", "warn"]
 
 
+_NO_SERVER_DEFAULT = object()
+
+
 # Storage declarations infer FK targets from FKCol annotations. Without that
 # context, Never avoids an unknown target and grants no target relationship.
 @overload
@@ -442,10 +431,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -454,22 +444,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Integer[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -478,10 +457,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -490,10 +470,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -502,10 +483,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -514,9 +496,10 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -524,11 +507,12 @@ def Integer(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """SQLite INTEGER storage primitive for table model fields.
 
@@ -545,6 +529,7 @@ def Integer(  # noqa: N802, PLR0913
     return FKAttr[Any, Any, Any, Any, Any, Any](
         auto_increment=auto_increment,
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -559,10 +544,11 @@ def Integer(  # noqa: N802, PLR0913
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -570,21 +556,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Real[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -592,10 +568,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -603,10 +580,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -614,10 +592,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -625,20 +604,22 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 def Real(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """SQLite REAL storage primitive for float-like model values.
 
@@ -650,6 +631,7 @@ def Real(  # noqa: N802, PLR0913
     """
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -665,10 +647,11 @@ def Text[T, Target = Never](
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -677,22 +660,11 @@ def Text[T, Target = Never](
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Text[T, Target = Never](
-    *,
-    collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -701,10 +673,11 @@ def Text[T, Target = Never](
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -713,10 +686,11 @@ def Text[T, Target = Never](
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -725,10 +699,11 @@ def Text[T, Target = Never](
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -737,9 +712,10 @@ def Text[T, Target = Never](
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -747,11 +723,12 @@ def Text(  # noqa: N802, PLR0913
     *,
     collation: Literal["BINARY", "NOCASE", "RTRIM"] = "BINARY",
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """SQLite TEXT storage primitive for string-encoded model values.
 
@@ -771,6 +748,7 @@ def Text(  # noqa: N802, PLR0913
         raise ModelDeclarationError(msg)
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -786,10 +764,11 @@ def Text(  # noqa: N802, PLR0913
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -797,21 +776,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Blob[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -819,10 +788,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -830,10 +800,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -841,10 +812,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -852,20 +824,22 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 def Blob(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """SQLite BLOB storage primitive for bytes-encoded model values.
 
@@ -877,6 +851,7 @@ def Blob(  # noqa: N802, PLR0913
     """
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -890,13 +865,11 @@ def Blob(  # noqa: N802, PLR0913
 class CurrentTimestamp:
     """Server default marker for database-filled UTC timestamps.
 
-    Used as a bare class object, not an instance: pass ``CurrentTimestamp`` itself
-    as a column's ``default``. The database computes the value, so the column must
-    be a Generated Column and is omittable at construction until filled.
-    Pairs with any column whose logical type decodes the backend's timestamp text;
-    on SQLite that is a ``GenCol[datetime]`` stored as ``Text()``.
+    Pass the class itself as ``server_default=CurrentTimestamp`` on a UTC
+    timestamp column. Use ``default=PENDING_GENERATION`` separately to omit a
+    generated field when constructing an object.
 
-    >>> _ = Text(default=CurrentTimestamp)
+    >>> _ = Text(server_default=CurrentTimestamp)
 
     Also accepted by ``column.to(CurrentTimestamp)`` in an update assignment to
     refresh a column to the server clock on update (rendered inline, no bound
@@ -916,6 +889,7 @@ def ForeignKey[Target, T](
     on_delete: ReferentialAction | None = None,
     on_update: ReferentialAction | None = None,
     default: T,
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target, T | None]: ...
 
 
@@ -925,12 +899,45 @@ def ForeignKey[Target, T](
     | Callable[[], Attr[Any, Any, Target, Any, T]],
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: Literal[True],
+    unique: bool = False,
+    index: bool = False,
+    on_delete: ReferentialAction | None = None,
+    on_update: ReferentialAction | None = None,
+    default_factory: Callable[[], T],
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
+) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target, T | None]: ...
+
+
+@overload
+def ForeignKey[Target, T](
+    references: Attr[Any, Any, Target, Any, T]
+    | Callable[[], Attr[Any, Any, Target, Any, T]],
+    *,
+    primary_key: bool = False,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     on_delete: ReferentialAction | None = None,
     on_update: ReferentialAction | None = None,
     default: T,
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
+) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target, T]: ...
+
+
+@overload
+def ForeignKey[Target, T](
+    references: Attr[Any, Any, Target, Any, T]
+    | Callable[[], Attr[Any, Any, Target, Any, T]],
+    *,
+    primary_key: bool = False,
+    nullable: bool = ...,
+    unique: bool = False,
+    index: bool = False,
+    on_delete: ReferentialAction | None = None,
+    on_update: ReferentialAction | None = None,
+    default_factory: Callable[[], T],
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target, T]: ...
 
 
@@ -944,6 +951,7 @@ def ForeignKey[Target, T](
     index: bool = False,
     on_delete: ReferentialAction | None = None,
     on_update: ReferentialAction | None = None,
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target, T | None]: ...
 
 
@@ -953,12 +961,29 @@ def ForeignKey[Target, T](
     | Callable[[], Attr[Any, Any, Target, Any, T]],
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     on_delete: ReferentialAction | None = None,
     on_update: ReferentialAction | None = None,
     default: None,
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
+) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target, T | None]: ...
+
+
+@overload
+def ForeignKey[Target, T](
+    references: Attr[Any, Any, Target, Any, T]
+    | Callable[[], Attr[Any, Any, Target, Any, T]],
+    *,
+    primary_key: bool = False,
+    nullable: bool = ...,
+    unique: bool = False,
+    index: bool = False,
+    on_delete: ReferentialAction | None = None,
+    on_update: ReferentialAction | None = None,
+    default_factory: Callable[[], None],
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target, T | None]: ...
 
 
@@ -967,11 +992,12 @@ def ForeignKey[Target, T](
     references: Attr[Any, Any, Target, Any, T],
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     on_delete: ReferentialAction | None = None,
     on_update: ReferentialAction | None = None,
+    server_default: int | str | Decimal | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -980,12 +1006,14 @@ def ForeignKey[Target, T](  # noqa: N802, PLR0913
     | Callable[[], Attr[Any, Any, Target, Any, T]],
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     on_delete: ReferentialAction | None = None,
     on_update: ReferentialAction | None = None,
     default: object = ...,
+    default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """Foreign-key column declaration that names its target column.
 
@@ -1020,7 +1048,8 @@ def ForeignKey[Target, T](  # noqa: N802, PLR0913
             msg = "foreign key targets must be columns or synchronous callbacks"
             raise ModelDeclarationError(msg)
         if (
-            isinstance(default, EllipsisType | LiteralDefault)
+            (default is ... and default_factory is ...)
+            or isinstance(default, LiteralDefault)
             or default is CurrentTimestamp
             or default is PENDING_GENERATION
         ):
@@ -1034,6 +1063,8 @@ def ForeignKey[Target, T](  # noqa: N802, PLR0913
         return _DeferredFKAttr(
             references,
             default=default,
+            default_factory=default_factory,
+            server_default=server_default,
             nullable=nullable,
             on_delete=on_delete,
             on_update=on_update,
@@ -1047,6 +1078,8 @@ def ForeignKey[Target, T](  # noqa: N802, PLR0913
         raise ModelDeclarationError(msg)
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        default_factory=default_factory,
+        server_default=server_default,
         foreign_key_target=target_column,
         nullable=nullable,
         on_delete=on_delete,
@@ -1134,7 +1167,9 @@ def _extract_logical_type(annotation: object, name: str) -> object:
     raise ModelDeclarationError(msg)
 
 
-def _json_payload_annotation(annotation: object) -> tuple[bool, object]:
+def _json_payload_annotation(
+    annotation: object, active: frozenset[int] = frozenset()
+) -> tuple[bool, object]:
     """Resolve a field-level JSON marker through Annotated and optional wrappers.
 
     A marker owns its entire payload: nested containers and nested Json payloads
@@ -1142,22 +1177,23 @@ def _json_payload_annotation(annotation: object) -> tuple[bool, object]:
     Mixed marked/unmarked union alternatives cannot choose one field wire codec.
     """
 
-    if get_origin(annotation) is Annotated:
-        payload, *metadata = get_args(annotation)
-        retained = tuple(
-            item
-            for item in metadata
-            if item is not _PydanticJson and not isinstance(item, _JSON_MARKER_TYPE)
-        )
-        if len(retained) != len(metadata):
-            return True, Annotated[(payload, *retained)] if retained else payload
-        marked, normalized = _json_payload_annotation(payload)
-        if marked:
-            return True, Annotated[(normalized, *metadata)]
+    if alias := _alias_origin(annotation):
+        if id(alias) not in active:
+            expanded = _scalar_alias_value(annotation, frozenset())
+            if expanded is not annotation:
+                marked, payload = _json_payload_annotation(
+                    expanded, active | {id(alias)}
+                )
+                if marked:
+                    return True, payload
         return False, annotation
+    if get_origin(annotation) is Annotated:
+        return _annotated_json_payload(annotation, active)
     if get_origin(annotation) is UnionType:
         alternatives = get_args(annotation)
-        resolved = tuple(_json_payload_annotation(item) for item in alternatives)
+        resolved = tuple(
+            _json_payload_annotation(item, active) for item in alternatives
+        )
         if any(marked for marked, _ in resolved):
             non_null = [item for item in alternatives if item is not type(None)]
             if len(non_null) != 1:
@@ -1165,6 +1201,24 @@ def _json_payload_annotation(annotation: object) -> tuple[bool, object]:
                 raise ModelDeclarationError(msg)
             payload = next(payload for marked, payload in resolved if marked)
             return True, cast("Any", payload) | None
+    return False, annotation
+
+
+def _annotated_json_payload(
+    annotation: object, active: frozenset[int]
+) -> tuple[bool, object]:
+    payload, *metadata = get_args(annotation)
+    # Annotated flattens Json[Json[T]]. Only the outermost marker belongs
+    # to this field; earlier markers are part of the application payload.
+    for index in reversed(range(len(metadata))):
+        item = metadata[index]
+        if item is _PydanticJson or isinstance(item, _JSON_MARKER_TYPE):
+            del metadata[index]
+            return True, Annotated[(payload, *metadata)] if metadata else payload
+    marked, normalized = _json_payload_annotation(payload, active)
+    if marked:
+        payload = cast("Any", normalized)
+        return True, Annotated[(payload, *metadata)]
     return False, annotation
 
 
@@ -1323,6 +1377,7 @@ class Attr[
         storage_type_name: str | None,
         auto_increment: bool = False,
         default: object = ...,
+        server_default: object = _NO_SERVER_DEFAULT,
         default_factory: Callable[[], object] | EllipsisType = ...,
         datetime_precision: int | None = None,
         decimal_precision: int | None = None,
@@ -1332,7 +1387,7 @@ class Attr[
         foreign_key_target: Attr[Any, Any, Any, Any, Any] | None = None,
         index: bool = False,
         keyable: bool = True,
-        nullable: bool | None = None,
+        nullable: bool | EllipsisType = ...,
         on_delete: ReferentialAction | None = None,
         on_update: ReferentialAction | None = None,
         primary_key: bool = False,
@@ -1363,24 +1418,24 @@ class Attr[
         )
         self.index: bool = index
         self.keyable: bool = keyable
-        self.nullable_declared: bool | None = nullable
+        if not isinstance(nullable, bool | EllipsisType):
+            msg = "nullable must be a boolean when supplied"
+            raise ModelDeclarationError(msg)
         self.on_delete: ReferentialAction | None = on_delete
         self.on_update: ReferentialAction | None = on_update
         self.is_generated: bool = False
         self.name: str | None = None
         self.owner: type[object] | None = None
-        # An unset ``nullable=`` (the constructor default ``None``) means NOT
-        # NULL: the column's non-optional read type promises a non-``None`` value,
-        # so the physical column must reject NULL and decoding must never yield
-        # ``None``. Normalizing to a concrete ``bool`` here closes the silent
-        # mismatch where an unset column was emitted nullable yet typed
-        # non-optional (#203 F9), and keeps the normalization independent of
-        # whether the declaration-time annotation cross-check can resolve hints.
-        self.nullable: bool = nullable is True
+        # Only physical facts belong here. Output types follow the annotation.
+        self.nullable: bool = not primary_key if nullable is ... else nullable
         self.primary_key: bool = primary_key
-        # Set post-construction during model-body processing when a
-        # CurrentTimestamp marker replaces the declared default.
-        self.server_default: object | None = None
+        self.server_default: LiteralDefault[object] | type[CurrentTimestamp] | None = (
+            None
+        )
+        if server_default is CurrentTimestamp:
+            self.server_default = CurrentTimestamp
+        elif server_default is not _NO_SERVER_DEFAULT:
+            self.server_default = LiteralDefault(server_default)
         if storage_class is None or storage_type_name is None:
             if not isinstance(self, _DeferredFKAttr):
                 msg = "concrete columns require storage metadata"
@@ -1389,8 +1444,7 @@ class Attr[
             self.storage_class: StorageClass = storage_class
             self.storage_type_name: str = storage_type_name
         self.unique: bool = unique
-        self._logical_adapter_cache: TypeAdapter[Any] | None = None
-        self._json_wire_codec_cache: JsonWireCodec | None = None
+        self._adapters_cache: _ValueAdapters | None = None
         self._is_json_cache: bool | None = None
         self._resolved_logical_type_cache: tuple[object, bool | None] | None = None
         self._temporal_type_cache: (
@@ -1489,113 +1543,86 @@ class Attr[
         storage[self._require_name()] = value
 
     def build_default(self) -> object:
-        if not isinstance(self.default_factory, EllipsisType):
-            return self.default_factory()
-        return self.default
+        if self.default_factory is ...:
+            return self.default
+        return self._require_concrete(self.default_factory())
+
+    def _require_concrete(self, value: object) -> object:
+        if value is PENDING_GENERATION:
+            msg = f"expected a concrete value for {self._require_name()!r}"
+            raise ModelValidationError(msg)
+        return value
 
     def decode(
         self,
         value: object,
         *,
-        backend: StorageBackend,
-        validate: bool = True,
+        backend: StorageBackend,  # noqa: ARG002 - shared decoder signature
+        parse: Literal["default", "strict", "no"] = "default",
     ) -> object:
-        """Decode a database value through this column's backend storage codec.
+        """Validate the actual driver value, including SQL NULL, without coercion here."""
 
-        JSON columns and the MariaDB native ``Boolean`` / ``DateTime`` types keep
-        their dedicated wire codecs; every other column delegates the
-        wire-to-logical conversion to pydantic. Fetch decoding is **lax** -- the
-        driver hands back a primitive (`str`/`int`) that must coerce up to the
-        logical type (`str -> datetime`, `1 -> bool`, `str -> UUID`), which strict
-        validation rejects. ``validate=False`` is the raw escape hatch.
-        """
-
-        codec = _BACKEND_CODECS[backend]
-        try:
-            if self._is_json_column():
-                return self._decode_json(value, codec=codec, validate=validate)
-            if self.storage_type_name == "Boolean":
-                decoded: object = None if value is None else self._decode_boolean(value)
-            elif self.storage_type_name == "DateTime":
-                decoded = (
-                    None
-                    if value is None
-                    else self._decode_native_datetime(value, codec)
-                )
-            else:
-                if value is None:
-                    if validate:
-                        self._coerce_null_value()
-                    return None
-                if not validate:
-                    return value
-                return self._decode_primitive(value)
-            if not validate:
-                return decoded
-            return self._validate_logical_value(decoded, fetched=True)
-        except SnekqlError:
-            raise
-        except Exception as error:
-            msg = f"invalid database value for {self._require_name()!r}"
-            raise ModelValidationError(
-                msg,
-            ) from error
+        if parse == "no":
+            return value
+        strict = True if parse == "strict" else None
+        adapters = self._adapters()
+        if adapters.json_validator is None:
+            parsed = adapters.declared.validate_python(value, strict=strict)
+        else:
+            parsed = adapters.json_validator.validate_python(
+                value, strict=strict, by_name=False, by_alias=True
+            )
+        return self._require_concrete(parsed)
 
     def encode(
         self,
         value: object,
         *,
-        backend: StorageBackend,
-        integer_sum: bool = False,
+        backend: StorageBackend,  # noqa: ARG002 - shared encoder signature
+        integer_sum: bool = False,  # noqa: ARG002 - retained for the SUM dialect hook
         write: bool = False,
     ) -> object:
-        """Encode a logical Python value through this column's backend codec.
-
-        Encoding performs only Layer 1 wire conversion (including the UTC and
-        millisecond canonicalization for timestamps); logical type validation
-        happens when the Pending Model is constructed, not here. Serialization
-        type mismatches fail without value-bearing warnings; this does not
-        reapply application value constraints to comparison bounds.
-        `integer_sum` widens only MariaDB Integer aggregate bounds; serialization
-        remains unchanged and SQLite keeps its signed-64-bit parameter limit.
-        """
+        """Dump a validated write or validate and dump a comparison operand."""
 
         binding = getattr(self.owner, "__snekql_binding__", None)
         if isinstance(binding, _OnceBinding):
-            # Declaration checks may encode literals after storage has resolved.
             binding.get(allow_reentry=True)
+        # Only the INSERT planner can omit a pending value. It is never a parameter.
+        self._require_concrete(value)
+        if not write:
+            value = self.validate_model_value(value)
+        elif (
+            self.datetime_precision is not None
+            and isinstance(value, UtcDatetime | LocalDatetime)
+            and value.datetime.microsecond % (10 ** (6 - self.datetime_precision))
+        ):
+            msg = f"DateTime({self.datetime_precision}) would lose precision"
+            raise ModelValidationError(msg)
         try:
-            if value is PENDING_GENERATION:
-                return PENDING_GENERATION
-            return self._encode_value(
-                value,
-                codec=_BACKEND_CODECS[backend],
-                integer_sum=integer_sum and backend == "mariadb",
-                write=write,
+            parameter = self._adapters().declared.dump_python(
+                value, mode="python", round_trip=True, warnings="error"
             )
-        except SnekqlError:
-            raise
-        except PydanticSerializationError:
+        except Exception:
             msg = f"invalid model value for {self._require_name()!r}"
             raise ModelValidationError(msg) from None
-        except Exception as error:
-            msg = f"invalid model value for {self._require_name()!r}"
-            raise ModelValidationError(
-                msg,
-            ) from error
+        return self._require_concrete(parameter)
 
     def validate_model_value(self, value: object) -> object:
-        """Validate a pending model value against its declared logical type."""
+        """Validate application input; SQL nullability is not a Python contract."""
 
+        if value is PENDING_GENERATION:
+            if self.is_generated:
+                return PENDING_GENERATION
+            msg = f"pending generated value for {self._require_name()!r}"
+            raise ModelValidationError(msg)
         try:
-            return self._validate_logical_value(value, fetched=False)
-        except SnekqlError:
+            parsed = self._adapters().application.validate_python(value)
+        except ModelDeclarationError:
             raise
-        except Exception as error:
+        except Exception:
             msg = f"invalid model value for {self._require_name()!r}"
-            raise ModelValidationError(
-                msg,
-            ) from error
+            raise ModelValidationError(msg) from None
+        return self._require_concrete(parsed)
 
     def _require_name(self) -> str:
         if self.name is None:
@@ -1608,8 +1635,7 @@ class Attr[
 
         frozen = getattr(self, "_snekql_metadata_frozen", False)
         if not frozen or name in (
-            "_logical_adapter_cache",
-            "_json_wire_codec_cache",
+            "_adapters_cache",
             "_is_json_cache",
             "_resolved_logical_type_cache",
             "_temporal_type_cache",
@@ -1621,52 +1647,25 @@ class Attr[
         msg = f"column metadata for {owner_name}.{column_name} is immutable: {name}"
         raise FrozenModelError(msg)
 
-    def _validate_logical_value(self, value: object, *, fetched: bool) -> object:
-        if value is PENDING_GENERATION:
-            return self._coerce_pending_generation(fetched=fetched)
-        if value is None:
-            return self._coerce_null_value()
-        value = self._coerce_int_column_bool(value)
-        try:
-            return self._logical_adapter().validate_python(value, strict=True)
-        except ValidationError:
-            msg = f"{self._require_name()!r} failed type validation"
-            raise ModelValidationError(msg) from None
-
-    def _logical_adapter(self) -> TypeAdapter[Any]:
-        cached = self._logical_adapter_cache
-        if cached is not None:
-            return cached
-        name = self._require_name()
-        owner = self.owner
-        if owner is None:
-            msg = "column descriptor is not bound"
-            raise ModelDeclarationError(msg)
-        annotation = _resolve_model_hint(owner, name)
-        # The pydantic ``Json`` marker only selects the JSON wire codec; the
-        # adapter validates and serializes the inner payload type, the same way
-        # the MariaDB native ``Json`` column (a plain ``Col[T]`` annotation) does.
-        validated_type = _complete_alias_defaults(
-            _strip_json_marker(_extract_logical_type(annotation, name))
-        )
-        adapter: TypeAdapter[Any] = TypeAdapter(cast("TypeForm[Any]", validated_type))
-        self._logical_adapter_cache = adapter
-        return adapter
+    def _adapters(self) -> _ValueAdapters:
+        if self._adapters_cache is None:
+            name = self._require_name()
+            if self.owner is None:
+                msg = "column descriptor is not bound"
+                raise ModelDeclarationError(msg)
+            hint = _resolve_model_hint(self.owner, name)
+            self._adapters_cache = _ValueAdapters.from_annotation(
+                _extract_logical_type(hint, name),
+                native_datetime=self.storage_type_name == "DateTime",
+            )
+        return self._adapters_cache
 
     def _is_json_column(self) -> bool:
-        """Whether this column uses the JSON wire codec.
-
-        True for the MariaDB native ``Json`` storage type and for any column
-        whose annotation carries the ``pydantic.Json`` marker (how a SQLite
-        ``Text()`` column opts into JSON without a native JSON storage class).
-        """
+        """Whether the annotation (not SQL storage) declares JSON input."""
 
         cached = self._is_json_cache
         if cached is not None:
             return cached
-        if self.storage_type_name == "Json":
-            self._is_json_cache = True
-            return True
         owner = self.owner
         if owner is None:
             return False
@@ -1678,89 +1677,6 @@ class Attr[
         result, _ = _json_payload_annotation(logical)
         self._is_json_cache = result
         return result
-
-    def _coerce_pending_generation(self, *, fetched: bool) -> PENDING_GENERATION:
-        if self.is_generated and not fetched:
-            return PENDING_GENERATION
-        msg = f"pending generated value for {self._require_name()!r}"
-        raise ModelValidationError(msg)
-
-    def _coerce_null_value(self) -> None:
-        if self.nullable is False:
-            msg = f"{self._require_name()!r} cannot be null"
-            raise ModelValidationError(msg)
-
-    def _decode_json(
-        self,
-        value: object,
-        *,
-        codec: _BackendCodec,
-        validate: bool,
-    ) -> object:
-        """Decode a Json column value, symmetric with :meth:`_encode_json`.
-
-        With ``validate`` the wire text is parsed *and* validated by the column's
-        logical adapter in one pass (``validate_json``), so rich annotated types
-        round-trip. With ``validate`` disabled the escape hatch keeps its meaning
-        -- a raw ``json.loads`` value, no type coercion.
-        """
-
-        if value is None:
-            if validate:
-                self._coerce_null_value()
-            return None
-        text = self._json_text(value, json_accepts_bytes=codec.json_accepts_bytes)
-        if not validate:
-            try:
-                return loads(text)
-            except JSONDecodeError as error:
-                msg = f"{self._require_name()!r} database value is not valid JSON"
-                raise ModelValidationError(msg) from error
-        try:
-            return self._json_wire_codec().decode(text)
-        except ValidationError:
-            msg = f"{self._require_name()!r} failed type validation"
-            raise ModelValidationError(msg) from None
-
-    def _json_text(self, value: object, *, json_accepts_bytes: bool) -> str:
-        """Extract raw JSON text from a backend value, before parsing.
-
-        SQLite returns JSON columns as ``str``; the MariaDB driver may hand them
-        back as ``bytes``. Backends that tolerate ``bytes`` decode it to text.
-        """
-
-        if json_accepts_bytes and isinstance(value, bytes | bytearray):
-            return value.decode()
-        if isinstance(value, str):
-            return value
-        msg = f"{self._require_name()!r} database value must be JSON text"
-        raise ModelValidationError(msg)
-
-    def _decode_primitive(self, value: object) -> object:
-        """Lax-decode a primitive-storage value into its logical type via pydantic.
-
-        The driver returns a storage primitive (`str`/`int`/`float`/`bytes`); lax
-        validation coerces it up to the annotated type (`str -> datetime`,
-        `str -> UUID`, `1 -> bool`). BLOB values may arrive as ``memoryview`` /
-        ``bytearray`` and are normalized to ``bytes`` first.
-        """
-
-        if self.storage_class == "BLOB" and isinstance(value, memoryview | bytearray):
-            value = bytes(cast("Any", value))
-        adapter = self._logical_adapter()
-        try:
-            decoded = adapter.validate_python(value)
-        except ValidationError:
-            msg = f"{self._require_name()!r} failed type validation"
-            raise ModelValidationError(msg) from None
-        if (
-            type(decoded) is date
-            and self.storage_type_name in ("Text", "LongText")
-            and value != adapter.dump_python(decoded, mode="json")
-        ):
-            msg = "noncanonical date text; migrate the stored representation"
-            raise ModelValidationError(msg)
-        return decoded
 
     def _temporal_type(
         self,
@@ -1799,10 +1715,10 @@ class Attr[
 
     def validate_temporal_declaration(self, backend: StorageBackend) -> None:
         """Reject ambiguous temporal storage before it can claim a query contract."""
+        is_json = self._is_json_column()
         logical = self._resolved_logical_type()
         if logical is None:
             return
-        is_json = self._is_json_column()
         if self.storage_type_name in ("Date", "DateTime") and (
             backend != "mariadb" or is_json
         ):
@@ -1856,211 +1772,6 @@ class Attr[
         """A server clock supplies an instant, never civil fields or a timezone identity."""
         if error := self._timestamp_declaration_error():
             raise QueryConstructionError(error)
-
-    def _decode_native_datetime(self, value: object, codec: _BackendCodec) -> object:
-        """A native DATETIME carries fields; the annotation supplies their meaning."""
-        decoded = codec.decode_datetime(value, self._require_name())
-        if self._temporal_type() is LocalDatetime:
-            return LocalDatetime(decoded.replace(tzinfo=None))
-        return UtcDatetime(decoded)
-
-    def _decode_boolean(self, value: object) -> bool:
-        if value == 0:
-            return False
-        if value == 1:
-            return True
-        msg = f"{self._require_name()!r} database value must be 0 or 1"
-        raise ModelValidationError(msg)
-
-    def _encode_value(
-        self,
-        value: object,
-        *,
-        codec: _BackendCodec,
-        integer_sum: bool = False,
-        write: bool = False,
-    ) -> object:
-        """Wire-encode a logical value (Layer 1) for a backend.
-
-        Json and Boolean encoding are backend-independent; only the ``DateTime``
-        text format and trailing suffix vary, supplied by ``codec``.
-        """
-
-        if value is None:
-            return None
-        if self._is_json_column():
-            return self._encode_json(value)
-        temporal = self._temporal_type()
-        if temporal is not None and not isinstance(value, temporal):
-            msg = "comparison or assignment value has an incompatible temporal meaning"
-            raise ModelValidationError(msg)
-        if self.storage_type_name == "Boolean":
-            return 1 if value else 0
-        if self.storage_type_name == "Decimal":
-            return self._encode_decimal(value)
-        if self.storage_type_name in ("Date", "DateTime"):
-            return self._encode_native_temporal(value, write=write)
-        return self._encode_primitive(value, codec=codec, integer_sum=integer_sum)
-
-    def _encode_native_temporal(self, value: object, *, write: bool) -> str:
-        """Enforce native bounds and exact writes without quantizing predicates."""
-        if self.storage_type_name == "Date":
-            if type(value) is not date or value.year < _NATIVE_DATE_MIN_YEAR:
-                msg = "Date requires a calendar date in the native range 1000 through 9999"
-                raise ModelValidationError(msg)
-            return value.isoformat()
-        if not isinstance(value, UtcDatetime | LocalDatetime):
-            msg = "DateTime requires a UtcDatetime or LocalDatetime value"
-            raise ModelValidationError(msg)
-        if value.datetime.year < _NATIVE_DATE_MIN_YEAR:
-            msg = "DateTime requires a year in the native range 1000 through 9999"
-            raise ModelValidationError(msg)
-        precision = self.datetime_precision
-        if precision is None:
-            msg = "DateTime lost its precision metadata"
-            raise ModelValidationError(msg)
-        if write and value.datetime.microsecond % (10 ** (6 - precision)):
-            msg = f"DateTime({precision}) cannot store this value without losing precision"
-            raise ModelValidationError(msg)
-        return value.datetime.replace(tzinfo=None).isoformat(
-            sep=" ", timespec="microseconds"
-        )
-
-    def _encode_decimal(self, value: object) -> Decimal:
-        """Reject DECIMAL values that cannot be stored without numeric change."""
-
-        decimal_value = cast("Decimal", value)
-        precision = self.decimal_precision
-        scale = self.decimal_scale
-        if precision is None or scale is None:
-            msg = f"{self._require_name()!r} is missing decimal precision metadata"
-            raise ModelValidationError(msg)
-        if not decimal_value.is_finite():
-            msg = f"{self._require_name()!r} non-finite decimal values cannot be stored"
-            raise ModelValidationError(msg)
-        if decimal_value == 0:
-            return decimal_value
-        decimal_tuple = decimal_value.as_tuple()
-        exponent = decimal_tuple.exponent
-        if not isinstance(exponent, int):
-            msg = f"{self._require_name()!r} non-finite decimal values cannot be stored"
-            raise ModelValidationError(msg)
-        integer_digits = max(decimal_value.adjusted() + 1, 0)
-        # Trailing coefficient zeros do not require fractional storage. Count
-        # them without normalize(), which can discard nonzero digits by rounding.
-        significant_digits = len(decimal_tuple.digits)
-        while decimal_tuple.digits[significant_digits - 1] == 0:
-            significant_digits -= 1
-            exponent += 1
-        fractional_digits = max(-exponent, 0)
-        if integer_digits > precision - scale or fractional_digits > scale:
-            msg = (
-                f"{self._require_name()!r} decimal value does not fit "
-                f"DECIMAL({precision}, {scale})"
-            )
-            raise ModelValidationError(msg)
-        return decimal_value
-
-    def _encode_primitive(
-        self,
-        value: object,
-        *,
-        codec: _BackendCodec,
-        integer_sum: bool = False,
-    ) -> object:
-        """Wire-encode a primitive-storage value through pydantic serialization.
-
-        ``mode="json"`` turns datetimes/UUIDs into bare strings and passes
-        ints/floats/bools through; BLOB storage uses ``mode="python"`` because
-        json-mode would base64- or utf-8-mangle raw bytes.
-        """
-
-        adapter = self._logical_adapter()
-        if self.storage_class == "BLOB":
-            encoded = adapter.dump_python(value, mode="python", warnings="error")
-            if isinstance(encoded, UUID):
-                encoded = encoded.bytes
-            if (
-                codec.max_blob_bytes is not None
-                and isinstance(encoded, bytes | bytearray)
-                and len(encoded) > codec.max_blob_bytes
-            ):
-                msg = (
-                    f"{self._require_name()!r} binary value exceeds the "
-                    f"{codec.max_blob_bytes}-byte limit for this backend"
-                )
-                raise ModelValidationError(msg)
-            return encoded
-        # pydantic serializes a datetime's UTC offset only to whole-minute
-        # resolution; a sub-minute offset (historical LMT zones, e.g. +03:06:52)
-        # would be truncated and silently shift the stored instant. Refuse it
-        # rather than corrupt it -- whole-minute offsets and naive values pass.
-        if isinstance(value, datetime):
-            offset = value.utcoffset()
-            if offset is not None and offset % timedelta(minutes=1):
-                msg = (
-                    f"{self._require_name()!r} datetime has a sub-minute UTC "
-                    f"offset ({offset}) that ISO-text serialization cannot store "
-                    f"without shifting the instant"
-                )
-                raise ModelValidationError(msg)
-        encoded = adapter.dump_python(value, mode="json", warnings="error")
-        # Reject values no backend can store losslessly before they reach the
-        # driver: non-finite floats (``nan`` silently becomes ``NULL`` in SQLite
-        # and MariaDB DOUBLE refuses them outright) and integers outside the
-        # signed 64-bit range (the SQLite driver raises a raw ``OverflowError``).
-        if isinstance(encoded, float) and not isfinite(encoded):
-            msg = f"{self._require_name()!r} non-finite float values cannot be stored"
-            raise ModelValidationError(msg)
-        if (
-            self.storage_type_name == "Integer"
-            and type(encoded) is int
-            and not integer_sum
-            and not (_INT64_MIN <= encoded <= _INT64_MAX)
-        ):
-            msg = f"{self._require_name()!r} integer value exceeds the 64-bit range"
-            raise ModelValidationError(msg)
-        # Preserve the legacy Text codec ceiling. Explicit larger VARCHAR
-        # capacities and LongText use the server's strict-mode storage checks;
-        # neither is constrained by the old 255-character VARCHAR default.
-        if (
-            self.storage_type_name == "Text"
-            and codec.max_text_chars is not None
-            and (self.text_length is None or self.text_length <= codec.max_text_chars)
-            and isinstance(encoded, str)
-            and len(encoded) > codec.max_text_chars
-        ):
-            msg = (
-                f"{self._require_name()!r} text value exceeds the "
-                f"{codec.max_text_chars}-character limit for this backend"
-            )
-            raise ModelValidationError(msg)
-        return encoded
-
-    def _encode_json(self, value: object) -> str:
-        """Serialize a Json column value through its logical pydantic adapter.
-
-        Using the same ``TypeAdapter(T)`` that drives validation makes the codec
-        symmetric: any annotation pydantic can validate it can also serialize
-        (``datetime``, pydantic models, ``list[Model]``, ...), and native
-        ``dict``/``list``/primitive payloads still emit the compact, byte-stable
-        text the stdlib ``json`` writer produced before. Use round-trip mode
-        only for nested ``Json``; it otherwise changes persisted payloads by
-        omitting computed fields and altering custom serializer behavior.
-        """
-
-        try:
-            return self._json_wire_codec().encode(value)
-        except PydanticSerializationError:
-            msg = f"{self._require_name()!r} is not JSON serializable"
-            raise ModelValidationError(msg) from None
-
-    def _json_wire_codec(self) -> JsonWireCodec:
-        codec = self._json_wire_codec_cache
-        if codec is None:
-            codec = JsonWireCodec.from_adapter(self._logical_adapter())
-            self._json_wire_codec_cache = codec
-        return codec
 
     @overload
     def like(
@@ -2149,7 +1860,7 @@ class Attr[
     def _resolved_logical_type(self) -> object | None:
         """Resolve this column's logical (annotation) type, or ``None`` if unknown.
 
-        Mirrors :meth:`_logical_adapter`'s resolution but returns the type object
+        Mirrors :meth:`_adapters` resolution but returns the type object
         (with the ``pydantic.Json`` marker stripped) rather than a validator, so
         the nullability/numeric gates can inspect it. Resolution can legitimately
         fail before a model's declaring scope is fully populated (forward refs);
@@ -2178,9 +1889,17 @@ class Attr[
             self._resolved_logical_type_cache = (logical, None)
         return logical
 
+    def _has_non_native_decimal(self, cores: list[object]) -> bool:
+        # MariaDB's native DECIMAL also has the coarse storage class TEXT.
+        return self.storage_type_name != "Decimal" and _contains_decimal(cores)
+
     def _require_ordering(self) -> None:
         logical = self._resolved_logical_type()
-        if logical is not None and ZonedDatetime in _annotation_core_types(logical):
+        cores = _annotation_core_types(logical) if logical is not None else []
+        if self._has_non_native_decimal(cores):
+            msg = "Decimal ordering and ranges require native Decimal storage"
+            raise QueryConstructionError(msg)
+        if ZonedDatetime in cores:
             msg = "ZonedDatetime columns do not support ordering or range predicates"
             raise QueryConstructionError(msg)
 
@@ -2210,12 +1929,12 @@ class Attr[
         return ValueExpression(
             column=self,
             owner=cast("type[OwnerT]", owner),
-            nullable=self.nullable,
+            nullable=_annotation_admits_none(logical) is not False,
             value_type=value_type,
         )
 
     def _logical_is_numeric(self) -> bool | None:
-        """Whether the logical type is numeric (``int``/``float``, not ``bool``).
+        """Whether the column supports numeric aggregation, including native Decimal.
 
         ``None`` when the type cannot be resolved. ``bool`` is excluded even though
         it subclasses ``int``: summing/averaging a boolean column is not a boolean.
@@ -2228,36 +1947,21 @@ class Attr[
         if logical is None:
             return None
         cores = _annotation_core_types(logical)
-        result = bool(cores) and all(
-            isinstance(core, type)
-            and issubclass(core, (Decimal, int, float))
-            and not issubclass(core, bool)
-            for core in cores
+        result = (
+            bool(cores)
+            and not self._has_non_native_decimal(cores)
+            and all(
+                isinstance(core, type)
+                and issubclass(core, (Decimal, int, float))
+                and not issubclass(core, bool)
+                for core in cores
+            )
         )
         # Only the resolved annotation cache proves this answer is stable.
         # Unbound/forward declarations must retry; aliases retain source meaning.
         if self._resolved_logical_type_cache is not None:
             self._resolved_logical_type_cache = (logical, result)
         return result
-
-    def _coerce_int_column_bool(self, value: object) -> object:
-        """Coerce a ``bool`` to ``int`` for an integer-logical column.
-
-        ``bool`` is a structural subtype of ``int``, so a boolean type-checks
-        where an ``int`` column is expected; pydantic strict-``int`` validation
-        then rejects it. Coercing here makes the runtime accept what the type
-        already admits, for ``int``-logical columns only (a ``Col[bool]`` keeps a
-        ``bool`` logical type and is left untouched).
-        """
-
-        if type(value) is not bool:
-            return value
-        logical = self._resolved_logical_type()
-        if logical is None:
-            return value
-        if _annotation_core_types(logical) == [int]:
-            return int(value)
-        return value
 
     def count(self) -> Aggregate[OwnerT, int, int, FamilyT]:
         """Aggregate this column as ``COUNT(col)`` (counts non-NULL values)."""
@@ -2626,7 +2330,9 @@ class _DeferredFKAttr(FKAttr[Any, Any, Any, Any, Any, Any]):
         target: Callable[[], object],
         *,
         default: object,
-        nullable: bool | None,
+        default_factory: Callable[[], object] | EllipsisType,
+        server_default: object,
+        nullable: bool | EllipsisType,
         on_delete: ReferentialAction | None,
         on_update: ReferentialAction | None,
         primary_key: bool,
@@ -2643,6 +2349,8 @@ class _DeferredFKAttr(FKAttr[Any, Any, Any, Any, Any, Any]):
             storage_class=None,
             storage_type_name=None,
             default=default,
+            default_factory=default_factory,
+            server_default=server_default,
             nullable=nullable,
             on_delete=on_delete,
             on_update=on_update,
@@ -2742,57 +2450,3 @@ def column_admits_none(column: Attr[Any, Any, Any, Any, Any]) -> bool | None:
     except ModelDeclarationError, NameError, TypeError:
         return None
     return _annotation_admits_none(logical)
-
-
-def _decode_unreachable_sqlite_datetime(_value: object, name: str) -> datetime:
-    """SQLite has no DateTime storage type; this codec path is unreachable."""
-
-    msg = f"SQLite has no DateTime storage type for {name!r}"
-    raise ModelValidationError(msg)
-
-
-def _decode_mariadb_datetime(value: object, name: str) -> datetime:
-    """The MariaDB driver returns DATETIME columns as ``datetime`` (or text).
-
-    UTC is an intermediate tag for timezone-free driver fields. The column's
-    logical annotation then selects a UTC instant or unchanged local civil fields;
-    native storage alone does not establish their meaning.
-    """
-
-    if isinstance(value, datetime):
-        if value.tzinfo is None:
-            return value.replace(tzinfo=UTC)
-        return value
-    if not isinstance(value, str):
-        msg = f"{name!r} database value must be a datetime"
-        raise ModelValidationError(msg)
-    try:
-        parsed = datetime.fromisoformat(value.replace(" ", "T"))
-    except ValueError:
-        msg = f"{name!r} timestamp is not valid MariaDB text"
-        raise ModelValidationError(msg) from None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed
-
-
-_SQLITE_CODEC = _BackendCodec(
-    decode_datetime=_decode_unreachable_sqlite_datetime,
-    json_accepts_bytes=False,
-    # SQLite TEXT/BLOB share a single ~1 GB limit far above any practical row;
-    # treat them as unbounded here.
-    max_text_chars=None,
-    max_blob_bytes=None,
-)
-_MARIADB_CODEC = _BackendCodec(
-    decode_datetime=_decode_mariadb_datetime,
-    json_accepts_bytes=True,
-    # Legacy Text defaults to VARCHAR(255); explicit larger capacities bypass
-    # this ceiling. LongText/JSON have server-enforced limits; Blob is 65535 bytes.
-    max_text_chars=255,
-    max_blob_bytes=65535,
-)
-_BACKEND_CODECS: dict[StorageBackend, _BackendCodec] = {
-    "sqlite": _SQLITE_CODEC,
-    "mariadb": _MARIADB_CODEC,
-}

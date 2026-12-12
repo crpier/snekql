@@ -1,9 +1,10 @@
 """Callable self targets through native statements and materialization."""
 
 from collections.abc import AsyncGenerator
-from typing import ClassVar, assert_type
+from typing import Annotated, ClassVar, assert_type
 from uuid import UUID
 
+from pydantic import PlainSerializer
 from snektest import assert_eq, assert_raises, fixture, load_fixture, test
 
 from snekql import sqlite
@@ -88,13 +89,18 @@ async def aliased_reference_keeps_its_decoder() -> None:
     assert_eq(rows, [1])
 
 
+UUIDBytes = Annotated[
+    UUID, PlainSerializer(lambda value: value.bytes, return_type=bytes)
+]
+
+
 class UuidAccount[S = sqlite.Pending](sqlite.Model[S]):
     """A logical UUID key with backend-specific physical storage."""
 
     __row_type__: ClassVar[sqlite.ReadType[UuidAccount[sqlite.Row]]]
 
-    account_id: sqlite.Col[UUID] = sqlite.Blob(primary_key=True)
-    manager_id: sqlite.FKCol[UuidAccount, UUID | None] = sqlite.ForeignKey(
+    account_id: sqlite.Col[UUIDBytes] = sqlite.Blob(primary_key=True)
+    manager_id: sqlite.FKCol[UuidAccount, UUIDBytes | None] = sqlite.ForeignKey(
         lambda: UuidAccount.account_id, default=None
     )
 

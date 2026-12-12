@@ -19,7 +19,7 @@ class Expanded[S = sqlite.Pending](sqlite.Model[S]):
     id: sqlite.GenCol[int] = sqlite.Integer(
         primary_key=True, auto_increment=True, default=sqlite.PENDING_GENERATION
     )
-    is_admin: sqlite.Col[bool] = sqlite.Integer()
+    is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
     role: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
 
@@ -31,7 +31,7 @@ class Contracted[S = sqlite.Pending](sqlite.Model[S]):
     id: sqlite.GenCol[int] = sqlite.Integer(
         primary_key=True, auto_increment=True, default=sqlite.PENDING_GENERATION
     )
-    role: sqlite.Col[str] = sqlite.Text()
+    role: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 @test(mark="fast")
@@ -208,7 +208,7 @@ class Original[S = sqlite.Pending](sqlite.Model[S]):
     id: sqlite.GenCol[int] = sqlite.Integer(
         primary_key=True, auto_increment=True, default=sqlite.PENDING_GENERATION
     )
-    is_admin: sqlite.Col[bool] = sqlite.Integer()
+    is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
 
 @test(mark="medium")
@@ -272,7 +272,7 @@ class KeyedBefore[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "keyed"
     __row_type__: ClassVar[sqlite.ReadType[KeyedBefore[sqlite.Row]]]
     key: sqlite.Col[str] = sqlite.Text(primary_key=True)
-    old: sqlite.Col[bool] = sqlite.Integer()
+    old: sqlite.Col[bool] = sqlite.Integer(nullable=False)
     value: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
 
@@ -282,7 +282,7 @@ class KeyedAfter[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "keyed"
     __row_type__: ClassVar[sqlite.ReadType[KeyedAfter[sqlite.Row]]]
     key: sqlite.Col[str] = sqlite.Text(primary_key=True)
-    value: sqlite.Col[str] = sqlite.Text()
+    value: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 @test(mark="medium")

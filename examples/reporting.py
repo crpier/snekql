@@ -134,7 +134,7 @@ if TYPE_CHECKING:
 
     def ranking_query() -> sqlite.RawStatement[RankedScore]:
         """A helper preserves both the backend and named row contract."""
-        return sqlite.raw(RANKING_SQL, validate=RankedScore)
+        return sqlite.raw(RANKING_SQL, result=RankedScore)
 
     async def check_sqlite_reports(transaction: sqlite.Transaction) -> None:
         """Every recipe infers its declared row type through public consumption."""
@@ -144,22 +144,20 @@ if TYPE_CHECKING:
                 sqlite.raw(
                     CATEGORY_SQLITE,
                     params={"root_id": 1, "max_depth": 2},
-                    validate=CategoryVisit,
+                    result=CategoryVisit,
                 )
             ),
             list[CategoryVisit],
         )
         assert_type(
-            await transaction.fetch_all(
-                sqlite.raw(COMBINED_SQL, validate=EventIdentity)
-            ),
+            await transaction.fetch_all(sqlite.raw(COMBINED_SQL, result=EventIdentity)),
             list[EventIdentity],
         )
 
     async def check_mariadb_reports(transaction: mariadb.Transaction) -> None:
         """The same contracts do not erase a statement's backend identity."""
         assert_type(
-            await transaction.fetch_all(mariadb.raw(RANKING_SQL, validate=RankedScore)),
+            await transaction.fetch_all(mariadb.raw(RANKING_SQL, result=RankedScore)),
             list[RankedScore],
         )
         assert_type(
@@ -167,14 +165,14 @@ if TYPE_CHECKING:
                 mariadb.raw(
                     CATEGORY_MARIADB,
                     params={"root_id": 1, "max_depth": 2},
-                    validate=CategoryVisit,
+                    result=CategoryVisit,
                 )
             ),
             list[CategoryVisit],
         )
         assert_type(
             await transaction.fetch_all(
-                mariadb.raw(COMBINED_SQL, validate=EventIdentity)
+                mariadb.raw(COMBINED_SQL, result=EventIdentity)
             ),
             list[EventIdentity],
         )

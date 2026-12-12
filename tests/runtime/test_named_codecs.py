@@ -1,10 +1,10 @@
 """Named results consume decoded logical values, not database wire values."""
 
 from collections.abc import AsyncGenerator
-from typing import ClassVar, assert_type
+from typing import Annotated, ClassVar, assert_type
 from uuid import UUID
 
-from pydantic import BaseModel, Json
+from pydantic import BaseModel, Json, PlainSerializer
 from snektest import assert_eq, assert_raises, fixture, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -16,7 +16,9 @@ class LocalDocument[S = sqlite.Pending](sqlite.Model[S]):
 
     __row_type__: ClassVar[sqlite.ReadType[LocalDocument[sqlite.Row]]]
 
-    id: LocalDocument.Col[UUID] = sqlite.Text(primary_key=True)
+    id: LocalDocument.Col[Annotated[UUID, PlainSerializer(str, return_type=str)]] = (
+        sqlite.Text(primary_key=True)
+    )
     payload: LocalDocument.Col[Json[list[int]]] = sqlite.Text()
 
 
@@ -25,8 +27,10 @@ class MariaDocument[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[MariaDocument[mariadb.Row]]]
 
-    id: MariaDocument.Col[UUID] = mariadb.Uuid(primary_key=True)
-    payload: MariaDocument.JsonCol[list[int]] = mariadb.Json()
+    id: MariaDocument.Col[Annotated[UUID, PlainSerializer(str, return_type=str)]] = (
+        mariadb.Uuid(primary_key=True)
+    )
+    payload: MariaDocument.JsonCol[Json[list[int]]] = mariadb.Json()
 
 
 class DocumentResult(BaseModel):
@@ -176,5 +180,11 @@ async def opaque_expression_still_checks_named_result_type() -> None:
     )
 
     async with database.transaction() as transaction:
-        with assert_raises(mariadb.ModelValidationError):
-            await transaction.fetch_all(query, validate=False)
+        with assert_raises(mariadb.ResultValidationError):
+            await transaction.fetch_all(query, parse="strict")
+        driver_rows = await transaction.fetch_all(
+            mariadb.raw(
+                "SELECT JSON_EXTRACT(payload, '$[0]') AS value FROM maria_document"
+            )
+        )
+        assert_eq(await transaction.fetch_all(query, parse="no"), driver_rows)

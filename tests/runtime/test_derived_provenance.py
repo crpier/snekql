@@ -115,27 +115,19 @@ async def sqlite_nested_union_applies_only_final_result_validation(
             else:
                 typed_rows = await transaction.fetch_all(query)
             assert_type(typed_rows, list[FinalNumber])
-            rows = typed_rows
-        elif consumption == "streamed":
-            async with transaction.fetch_chunks(
-                query, size=1, validate=False
-            ) as stream:
+            assert_eq(
+                [row.value for row in typed_rows],
+                [None, None] if scalar_match == "empty" else [121, 121],
+            )
+            return
+        if consumption == "streamed":
+            async with transaction.fetch_chunks(query, size=1, parse="no") as stream:
                 rows = [row async for chunk in stream for row in chunk]
         else:
-            rows = await transaction.fetch_all(query, validate=False)
+            rows = await transaction.fetch_all(query, parse="no")
 
-    decoded_values: list[int | None] = []
-    for row in rows:
-        assert isinstance(row, FinalNumber)
-        decoded_values.append(row.value)
-    assert_eq(
-        decoded_values,
-        [None, None]
-        if scalar_match == "empty"
-        else [121, 121]
-        if validation == "validated"
-        else [111, 111],
-    )
+    assert_type(rows, list[sqlite.Unparsed[FinalNumber]])
+    assert_eq(rows, [{"value": None if scalar_match == "empty" else 11}] * 2)
 
 
 @test(
@@ -180,24 +172,16 @@ async def mariadb_nested_union_applies_only_final_result_validation(
             else:
                 typed_rows = await transaction.fetch_all(query)
             assert_type(typed_rows, list[FinalNumber])
-            rows = typed_rows
-        elif consumption == "streamed":
-            async with transaction.fetch_chunks(
-                query, size=1, validate=False
-            ) as stream:
+            assert_eq(
+                [row.value for row in typed_rows],
+                [None, None] if scalar_match == "empty" else [121, 121],
+            )
+            return
+        if consumption == "streamed":
+            async with transaction.fetch_chunks(query, size=1, parse="no") as stream:
                 rows = [row async for chunk in stream for row in chunk]
         else:
-            rows = await transaction.fetch_all(query, validate=False)
+            rows = await transaction.fetch_all(query, parse="no")
 
-    decoded_values: list[int | None] = []
-    for row in rows:
-        assert isinstance(row, FinalNumber)
-        decoded_values.append(row.value)
-    assert_eq(
-        decoded_values,
-        [None, None]
-        if scalar_match == "empty"
-        else [121, 121]
-        if validation == "validated"
-        else [111, 111],
-    )
+    assert_type(rows, list[mariadb.Unparsed[FinalNumber]])
+    assert_eq(rows, [{"value": None if scalar_match == "empty" else 11}] * 2)

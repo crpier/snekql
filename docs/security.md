@@ -21,12 +21,11 @@ between **SQL structure** and **data** in its built-in structured APIs.
 - Omit bound values from default query logging and execution-error rendering,
   including chained driver messages and exception notes. Keep classified failure
   evidence available through `error.failure`.
-- Reject primitive/JSON serialization type mismatches without value-bearing
-  serializer warnings or chained errors. This does not reapply stored-value
-  constraints to comparison bounds.
-- Omit invalid values from built-in model validation errors, including native
-  timestamp parser causes on mismatched legacy columns. Typed JSON extraction
-  errors must not disclose either the bound path or the stored value.
+- Keep values and validator messages out of default model and result errors.
+  A comparison value is subject to its operand's Pydantic constraints.
+  Serialization is not a second storage validation pass; driver binding
+  and database constraints can still fail. Typed JSON extraction errors
+  must not disclose either the bound path or the stored value.
 - Do not forward MariaDB cursor server-warning text through Python warnings.
   Server diagnostics can contain values. This does not disable unrelated Python
   warnings or package advisory warnings.

@@ -5,7 +5,7 @@ a timezone from the host or change a civil time into an instant.
 
 | Meaning | Logical type | SQLite | MariaDB |
 | --- | --- | --- | --- |
-| Calendar date | Python `date` | `Text()` | `Date()` |
+| Calendar date | Python `date` | `Text()` with an [ISO serializer](storage.md#dates-and-datetimes) | `Date()` |
 | Absolute instant | `UtcDatetime` | `Text()` | `DateTime()` |
 | Local civil datetime | `LocalDatetime` | `Text()` | `DateTime()` |
 | Resolved instant and exact timezone identity | `ZonedDatetime` | `Text()` | `Text()` |
@@ -50,25 +50,24 @@ membership are supported; chronological ordering, ranges, MIN, and MAX are not.
 It is not a recurrence or future scheduling policy.
 
 Invalid construction raises `DatetimeError`, or its `ZonedDatetimeError` subclass.
-Models translate validation failures to `ModelValidationError`. Model inputs and
-query bounds require the actual value classes, not bare datetimes or strings.
-Public Pydantic adapters serialize canonical JSON and decode canonical wire text;
-strict Python validation requires an instance of the class.
-
-Bare `datetime` and Pydantic `AwareDatetime` temporal columns are rejected.
-An explicit custom text codec marked `OrderPreserving` remains an application
-extension whose correctness the application must establish. JSON payloads can
-still contain ordinary datetimes; they do not acquire temporal-column semantics.
+Invalid model inputs raise `ModelValidationError`; a value that fails on a
+parsed read raises `ResultValidationError`. Use the explicit value classes for
+model inputs and query bounds. Do not rely on the driver or the storage name
+to infer UTC, or on arbitrary datetime strings sorting chronologically.
+Datetimes inside a JSON payload do not acquire temporal-column semantics.
 
 ## Declare columns
 
-Inside the corresponding model class:
+Inside the corresponding model class, using the
+[DateText annotation](storage.md#dates-and-datetimes):
 
 ```python
 # SQLite
-birthday: sqlite.Col[date] = sqlite.Text()
+birthday: sqlite.Col[DateText] = sqlite.Text()
 occurred_at: sqlite.GenCol[sqlite.UtcDatetime] = sqlite.Text(
-    default=sqlite.CurrentTimestamp,
+    nullable=False,
+    default=sqlite.PENDING_GENERATION,
+    server_default=sqlite.CurrentTimestamp,
 )
 opens_at: sqlite.Col[sqlite.LocalDatetime] = sqlite.Text()
 appointment: sqlite.Col[sqlite.ZonedDatetime] = sqlite.Text()
@@ -76,17 +75,19 @@ appointment: sqlite.Col[sqlite.ZonedDatetime] = sqlite.Text()
 # MariaDB
 birthday: mariadb.Col[date] = mariadb.Date()
 occurred_at: mariadb.GenCol[mariadb.UtcDatetime] = mariadb.DateTime(
-    default=mariadb.CurrentTimestamp,
+    nullable=False,
+    default=mariadb.PENDING_GENERATION,
+    server_default=mariadb.CurrentTimestamp,
 )
 opens_at: mariadb.Col[mariadb.LocalDatetime] = mariadb.DateTime()
 appointment: mariadb.Col[mariadb.ZonedDatetime] = mariadb.Text()
 ```
 
 Native `DateTime(precision=6)` is the default. Integer precision 0 through 6 is
-supported and checked by scaffold/verification. UTC values use timezone-free UTC
-fields on the native wire; local values use unchanged civil fields. Native DATE
-and DATETIME bindings require years 1000 through 9999. SQLite text does not inherit
-that lower bound.
+supported and checked by scaffold/verification. MariaDB DATETIME has no zone
+field. Keep managed sessions at UTC and verify that the chosen representation
+preserves the intended meaning. Native DATE and DATETIME have a lower year
+bound of 1000 that SQLite text does not share.
 
 One column has one temporal meaning, optionally nullable; mixed temporal unions
 are rejected. UTC and local values are distinct comparison domains, including aliases, CTEs,
@@ -103,9 +104,11 @@ including zero-padded years below 1000:
 - Local: `2026-10-01T09:00:00.123456`.
 - Zoned: the existing versioned instant-plus-zone representation.
 
-A `DateTime(precision=3)` write accepts `.123000` but rejects `.123456` before driver
-I/O. There is no implicit rounding or truncation. Apply any rounding deliberately
-in application code.
+A `DateTime(precision=3)` column can represent `.123000` but not `.123456`.
+For `UtcDatetime` and `LocalDatetime` writes to native `DateTime`, snekql
+rejects excess fractional digits before binding. Choose the necessary precision
+or round explicitly in your application. This narrow check does not guarantee
+lossless writes for other types, raw SQL or mismatched live schemas.
 
 Predicates retain full precision even against a lower-precision column.
 Changing `>= .123456` to `>= .123000` would return different rows:
@@ -115,8 +118,8 @@ cutoff = sqlite.UtcDatetime(datetime(2026, 10, 1, 12, 0, 0, 123456, tzinfo=UTC))
 query = sqlite.select(Event).where(Event.occurred_at.gte(cutoff))
 ```
 
-Canonical text readers reject alternate representations rather than hide SQL
-comparison differences. Decoder tolerance cannot repair mixed-format queries.
+Use a single representation when comparing text in SQL. Successful parsing
+cannot repair mixed-format queries.
 
 ## Database clocks
 
@@ -145,7 +148,7 @@ and application rollout before resuming comparison queries.
    six-digit format. A legacy `.123Z` incorrectly matches `>= .123456Z`; the correct
    `.123000Z` does not. Mixed-version reads are not a compatibility strategy.
 3. Widen native `DATETIME(3)` to `DATETIME(6)`, or explicitly retain
-   `DateTime(precision=3)` and its exact-write constraint. Widening cannot recover
+   `DateTime(precision=3)` and enforce millisecond precision. Widening cannot recover
    digits discarded by older writes.
 4. Canonicalize civil text deliberately. Validate range and complete dates before
    moving text into native DATE. Zero dates are not Python dates.

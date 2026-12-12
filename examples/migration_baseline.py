@@ -44,7 +44,7 @@ class SQLiteAccount[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "baseline_account"
 
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    balance: sqlite.Col[int] = sqlite.Integer()
+    balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
 
 class MariaDBAccount[S = mariadb.Pending](mariadb.Model[S]):
@@ -52,7 +52,7 @@ class MariaDBAccount[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "baseline_account"
 
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    balance: mariadb.Col[int] = mariadb.Integer()
+    balance: mariadb.Col[int] = mariadb.Integer(nullable=False)
 
 
 class BaselineReviewError(sqlite.MigrationError):

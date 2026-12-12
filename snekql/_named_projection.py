@@ -8,7 +8,12 @@ lazy from pydantic import BaseModel
 
 lazy from snekql._output_domain import output_domain
 lazy from snekql._output_label import _OutputLabel
-lazy from snekql.errors import ModelValidationError, QueryConstructionError
+lazy from snekql.errors import (
+    ParseMode,
+    QueryCompilationError,
+    QueryConstructionError,
+    _InvalidValueError,
+)
 lazy from snekql.storage import (
     _annotation_admits_none,
     _unwrap_annotated,
@@ -80,22 +85,23 @@ class NamedProjection:
             msg = "projection binding is incompatible with its result field"
             raise QueryConstructionError(msg)
 
-    def materialize(self, values: tuple[object, ...]) -> BaseModel:
-        """Validate decoded logical values without implicit type coercion."""
+    def materialize(self, values: tuple[object, ...], *, parse: ParseMode) -> object:
+        """Validate logical values by name, or expose the original raw slots."""
         if len(values) != len(self.labels):
             msg = "named result width does not match its contract"
-            raise ModelValidationError(msg)
+            raise QueryCompilationError(msg)
+        mapping = dict(zip(self.labels, values, strict=True))
+        if parse == "no":
+            return mapping
         try:
             row = self.result_type.model_validate(
-                dict(zip(self.labels, values, strict=True)),
-                strict=True,
+                mapping,
+                strict=True if parse == "strict" else None,
                 by_alias=False,
                 by_name=True,
             )
-        except Exception:
-            msg = "named result failed contract validation"
-            raise ModelValidationError(msg) from None
+        except Exception as error:
+            raise _InvalidValueError(error, labels=self.labels) from None
         if not isinstance(row, self.result_type):
-            msg = "named result validator did not return its declared model"
-            raise ModelValidationError(msg)
+            raise _InvalidValueError(TypeError())
         return row

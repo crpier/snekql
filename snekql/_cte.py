@@ -12,7 +12,7 @@ lazy from snekql._output_label import _NullExtendedLabel, _OutputLabel
 lazy from snekql._output_layout import OutputLayout, OutputSlot, build_output_layout
 lazy from snekql._query_state import SelectState
 lazy from snekql._value_expression import ExpressionMethods, ValueExpression
-lazy from snekql.errors import QueryConstructionError
+lazy from snekql.errors import ParseMode, QueryConstructionError
 lazy from snekql.expressions import (
     Aggregate,
     Comparable,
@@ -66,11 +66,16 @@ class _CteDefinition:
     recursive_step: SelectState | None = None
     recursive_seed: _CteDefinition | None = None
     is_recursive_seed: bool = False
+    compound_right: SelectState | None = None
 
     layout: OutputLayout = field(init=False)
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "layout", build_output_layout(self.state))
+        object.__setattr__(
+            self,
+            "layout",
+            build_output_layout(self.state, self.recursive_step or self.compound_right),
+        )
 
     @property
     def presence_name(self) -> str:
@@ -138,17 +143,17 @@ class _CteOutput[OwnerT: Table[Any], T, CompareT, FamilyT = Any](
 
     def __decode__(self, raw: object) -> T:
         return self.__decode_with_policy__(
-            raw, backend=require_model_backend(self.relation), validate=True
+            raw, backend=require_model_backend(self.relation), parse="default"
         )
 
     def __decode_with_policy__(
-        self, raw: object, *, backend: StorageBackend, validate: bool
+        self, raw: object, *, backend: StorageBackend, parse: ParseMode
     ) -> T:
         slot = self.__output_slot__()
         if backend != slot.backend:
             msg = "CTE output decode backend differs from its definition"
             raise QueryConstructionError(msg)
-        return cast("T", slot.decode(raw, validate=validate))
+        return cast("T", slot.decode(raw, parse=parse))
 
     def __output_slot__(self) -> OutputSlot:
         return self.relation.definition.layout.slots[self.position]

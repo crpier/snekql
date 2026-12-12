@@ -41,20 +41,20 @@ async def main() -> None:
     async with await sqlite.Database.initialize(database=":memory:") as database:
         async with database.transaction() as transaction:
             rankings = await transaction.fetch_all(
-                sqlite.raw(RANKING_SQL, validate=RankedScore)
+                sqlite.raw(RANKING_SQL, result=RankedScore)
             )
             visits = await transaction.fetch_all(
                 sqlite.raw(
                     CATEGORY_SQLITE,
                     params={"root_id": 1, "max_depth": 2},
-                    validate=CategoryVisit,
+                    result=CategoryVisit,
                 )
             )
             repeated = await transaction.fetch_all(
-                sqlite.raw(COMBINED_SQL, validate=EventIdentity)
+                sqlite.raw(COMBINED_SQL, result=EventIdentity)
             )
             distinct = await transaction.fetch_all(
-                sqlite.raw(DISTINCT_SQL, validate=EventIdentity)
+                sqlite.raw(DISTINCT_SQL, result=EventIdentity)
             )
 
     assert_type(rankings, list[RankedScore])
@@ -80,7 +80,7 @@ def category_report(
     return mariadb.raw(
         CATEGORY_MARIADB,
         params={"root_id": root_id, "max_depth": max_depth},
-        validate=CategoryVisit,
+        result=CategoryVisit,
     )
 
 
@@ -143,10 +143,10 @@ cross-backend text collation differences.
 
 ## Contracts and limits
 
-All three result models use strict validation and forbid extra fields. Raw uses
-ordinary Pydantic contract policy, unlike named builder projections' mandatory
-strict validation. Raw does not infer table-column codecs. Encode UUIDs, dates,
-and other non-native values deliberately when adapting these recipes.
+All three result models use strict validation and forbid extra fields. With
+`result=`, Pydantic parses the complete driver row, not values from model columns.
+For example, use `Json[Payload]` for JSON text in a raw result, but `Payload`
+in a builder projection of an already parsed JSON column.
 
 `RawStatement[Result]` keeps helper return types and backend identity. The examples
 include positive ty assertions for both backends and a negative cross-backend

@@ -51,7 +51,7 @@ class User[State = sqlite.Pending](sqlite.Model[State]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text()
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 MIGRATIONS = {
@@ -86,7 +86,10 @@ asyncio.run(main())
 </details>
 
 The model describes the Python values and database columns. The migration creates
-the table. Opening a connection does **not** create or change your schema.
+the table. Ordinary columns allow SQL NULL by default; `nullable=False` matches
+the migration's `NOT NULL`. A Python `default` supplies an omitted argument;
+`server_default` describes what happens when SQL omits the column. Opening a
+connection does **not** create or change your schema.
 
 The [getting-started guide](docs/getting-started.md) walks through each part,
 including why the model has `Pending` and `Row` states.
@@ -100,9 +103,12 @@ example. You can install plain `snekql` if you only need to build and inspect SQ
 - **Read and write rows.** Select columns, join tables, group results, insert
   batches, and handle unique-key conflicts. [Queries](docs/queries.md)
 - **Keep Python types at the database boundary.** Validate values with Pydantic
-  and preserve result types through reads and writes. [Models](docs/models.md)
+  and choose `parse="default"`, `"strict"`, or `"no"` on each fetch.
+  [Models](docs/models.md) ·
+  [Result parsing](docs/results.md#choose-how-to-parse-a-result)
 - **Use SQL when you need it.** Inspect generated SQL or run your own statement
-  on the same transaction. [SQL inspection](docs/inspecting-queries.md) ·
+  on the same transaction. Use `sqlite.raw(sql, result=RowShape)` to declare
+  a whole-row contract. [SQL inspection](docs/inspecting-queries.md) ·
   [Raw SQL](docs/raw-sql.md)
 - **Make schema changes deliberately.** Commit migration SQL, apply it during
   deployment, and check the live schema against your models.

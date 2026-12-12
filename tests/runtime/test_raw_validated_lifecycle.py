@@ -43,10 +43,10 @@ async def caught_returning_validation_can_commit(
 
     case = await load_fixture(provide_raw_table(backend))
     statement = case.namespace.raw(
-        "INSERT INTO raw_entries VALUES (2) RETURNING value", validate=dict[str, str]
+        "INSERT INTO raw_entries VALUES (2) RETURNING value", result=dict[str, str]
     )
     async with case.database.transaction() as transaction:
-        with assert_raises(case.namespace.RawResultValidationError):
+        with assert_raises(case.namespace.ResultValidationError):
             await _consume_returning(transaction, statement, method)
         pending = await transaction.fetch_all(
             case.namespace.raw("SELECT value FROM raw_entries ORDER BY value")
@@ -75,9 +75,9 @@ async def uncaught_returning_validation_rolls_back(
 
     case = await load_fixture(provide_raw_table(backend))
     statement = case.namespace.raw(
-        "INSERT INTO raw_entries VALUES (2) RETURNING value", validate=dict[str, str]
+        "INSERT INTO raw_entries VALUES (2) RETURNING value", result=dict[str, str]
     )
-    with assert_raises(case.namespace.RawResultValidationError):
+    with assert_raises(case.namespace.ResultValidationError):
         async with case.database.transaction() as transaction:
             await _consume_returning(transaction, statement, method)
     async with case.database.transaction() as transaction:
@@ -100,7 +100,7 @@ async def width_failure_precedes_user_validation() -> None:
         return row
 
     statement = sqlite.raw(
-        "SELECT 1", validate=Annotated[object, PlainValidator(observe)]
+        "SELECT 1", result=Annotated[object, PlainValidator(observe)]
     )
     async with (
         await sqlite.Database.initialize(database=":memory:") as database,
@@ -136,9 +136,7 @@ async def failed_completion_respects_control_flow(kind: str) -> None:
         "cancel": asyncio.CancelledError,
         "interrupt": KeyboardInterrupt,
     }[kind]
-    statement = sqlite.raw(
-        "SELECT 1", validate=Annotated[object, PlainValidator(reject)]
-    )
+    statement = sqlite.raw("SELECT 1", result=Annotated[object, PlainValidator(reject)])
     async with await sqlite.Database.initialize(database=":memory:") as database:
         with assert_raises(expected) as raised:
             async with database.transaction() as transaction:
@@ -163,7 +161,7 @@ async def additional_results_precede_validation_failure(method: str) -> None:
 
     case = await load_fixture(provide_raw_case("mariadb"))
     statement = case.namespace.raw(
-        "SELECT 'input_secret' AS amount; SELECT 2", validate=dict[str, int]
+        "SELECT 'input_secret' AS amount; SELECT 2", result=dict[str, int]
     )
     with assert_raises(mariadb.RawResultShapeError) as raised:
         async with case.database.transaction() as transaction:
@@ -171,7 +169,7 @@ async def additional_results_precede_validation_failure(method: str) -> None:
 
     rendered = "".join(format_exception(raised.exception))
     assert_eq("input_secret" in rendered, False)
-    assert_eq("RawResultValidationError" in rendered, False)
+    assert_eq("ResultValidationError" in rendered, False)
 
 
 @test(mark="medium")
@@ -184,7 +182,7 @@ async def completion_timeout_supersedes_validation() -> None:
             return False
 
     cursor = SlowCompletion(rows=((1,),))
-    statement = sqlite.raw("SELECT 1", validate=dict[str, str])
+    statement = sqlite.raw("SELECT 1", result=dict[str, str])
     async with await sqlite.Database.initialize(database=":memory:") as database:
         with assert_raises(sqlite.DatabaseOperationTimeoutError) as raised:
             async with database.transaction(timeout=0.03) as transaction:
@@ -196,6 +194,6 @@ async def completion_timeout_supersedes_validation() -> None:
 
     assert_eq(raised.exception.operation, "raw cursor completion")
     assert_eq(
-        "RawResultValidationError" in "".join(format_exception(raised.exception)), False
+        "ResultValidationError" in "".join(format_exception(raised.exception)), False
     )
     assert_eq(recovered, {"amount": 42})

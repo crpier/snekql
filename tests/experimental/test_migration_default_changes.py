@@ -22,7 +22,9 @@ class Original[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "settings"
     __row_type__: ClassVar[sqlite.ReadType[Original[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
 
 
 class Changed[S = sqlite.Pending](sqlite.Model[S]):
@@ -31,7 +33,9 @@ class Changed[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "settings"
     __row_type__: ClassVar[sqlite.ReadType[Changed[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(8))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=8
+    )
 
 
 @test(mark="medium")
@@ -76,7 +80,7 @@ class Required[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "settings"
     __row_type__: ClassVar[sqlite.ReadType[Required[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.Col[int] = sqlite.Integer()
+    value: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
 
 @test(mark="medium")
@@ -253,7 +257,7 @@ class NullDefault[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[NullDefault[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     value: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(None)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=None
     )
 
 
@@ -264,7 +268,7 @@ class NegativeDefault[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[NegativeDefault[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     value: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(-9)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=-9
     )
 
 
@@ -371,7 +375,9 @@ class TextBefore[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[TextBefore[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     label: sqlite.GenCol[str] = sqlite.Text(
-        default=sqlite.LiteralDefault("DEFAULT ) CHECK '\0é")
+        nullable=False,
+        default=sqlite.PENDING_GENERATION,
+        server_default="DEFAULT ) CHECK '\0é",
     )
 
 
@@ -381,7 +387,9 @@ class TextAfter[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "labels"
     __row_type__: ClassVar[sqlite.ReadType[TextAfter[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    label: sqlite.GenCol[str] = sqlite.Text(default=sqlite.LiteralDefault("new ([ \0é"))
+    label: sqlite.GenCol[str] = sqlite.Text(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default="new ([ \0é"
+    )
 
 
 @test(mark="medium")
@@ -422,7 +430,9 @@ class NativeBefore[S = mariadb.Pending](mariadb.Model[S]):
 
     __tablename__ = "native_defaults"
     __row_type__: ClassVar[mariadb.ReadType[NativeBefore[mariadb.Row]]]
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
 
 
 class NativeAfter[S = mariadb.Pending](mariadb.Model[S]):
@@ -430,7 +440,9 @@ class NativeAfter[S = mariadb.Pending](mariadb.Model[S]):
 
     __tablename__ = "native_defaults"
     __row_type__: ClassVar[mariadb.ReadType[NativeAfter[mariadb.Row]]]
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(8))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=8
+    )
 
 
 @test(mark="fast")

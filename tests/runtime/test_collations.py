@@ -131,7 +131,7 @@ async def sqlite_verifies_hand_created_collations(
     class Label[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Label[sqlite.Row]]]
         __tablename__ = "collation_label"
-        name: sqlite.Col[str] = sqlite.Text(collation=expected)
+        name: sqlite.Col[str] = sqlite.Text(collation=expected, nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -168,9 +168,9 @@ async def mariadb_verifies_hand_created_collations(
         __row_type__: ClassVar[mariadb.ReadType[Label[mariadb.Row]]]
         __tablename__ = "collation_label"
         name: mariadb.Col[str] = (
-            mariadb.Text(collation=expected)
+            mariadb.Text(collation=expected, nullable=False)
             if kind == "varchar"
-            else mariadb.LongText(collation=expected)
+            else mariadb.LongText(collation=expected, nullable=False)
         )
 
     sql_type = "VARCHAR(255)" if kind == "varchar" else "LONGTEXT"
@@ -404,7 +404,7 @@ async def sqlite_verifies_effective_collation(clause: str) -> None:
     class Label[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Label[sqlite.Row]]]
         __tablename__ = "collation_label"
-        name: sqlite.Col[str] = sqlite.Text(collation="NOCASE")
+        name: sqlite.Col[str] = sqlite.Text(collation="NOCASE", nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")

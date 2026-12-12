@@ -5,7 +5,7 @@ from typing import Any, ClassVar, cast
 from snektest import Param, assert_eq, assert_is, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
-from snekql.errors import FrozenModelError, ModelValidationError
+from snekql.errors import FrozenModelError, ResultValidationError
 from tests.helpers import initialized_database, provide_mariadb_server
 from tests.runtime.test_model_row_materialization import SetterReading, ValidatedReading
 
@@ -92,16 +92,24 @@ async def bulk_returning_keeps_column_order_nulls_and_each_validation_policy(
                 model(note="tail", number=9, amount=-0.5),
             ],
         ).returning()
-        for validate in (False, True, False):
-            rows = cast("list[Any]", await tx.execute(query, validate=validate))
+        for parse in ("no", "default", "no"):
+            rows = cast("list[Any]", await tx.execute(query, parse=parse))
+            if parse == "no":
+                assert_eq(
+                    rows,
+                    [
+                        {"note": None, "number": "7", "amount": 2.5},
+                        {"note": "tail", "number": "9", "amount": -0.5},
+                    ],
+                )
+                assert_is(type(rows[0]), dict)
+                assert_is(type(rows[0]["number"]), str)
+                continue
             assert_eq(
                 [(row.note, row.number, row.amount) for row in rows],
-                [
-                    (None, 7 if validate else "7", 2.5),
-                    ("tail", 9 if validate else "9", -0.5),
-                ],
+                [(None, 7, 2.5), ("tail", 9, -0.5)],
             )
-            assert_is(type(rows[0].number), int if validate else str)
+            assert_is(type(rows[0].number), int)
             with assert_raises(FrozenModelError):
                 rows[0].number = 10
         assert_eq(await tx.execute(api.insert_many(model, []).returning()), [])
@@ -126,14 +134,13 @@ async def returning_validation_failure_keeps_written_state_and_transaction_usabl
             .all()
             .returning()
         )
-        for validate in (False, True, False):
-            if validate:
-                with assert_raises(ModelValidationError):
-                    await tx.execute(query, validate=validate)
+        for parse in ("no", "default", "no"):
+            if parse != "no":
+                with assert_raises(ResultValidationError):
+                    await tx.execute(query, parse=parse)
             else:
-                rows = cast("list[Any]", await tx.execute(query, validate=validate))
-                assert_eq([row.value for row in rows], [-5])
+                assert_eq(await tx.execute(query, parse=parse), [{"value": -5}])
         assert_eq(
-            await tx.fetch_all(sqlite.select(ValidatedReading.value), validate=False),
+            await tx.fetch_all(sqlite.select(ValidatedReading.value), parse="no"),
             [-5],
         )

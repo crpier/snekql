@@ -6,6 +6,8 @@ annotation, and MariaDB gains a native `Uuid`; the full suite (snektest, ty,
 ruff) is green. May still be reverted if the ergonomics do not hold up, but the
 design questions below are settled.
 
+**#603:** The storage-primitive syntax remains. The codec and default rules below are historical; see [ADR 0024](0024-independent-declaration-and-result-contracts.md).
+
 Adding first-class UUID columns forced a prior question: what *is* a column type
 in snekql? A column type bundles three independent axes —
 
@@ -190,8 +192,7 @@ For everything the new codec does own, empirically (pydantic 2.x):
   SQLite (which no longer has a `DateTime` storage type); the structural rules
   (generated column, `PENDING_GENERATION` default) remain.
 
-  **Resolved by [ADR 0007](0007-server-defaults-as-default-markers.md):** the
-  `server_default` parameter is removed. A server default is now declared as a
-  marker value of `default` (`default=CurrentTimestamp`), which the metaclass
-  routes to the internal server default and an omittable `PENDING_GENERATION` construction
-  default.
+  **Resolution:** [ADR 0024](0024-independent-declaration-and-result-contracts.md)
+  separates Python omission and SQL defaults and limits the latter to supported
+  physical representations. The [former marker decision](0007-server-defaults-as-default-markers.md)
+  is preserved as historical context.

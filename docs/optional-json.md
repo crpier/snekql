@@ -1,58 +1,51 @@
 # Optional JSON fields
 
-Pass a Python value such as `[1, 2]`, not the string `"[1, 2]"`. Use `None` when
-the field should be SQL NULL. This page explains the annotation choices and the
-important difference between SQL NULL and a JSON `null` value.
-
-For the basic storage choices, see [JSON storage](storage.md#json-values).
-
-Both `Col[Json[T] | None]` and `Col[Json[T | None]]` accept decoded Python
-payloads and `None`. Use SQLite `Text()`, MariaDB `Text()`, or MariaDB native
-`Json()` storage. Construction, assignment and validated reads use the logical
-payload type, not Pydantic's encoded-JSON input convention.
-
-The field-level Json marker selects the wire codec. Other `Annotated` metadata,
-including constraints, validators and serializers, keeps its original order.
-Only wrappers around that field marker are traversed. Nested payload annotations
-such as `Json[list[Json[int]]]` retain Pydantic's nested JSON parsing semantics.
-Type-alias resolution beyond the existing resolver is not expanded here.
-
-Validated reads prefer each field's serialized key: its Python name by default,
-or its serialization alias when `serialize_by_alias=True`. If the serialized
-key is absent, validation aliases and field names still work as fallbacks.
-For a union with `Field(discriminator="...")`, use a consistent serialized
-key for the discriminator across variants. Validated reads use that key to
-select the variant before validating its fields.
-
-Round-trip serialization is used for payload types with nested `Json` values,
-so those values are written as JSON strings for the nested parser. For other
-payloads, computed fields remain in the stored JSON unless the containing model
-uses `extra="forbid"` or `extra="allow"`: those models would reject the output
-keys or load them as extra input.
-
-A mixed field union such as `Json[list[int]] | str` cannot select a consistent
-wire convention and raises `ModelDeclarationError` when resolved. The same
-restriction applies to multiple marked alternatives. Put one marker around the
-entire payload union instead: `Json[list[int] | str]`. A native MariaDB `Json()`
-column can also use a plain logical payload union without a Pydantic Json marker.
+Use Pydantic's `Json` in the annotation and choose storage separately: SQLite
+`Text()`, or MariaDB `Text()`, `LongText()` or `Json()`.
+See [JSON storage](storage.md#json-values).
 
 ## SQL NULL and JSON null
 
-Python `None` writes SQL NULL, including with `Json[T | None]`. The API does not
-use that spelling to request the JSON text `null`. Existing JSON text `null` and
-SQL NULL both decode to Python `None` when the logical payload permits it, but
-remain different stored values: `is_null()` matches SQL NULL only. Reads do not
-rewrite either representation.
+These fields have different input contracts on a parsed read:
 
-## Compatibility
+```python
+from pydantic import Json
+from snekql import sqlite
 
-Pass decoded values such as `[1, 2]`, not strings containing encoded JSON, to
-optional JSON fields. Field metadata now remains effective rather than being
-lost during marker stripping. Audit historical rows and validators if existing
-code depended on dropped constraints or serializers. `validate=False` still
-parses JSON without logical validation; it does not accept malformed JSON wire
-text. No data or schema migration runs automatically. Older payloads containing
-computed keys that their model forbids may need to have those keys removed
-before validated reads will succeed.
+# Inside a SQLite model:
+tags: sqlite.Col[Json[list[int]] | None] = sqlite.Text(default=None)
+choices: sqlite.Col[Json[list[int] | None]] = sqlite.Text(nullable=False)
+```
+
+- `tags` accepts SQL NULL or a JSON array, not the document `null`. Omitting
+  it supplies Python `None`, which serializes here to SQL NULL.
+- `choices` accepts a JSON array or the document `null`, not SQL NULL.
+  It is required in Python. Passing `None` produces the four characters
+  `null`, a valid document even in a NOT NULL column.
+- `Json[list[int] | None] | None` can accept both forms on read. Once both
+  have become Python `None`, the original representation is lost. The full
+  annotation's serializer determines what a later write binds.
+
+`.is_null()` tests SQL NULL only. With `parse="no"`, a driver returning
+text exposes the distinction directly: `None` versus `"null"`.
+
+## Application values and driver values
+
+For `Json[T]`, supply a decoded `T` to construction, factories, assignments
+and `complete`. For the arrays above, pass `[1, 2]`, not `"[1, 2]"`. On a
+parsed read, Pydantic receives the driver value as input to `Json[T]`.
+For `Json[str]`, the application supplies `"hello"` and the driver's JSON
+document is `'"hello"'`. The representation is chosen by the declaration,
+not by checking whether the value is a string.
+
+Keep payload alternatives inside one field marker: `Json[list[int] | str]`,
+not `Json[list[int]] | str`. A mixed representation is ambiguous. Other
+`Annotated` metadata and nested markers retain their meaning. Round-trip
+serialization normally omits computed fields. Test custom serializers,
+aliases and discriminators against the actual stored document.
+
+Builder projections receive parsed payloads; [raw SQL](raw-sql.md) contracts
+receive driver rows. Declare a projected list as `list[int]`, but use
+`Json[list[int]]` for JSON text in a raw result model.
 
 [All guides](README.md)

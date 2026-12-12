@@ -13,7 +13,6 @@ lazy from snekql._common import (
     PENDING_GENERATION,
     Assignment,
     Canonical,
-    CanonicalDecimal,
     CheckConstraint,
     ChunkStream,
     CommitOutcome,
@@ -38,7 +37,6 @@ lazy from snekql._common import (
     JoinOn,
     LexicalDecimalWarning,
     LexicalDurationWarning,
-    LiteralDefault,
     LocalDatetime,
     MigrationDeclarationError,
     MigrationError,
@@ -62,7 +60,6 @@ lazy from snekql._common import (
     QueryConstructionError,
     QueryError,
     RawResultShapeError,
-    RawResultValidationError,
     ResultCardinalityError,
     Row,
     SchemaDriftIssue,
@@ -82,12 +79,14 @@ lazy from snekql._common import (
     UtcDatetime,
     ZonedDatetime,
     ZonedDatetimeError,
+    describe,
 )
 lazy from snekql._common import (
     Write as _RuntimeWrite,
 )
 lazy from snekql._explain_types import MariaDBPlanNode, MariaDBQueryPlan
 lazy from snekql._query_dialect import register_query_dialect
+lazy from snekql.errors import ResultValidationError
 lazy from snekql.expressions import Aggregate as _AggregateType
 lazy from snekql.expressions import ColumnRef as _ColumnRef
 lazy from snekql.expressions import Predicate as _Predicate
@@ -135,6 +134,7 @@ lazy from snekql.model import ReadType, is_complete
 lazy from snekql.query import _Write
 lazy from snekql.runtime import Database as _Database
 lazy from snekql.runtime import Transaction as _Transaction
+lazy from snekql.runtime import Unparsed
 
 # Resolve the dialect explicitly: lazy imports do not run registration side effects.
 register_query_dialect("mariadb", MARIADB_QUERY_DIALECT)
@@ -167,7 +167,6 @@ __all__ = [
     "Blob",
     "Boolean",
     "Canonical",
-    "CanonicalDecimal",
     "CheckConstraint",
     "ChunkStream",
     "ClosedOptional",
@@ -209,7 +208,6 @@ __all__ = [
     "JsonCol",
     "LexicalDecimalWarning",
     "LexicalDurationWarning",
-    "LiteralDefault",
     "LocalDatetime",
     "LongText",
     "MariaDBPlanNode",
@@ -241,12 +239,12 @@ __all__ = [
     "QueryConstructionError",
     "QueryError",
     "RawResultShapeError",
-    "RawResultValidationError",
     "RawStatement",
     "ReadQuery",
     "ReadType",
     "Real",
     "ResultCardinalityError",
+    "ResultValidationError",
     "Row",
     "Scalar",
     "SchemaDriftIssue",
@@ -266,6 +264,7 @@ __all__ = [
     "TransactionNotStartedError",
     "TransactionReuseError",
     "TransactionStateError",
+    "Unparsed",
     "UtcDatetime",
     "Uuid",
     "Write",
@@ -275,6 +274,7 @@ __all__ = [
     "case",
     "complete",
     "delete",
+    "describe",
     "exists",
     "insert",
     "insert_many",

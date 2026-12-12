@@ -322,11 +322,14 @@ async def mariadb_recursive_outputs_preserve_logical_codecs() -> None:
 
 
 @test(
-    [Param(True, name="validate"), Param(False, name="without_source_validation")],
+    [
+        Param[Literal["default", "strict", "no"]](mode, name=mode)
+        for mode in ("default", "strict", "no")
+    ],
     mark="medium",
 )
 async def sqlite_recursion_validates_only_final_rows(
-    validate: Literal[True, False],
+    parse: Literal["default", "strict", "no"],
 ) -> None:
     """An invalid intermediate depth is filtered by SQL before Python validation."""
     database = await load_fixture(provide_categories())
@@ -364,9 +367,12 @@ async def sqlite_recursion_validates_only_final_rows(
             sqlite.select(walk)
             .where(walk.column(depth).gt(0))
             .order_by(walk.column(depth).asc()),
-            validate=validate,
+            parse=parse,
         )
 
+    if parse == "no":
+        assert_eq(rows, [{"id": 1, "depth": 1}, {"id": 1, "depth": 2}])
+        return
     assert_eq(
         rows,
         [
@@ -377,11 +383,14 @@ async def sqlite_recursion_validates_only_final_rows(
 
 
 @test(
-    [Param(True, name="validate"), Param(False, name="without_source_validation")],
+    [
+        Param[Literal["default", "strict", "no"]](mode, name=mode)
+        for mode in ("default", "strict", "no")
+    ],
     mark="slow",
 )
 async def mariadb_recursion_validates_only_final_rows(
-    validate: Literal[True, False],
+    parse: Literal["default", "strict", "no"],
 ) -> None:
     """An invalid intermediate depth is filtered by SQL before Python validation."""
     database = await load_fixture(provide_native_categories())
@@ -419,9 +428,12 @@ async def mariadb_recursion_validates_only_final_rows(
             mariadb.select(walk)
             .where(walk.column(depth).gt(0))
             .order_by(walk.column(depth).asc()),
-            validate=validate,
+            parse=parse,
         )
 
+    if parse == "no":
+        assert_eq(rows, [{"id": 1, "depth": 1}, {"id": 1, "depth": 2}])
+        return
     assert_eq(
         rows,
         [
@@ -432,13 +444,16 @@ async def mariadb_recursion_validates_only_final_rows(
 
 
 @test(
-    [Param(True, name="validate"), Param(False, name="without_source_validation")],
+    [
+        Param[Literal["default", "strict", "no"]](mode, name=mode)
+        for mode in ("default", "strict", "no")
+    ],
     mark="medium",
 )
 async def sqlite_recursive_final_contract_is_strict(
-    validate: Literal[True, False],
+    parse: Literal["default", "strict", "no"],
 ) -> None:
-    """Before validators cannot smuggle coercible strings into integer fields."""
+    """Strict parsing rejects coercible strings produced by before validators."""
     database = await load_fixture(provide_categories())
 
     class StrictVisit(BaseModel):
@@ -470,18 +485,33 @@ async def sqlite_recursive_final_contract_is_strict(
     )
 
     async with database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
-            await transaction.fetch_all(sqlite.select(walk), validate=validate)
+        query = sqlite.select(walk)
+        if parse == "strict":
+            with assert_raises(sqlite.ResultValidationError):
+                await transaction.fetch_all(query, parse=parse)
+        elif parse == "no":
+            assert_eq(
+                await transaction.fetch_all(query, parse=parse),
+                [{"id": 1, "depth": 0}, {"id": 1, "depth": 1}],
+            )
+        else:
+            assert_eq(
+                await transaction.fetch_all(query, parse=parse),
+                [StrictVisit(id=1, depth=0), StrictVisit(id=1, depth=1)],
+            )
 
 
 @test(
-    [Param(True, name="validate"), Param(False, name="without_source_validation")],
+    [
+        Param[Literal["default", "strict", "no"]](mode, name=mode)
+        for mode in ("default", "strict", "no")
+    ],
     mark="slow",
 )
 async def mariadb_recursive_final_contract_is_strict(
-    validate: Literal[True, False],
+    parse: Literal["default", "strict", "no"],
 ) -> None:
-    """Before validators cannot smuggle coercible strings into integer fields."""
+    """Strict parsing rejects coercible strings produced by before validators."""
     database = await load_fixture(provide_native_categories())
 
     class StrictVisit(BaseModel):
@@ -513,8 +543,20 @@ async def mariadb_recursive_final_contract_is_strict(
     )
 
     async with database.transaction() as transaction:
-        with assert_raises(mariadb.ModelValidationError):
-            await transaction.fetch_all(mariadb.select(walk), validate=validate)
+        query = mariadb.select(walk)
+        if parse == "strict":
+            with assert_raises(mariadb.ResultValidationError):
+                await transaction.fetch_all(query, parse=parse)
+        elif parse == "no":
+            assert_eq(
+                await transaction.fetch_all(query, parse=parse),
+                [{"id": 1, "depth": 0}, {"id": 1, "depth": 1}],
+            )
+        else:
+            assert_eq(
+                await transaction.fetch_all(query, parse=parse),
+                [StrictVisit(id=1, depth=0), StrictVisit(id=1, depth=1)],
+            )
 
 
 @test(mark="medium")

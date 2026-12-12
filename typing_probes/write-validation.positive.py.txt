@@ -1,6 +1,6 @@
 """Row counts and validated scalar RETURNING values remain distinct contracts."""
 
-from typing import ClassVar, assert_type
+from typing import ClassVar, Literal, assert_type
 from snekql import __BACKEND__ as database
 
 
@@ -9,11 +9,11 @@ class Account[State = database.Pending](database.Model[State]):
     number: database.Col[int] = database.Text()
 
 
-async def control(transaction: database.Transaction, flag: bool) -> None:
+async def control(transaction: database.Transaction, mode: Literal["default", "strict", "no"]) -> None:
     statement = database.insert(Account(number=7)).returning(Account.number)
     assert_type(await transaction.execute(statement), int)
-    assert_type(await transaction.execute(statement, validate=False), object)
-    assert_type(await transaction.execute(statement, validate=flag), object)
-    assert_type(await transaction.execute(database.insert(Account(number=7)), validate=False), None)
-    assert_type(await transaction.execute(database.update(Account).set(Account.number.to(8)).all(), validate=flag), int)
-    assert_type(await transaction.execute(database.delete(Account).all(), validate=False), int)
+    assert_type(await transaction.execute(statement, parse="no"), database.Unparsed[int])
+    assert_type(await transaction.execute(statement, parse=mode), int | database.Unparsed[int])
+    assert_type(await transaction.execute(database.insert(Account(number=7))), None)
+    assert_type(await transaction.execute(database.update(Account).set(Account.number.to(8)).all()), int)
+    assert_type(await transaction.execute(database.delete(Account).all()), int)

@@ -21,7 +21,7 @@ class Entry[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
 
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    title: sqlite.Col[str] = sqlite.Text()
+    title: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 @test(mark="fast")
@@ -70,7 +70,7 @@ class EntryWithNote[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entry"
     __row_type__: ClassVar[sqlite.ReadType[EntryWithNote[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    title: sqlite.Col[str] = sqlite.Text()
+    title: sqlite.Col[str] = sqlite.Text(nullable=False)
     note: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
 
@@ -578,7 +578,7 @@ async def admin_role_expand_backfill_does_not_implicitly_authorize_contraction()
         __tablename__ = "account"
         __row_type__: ClassVar[sqlite.ReadType[Before[sqlite.Row]]]
         id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-        is_admin: sqlite.Col[bool] = sqlite.Integer()
+        is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
     class During[S = sqlite.Pending](sqlite.Model[S]):
         """Expand state retaining the old field needed by the backfill."""
@@ -586,7 +586,7 @@ async def admin_role_expand_backfill_does_not_implicitly_authorize_contraction()
         __tablename__ = "account"
         __row_type__: ClassVar[sqlite.ReadType[During[sqlite.Row]]]
         id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-        is_admin: sqlite.Col[bool] = sqlite.Integer()
+        is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
         role: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
     class After[S = sqlite.Pending](sqlite.Model[S]):
@@ -595,7 +595,7 @@ async def admin_role_expand_backfill_does_not_implicitly_authorize_contraction()
         __tablename__ = "account"
         __row_type__: ClassVar[sqlite.ReadType[After[sqlite.Row]]]
         id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-        role: sqlite.Col[str] = sqlite.Text()
+        role: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     first = migrations.compile(migrations.generate("001", [Before], backend="sqlite"))
     draft = migrations.generate("002", [During], backend="sqlite", previous=first).then(
@@ -1131,7 +1131,7 @@ async def adoption_requires_declared_indexes_to_exist_and_match() -> None:
         __tablename__ = "entry"
         __row_type__: ClassVar[sqlite.ReadType[Indexed[sqlite.Row]]]
         id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-        title: sqlite.Col[str] = sqlite.Text()
+        title: sqlite.Col[str] = sqlite.Text(nullable=False)
         __indexes__: ClassVar[list[sqlite.Index[Any]]] = [
             sqlite.Index(title, name="entry_title")
         ]
@@ -1387,8 +1387,8 @@ class StreetNames[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "street_names"
     __row_type__: ClassVar[sqlite.ReadType[StreetNames[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    straße: sqlite.Col[str] = sqlite.Text()  # noqa: PLC2401 - distinct SQLite identifier under test
-    strasse: sqlite.Col[str] = sqlite.Text()
+    straße: sqlite.Col[str] = sqlite.Text(nullable=False)  # noqa: PLC2401 - distinct SQLite identifier under test
+    strasse: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 @test(mark="medium")

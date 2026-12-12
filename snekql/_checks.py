@@ -124,6 +124,11 @@ class _CheckBinder:
         except (SnekqlError, UnicodeError) as e:
             msg = "invalid CHECK literal for column storage"
             raise ModelDeclarationError(msg) from e
+        # SQL literals are rendered into the schema, not passed to a driver.
+        # In particular SQLite would silently parse a wider integer as REAL.
+        if isinstance(encoded, int) and not -(2**63) <= encoded < 2**63:
+            msg = "CHECK integer literal must fit a signed 64-bit integer"
+            raise ModelDeclarationError(msg)
         if not isinstance(encoded, (int, str)):
             msg = "unsupported CHECK wire literal"
             raise ModelDeclarationError(msg)

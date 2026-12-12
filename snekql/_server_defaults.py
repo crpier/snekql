@@ -1,19 +1,24 @@
 """Validate and lower bounded literal server defaults."""
 
 lazy from dataclasses import dataclass
+lazy from decimal import Decimal
+lazy from json import loads
+lazy from re import fullmatch
 lazy from typing import Any, Literal
 
 lazy from snekql._check_catalog import parse_default_literal
 lazy from snekql.defaults import LiteralDefault
-lazy from snekql.errors import ModelDeclarationError, SnekqlError
-lazy from snekql.storage import (
-    Attr,
-    StorageBackend,
-    _annotation_core_types,
-    _extract_logical_type,
-    _json_payload_annotation,
-    _resolve_model_hint,
-)
+lazy from snekql.errors import ModelDeclarationError
+lazy from snekql.storage import Attr, CurrentTimestamp, StorageBackend
+
+_UTC_TEXT_LENGTH = len("2000-01-01T00:00:00.000000Z")
+
+
+@dataclass(frozen=True)
+class ClockDefaultShape:
+    """A recognized clock expression, never an arbitrary catalog string."""
+
+    expression: str
 
 
 @dataclass(frozen=True)
@@ -24,66 +29,94 @@ class LiteralDefaultShape:
     value: object
 
 
-def bind_literal_default(  # noqa: C901
+def validate_server_default(
     column: Attr[Any, Any, Any, Any, Any], backend: StorageBackend
 ) -> None:
-    """Snapshot an encoded constant after logical types and nullability are bound."""
+    """Check physical storage only; SQL literals are never application inputs."""
     declaration = column.server_default
+    if (
+        declaration is CurrentTimestamp
+        and column.text_length is not None
+        and column.text_length < _UTC_TEXT_LENGTH
+    ):
+        msg = "server_default clock exceeds the declared UTC text length"
+        raise ModelDeclarationError(msg)
     if not isinstance(declaration, LiteralDefault):
         return
-    if column.owner is None or column.name is None:
-        msg = "LiteralDefault requires a bound column"
-        raise ModelDeclarationError(msg)
-    annotation = _extract_logical_type(
-        _resolve_model_hint(column.owner, column.name), column.name
-    )
-    logical_types = _annotation_core_types(annotation)
+    value = declaration.value
+    if value is None:
+        if not column.nullable or column.primary_key:
+            msg = "server_default=None requires a nullable non-primary-key column"
+            raise ModelDeclarationError(msg)
+        return
     if (
-        _json_payload_annotation(annotation)[0]
-        or len(logical_types) != 1
-        or logical_types[0] not in (int, bool, str)
-        or column.storage_type_name not in ("Integer", "Boolean", "Text", "LongText")
-        or (logical_types[0] is str)
-        != (column.storage_type_name in ("Text", "LongText"))
+        backend == "mariadb"
+        and column.storage_type_name == "Boolean"
+        and type(value) is bool
     ):
-        msg = "LiteralDefault requires ordinary integer, Boolean, or text storage"
-        raise ModelDeclarationError(msg)
-    if column.auto_increment:
-        msg = "LiteralDefault cannot be combined with auto_increment"
-        raise ModelDeclarationError(msg)
-    if declaration.value is None and (
-        column.nullable is not True or column.primary_key
+        return
+    if column.storage_type_name == "Integer" and (
+        type(value) is int or (backend == "sqlite" and type(value) is bool)
     ):
-        msg = "LiteralDefault(None) requires a nullable non-primary-key column"
-        raise ModelDeclarationError(msg)
+        if not -(2**63) <= value < 2**63:
+            msg = "server_default must fit a signed 64-bit integer"
+            raise ModelDeclarationError(msg)
+        return
     if (
-        declaration.value is not None
-        and type(declaration.value) is not logical_types[0]
+        backend == "mariadb"
+        and column.storage_type_name == "Decimal"
+        and type(value) is Decimal
     ):
-        msg = "LiteralDefault value must match the column logical type"
+        _check_decimal(value, column.decimal_precision, column.decimal_scale)
+        return
+    if type(value) is str and (
+        column.storage_type_name in ("Text", "LongText")
+        or (backend == "mariadb" and column.storage_type_name == "Json")
+    ):
+        _check_text(value, column.text_length, json=column.storage_type_name == "Json")
+        return
+    msg = f"Unsupported server_default for {backend} {column.storage_type_name}"
+    raise ModelDeclarationError(msg)
+
+
+def _check_text(value: str, length: int | None, *, json: bool) -> None:
+    if json:
+        _check_json(value)
+    if length is not None and len(value) > length:
+        msg = "server_default exceeds the declared text length"
         raise ModelDeclarationError(msg)
     try:
-        encoded = column.encode(
-            column.validate_model_value(declaration.value), backend=backend
-        )
-        if isinstance(encoded, str):
-            encoded.encode("utf-8")
-    except (SnekqlError, UnicodeError) as e:
-        msg = "LiteralDefault value cannot be encoded"
-        raise ModelDeclarationError(msg) from e
-    if type(encoded) not in (int, bool, str, type(None)):
-        msg = "LiteralDefault requires an integer or text wire value"
-        raise ModelDeclarationError(msg)
-    if (
-        isinstance(encoded, str)
-        and column.text_length is not None
-        and len(encoded) > column.text_length
-    ):
-        msg = "LiteralDefault exceeds the declared text length"
-        raise ModelDeclarationError(msg)
-    column.server_default = LiteralDefault(
-        int(encoded) if isinstance(encoded, bool) else encoded
-    )
+        value.encode("utf-8")
+    except UnicodeError:
+        msg = "server_default requires UTF-8 text"
+        raise ModelDeclarationError(msg) from None
+
+
+def _check_json(value: str) -> None:
+    """Check syntax without interpreting numbers or rewriting the document."""
+
+    def reject_constant(_name: str) -> None:
+        raise ValueError
+
+    try:
+        loads(value, parse_constant=reject_constant, parse_int=str, parse_float=str)
+    except ValueError, RecursionError:
+        msg = "server_default must be valid JSON text"
+        raise ModelDeclarationError(msg) from None
+
+
+def _check_decimal(value: Decimal, precision: int | None, scale: int | None) -> None:
+    """Count places from the leading digit, independent of the decimal context."""
+    if value.is_finite() and precision is not None and scale is not None:
+        if value.is_zero():
+            return
+        places = value.adjusted() + 1
+        if places <= precision - scale and not any(
+            value.as_tuple().digits[max(0, places + scale) :]
+        ):
+            return
+    msg = "server_default must fit the declared decimal precision and scale exactly"
+    raise ModelDeclarationError(msg)
 
 
 def render_literal_default(
@@ -93,13 +126,16 @@ def render_literal_default(
     value = default.value
     if value is None:
         return "NULL"
+    if isinstance(value, Decimal):
+        literal = "0" if value.is_zero() else format(value, "f")
+        return literal.rstrip("0").rstrip(".") if "." in literal else literal
     if isinstance(value, str):
         if backend == "mariadb":
             return f"(CONVERT(X'{value.encode('utf-8').hex()}' USING utf8mb4))"
         if "\0" in value:
             return f"(CAST(X'{value.encode('utf-8').hex()}' AS TEXT))"
         return "'" + value.replace("'", "''") + "'"
-    return str(value)
+    return str(int(value)) if isinstance(value, bool) else str(value)
 
 
 def compare_literal_default(
@@ -108,19 +144,24 @@ def compare_literal_default(
     """Compare bounded constants without certifying unknown server expressions."""
     if actual is None:
         matches = expected.backend == "mariadb" and expected.value is None and nullable
-    elif actual == "CurrentTimestamp":
+    elif isinstance(actual, ClockDefaultShape):
         matches = False
     elif isinstance(actual, str):
-        parsed = parse_default_literal(actual, mariadb=expected.backend == "mariadb")
+        if isinstance(expected.value, Decimal) and fullmatch(
+            r"[+-]?[0-9]+(?:\.[0-9]+)?", actual
+        ):
+            parsed = LiteralDefault(Decimal(actual))
+        else:
+            parsed = parse_default_literal(
+                actual, mariadb=expected.backend == "mariadb"
+            )
         if parsed is None:
             return (
                 "unchecked",
                 "Server default expression is outside the supported literal grammar",
             )
-        matches = (
-            type(expected.value) is type(parsed.value)
-            and expected.value == parsed.value
-        )
+        # Both backends report Boolean literals as integer zero/one.
+        matches = expected.value == parsed.value
     else:
         return "unchecked", "Server default metadata is unavailable"
     return (

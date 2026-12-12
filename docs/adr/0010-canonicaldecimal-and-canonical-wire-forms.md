@@ -4,6 +4,8 @@ Status: **Accepted**. Generalizes
 [ADR 0009](0009-utcdatetime-curated-logical-type.md) into a library-wide
 principle. Origin: issue #215.
 
+**#603:** The distinction between wire identity and ordering remains. [ADR 0024](0024-independent-declaration-and-result-contracts.md) supersedes the Decimal-specific recommendations below.
+
 `Decimal` over `Text()` is the second logical type with a genuine storage
 hazard. Pydantic's default wire form preserves the input's representation, not
 its value: `Decimal("1.50")` → `'1.50'` but `Decimal("1.5")` → `'1.5'`,

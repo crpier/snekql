@@ -29,7 +29,11 @@ lazy from snekql._schema_verification import (
     SchemaVerificationFact,
     SchemaVerificationResult,
 )
-lazy from snekql._server_defaults import LiteralDefaultShape, render_literal_default
+lazy from snekql._server_defaults import (
+    ClockDefaultShape,
+    LiteralDefaultShape,
+    render_literal_default,
+)
 lazy from snekql.defaults import LiteralDefault
 lazy from snekql.errors import SchemaError
 lazy from snekql.mariadb._dialect_sql import current_timestamp_sql
@@ -160,7 +164,7 @@ def _requires_not_null(column: Attr[Any, Any, Any, Any, Any]) -> bool:
     return column.nullable is False or column.primary_key
 
 
-def _normalize_server_default(default: object | None) -> str | None:
+def _normalize_server_default(default: object | None) -> str | ClockDefaultShape | None:
     """Recognize supported clocks without erasing precision or quoted literals."""
     if default is None:
         return None
@@ -170,9 +174,9 @@ def _normalize_server_default(default: object | None) -> str | None:
         for index, fragment in enumerate(split(r"('(?:''|[^'])*')", expression))
     )
     if match := fullmatch(r"current_timestamp\(([0-6]?)\)", normalized):
-        return f"CurrentTimestamp({match[1] or '0'})"
+        return ClockDefaultShape(f"CurrentTimestamp({match[1] or '0'})")
     if normalized == "concat(replace(current_timestamp(6),' ','T'),'Z')":
-        return "CurrentTimestampText(6)"
+        return ClockDefaultShape("CurrentTimestampText(6)")
     return expression
 
 
@@ -351,6 +355,7 @@ async def _fetch_existing_column_shapes(
                 primary_key=column_key == "PRI",
                 auto_increment="auto_increment" in str(extra),
                 server_default=_normalize_server_default(default),
+                null_default_ambiguous=nullable == "YES" and default is None,
                 collation=(
                     str(collation)
                     if str(data_type) in {"varchar", "longtext"} and collation

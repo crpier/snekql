@@ -9,7 +9,11 @@ from pydantic import AfterValidator, BeforeValidator, Json, PlainSerializer
 from snektest import assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
-from snekql.errors import ModelDeclarationError, ModelValidationError
+from snekql.errors import (
+    ModelDeclarationError,
+    ModelValidationError,
+    ResultValidationError,
+)
 from tests.helpers import initialized_database, provide_mariadb_server
 
 
@@ -51,7 +55,7 @@ class InnerOptional[S = mariadb.Pending](mariadb.Model[S]):
 
 @test(mark="medium")
 async def optional_json_construction_and_assignment_round_trip() -> None:
-    """Both optional spellings support SQL NULL and decoded list assignments."""
+    """The outer optional writes SQL NULL; the inner optional writes JSON null."""
 
     server = await load_fixture(provide_mariadb_server())
 
@@ -79,7 +83,7 @@ async def optional_json_construction_and_assignment_round_trip() -> None:
                         InnerOptional.payload.is_null()
                     )
                 ),
-                1,
+                0,
             )
 
         async with database.transaction() as tx:
@@ -207,7 +211,7 @@ def explicit_json_payload_unions_remain_supported() -> None:
 
 @test(mark="medium")
 async def sql_null_and_json_null_remain_distinct_on_the_wire() -> None:
-    """Both decode to None, but Python None writes SQL NULL, not JSON text null."""
+    """A non-null payload inside an optional field does not admit JSON null."""
 
     server = await load_fixture(provide_mariadb_server())
 
@@ -228,9 +232,10 @@ async def sql_null_and_json_null_remain_distinct_on_the_wire() -> None:
             await setup.execute(mariadb.insert(WireDocument(id=2, payload="null")))
 
         async with database.transaction() as tx:
-            values = await tx.fetch_all(
-                mariadb.select(Document.payload).order_by(Document.id.asc())
-            )
+            with assert_raises(ResultValidationError):
+                await tx.fetch_all(
+                    mariadb.select(Document.payload).order_by(Document.id.asc())
+                )
             sql_null_ids = await tx.fetch_all(
                 mariadb.select(Document.id).where(Document.payload.is_null())
             )
@@ -238,7 +243,6 @@ async def sql_null_and_json_null_remain_distinct_on_the_wire() -> None:
                 mariadb.select(WireDocument.payload).order_by(WireDocument.id.asc())
             )
 
-    assert_eq(values, [None, None])
     assert_eq(sql_null_ids, [1])
     assert_eq(wire, [None, "null"])
 
@@ -267,11 +271,11 @@ async def fetched_optional_json_keeps_payload_constraints() -> None:
             )
 
         async with database.transaction() as tx:
-            with assert_raises(ModelValidationError):
+            with assert_raises(ResultValidationError):
                 await tx.fetch_one(mariadb.select(Checked.payload))
-            raw = await tx.fetch_one(mariadb.select(Checked.payload), validate=False)
+            raw = await tx.fetch_one(mariadb.select(Checked.payload), parse="no")
 
-    assert_eq(raw, [])
+    assert_eq(raw, "[]")
 
 
 @test(mark="fast")

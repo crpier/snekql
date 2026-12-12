@@ -24,7 +24,7 @@ class Initial[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[Initial[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    is_admin: sqlite.Col[bool] = sqlite.Integer()
+    is_admin: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
 
 class Account[S = sqlite.Pending](sqlite.Model[S]):
@@ -33,7 +33,7 @@ class Account[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    role: sqlite.Col[str] = sqlite.Text()
+    role: sqlite.Col[str] = sqlite.Text(nullable=False)
     note: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
 

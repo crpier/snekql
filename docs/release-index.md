@@ -33,7 +33,7 @@ does not replace or convert raw-SQL histories; keep deployment targets separate.
 
 - [Joins, aliases, and subqueries](joins.md)
 - [Arithmetic, text functions, and CASE](expressions.md)
-- [Named results and RETURNING](results.md)
+- [Result parsing, named projections and RETURNING](results.md)
 - [CTEs](ctes.md), [UNION](unions.md), and [recursive queries](recursive-ctes.md)
 - [Integer literals](literals.md) for constants in named query results
 - [Validated raw reads](validated-raw-reads.md): run a typed SQLite read and stream chunks.

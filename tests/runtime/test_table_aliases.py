@@ -1,9 +1,10 @@
 """Self-join result shapes on real SQLite and MariaDB databases."""
 
 from collections.abc import AsyncGenerator
-from typing import ClassVar, assert_type
+from typing import Annotated, ClassVar, assert_type
 from uuid import UUID
 
+from pydantic import PlainSerializer
 from snektest import assert_eq, fixture, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -174,7 +175,9 @@ class Document[S = sqlite.Pending](sqlite.Model[S]):
 
     __row_type__: ClassVar[sqlite.ReadType[Document[sqlite.Row]]]
 
-    token: Document.Col[UUID] = sqlite.Text(primary_key=True)
+    token: Document.Col[Annotated[UUID, PlainSerializer(str, return_type=str)]] = (
+        sqlite.Text(primary_key=True)
+    )
 
 
 @fixture

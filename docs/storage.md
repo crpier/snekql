@@ -8,10 +8,24 @@ created_at: sqlite.Col[sqlite.UtcDatetime] = sqlite.Text()
 ```
 
 `UtcDatetime` describes the Python value and how it is validated. `Text()` says
-where SQLite stores it. snekql chooses the conversion between them; you do not
-write a separate encoder for every column.
+where SQLite stores it. Ordinary columns allow SQL NULL by default. See
+[models](models.md) for nullability, Python defaults and generated fields.
 
-Start with [models](models.md) if you have not declared a table yet.
+## What reaches the driver
+
+For a concrete column value, snekql validates the application input with
+Pydantic, then passes the declared adapter's
+`dump_python(value, mode="python", round_trip=True)` output unchanged to the
+driver. This applies to inserts, batch writes, assignments, conflict updates,
+comparison bounds and membership values. Binding does not run input validators
+again. Raw SQL parameters are already driver inputs.
+
+Python mode doesn't turn a plain dict into JSON text or make a UUID bindable.
+Choose a serializer that returns a value your driver accepts. Successful
+validation doesn't guarantee a lossless write, or even a successful bind.
+On parsed reads the actual driver value goes to Pydantic, not through an
+extra storage conversion. For example, an integer `1` normally parses as
+`True` for `bool`, while `2` fails. See [read modes](results.md).
 
 ## Common choices
 
@@ -22,15 +36,15 @@ Start with [models](models.md) if you have not declared a table yet.
 | Text | `Col[str] = Text()` | `Col[str] = Text(length=...)` |
 | Bytes | `Col[bytes] = Blob()` | `Col[bytes] = Blob()` |
 | Boolean | `Col[bool] = Integer()` | `Col[bool] = Boolean()` |
-| Calendar date | `Col[date] = Text()` | `Col[date] = Date()` |
+| Calendar date | `Col[DateText] = Text()` (below) | `Col[date] = Date()` |
 | Local civil datetime | `Col[LocalDatetime] = Text()` | `Col[LocalDatetime] = DateTime()` |
 | Timestamp ordered by instant | `Col[UtcDatetime] = Text()` | `Col[UtcDatetime] = DateTime()` |
-| UUID | `Col[UUID] = Text()` or `Blob()` | `Col[UUID] = Uuid()` or `Blob()` |
-| JSON | `Col[Json[Payload]] = Text()` | `JsonCol[Payload] = Json()` |
-| Exact numeric decimal calculations | Integer minor units, such as cents | `Col[Decimal] = Decimal(precision, scale)` |
+| UUID text | `Col[UUIDText] = Text()` | `Col[UUIDText] = Text()` |
+| JSON | `Col[Json[Payload]] = Text()` | `Col[Json[Payload]] = Json()` |
+| Decimal | `Col[DecimalText] = Text()` (text equality only) | `Col[Decimal] = Decimal(precision, scale)` |
 
-Import constructors and annotations from the matching backend. In the decimal
-row, the annotation is Python's `decimal.Decimal`; the constructor is
+Import constructors and annotations from the matching backend. For MariaDB decimals,
+the annotation is Python's `decimal.Decimal`; the constructor is
 `mariadb.Decimal(...)`. In the JSON row, `Json[Payload]` is Pydantic's marker.
 
 SQLite has only `Integer`, `Real`, `Text`, and `Blob` storage constructors.
@@ -43,8 +57,18 @@ comparison rules match the queries you need.
 
 ## Dates and datetimes
 
-Use Python `date` for a calendar date. For datetime values, choose the meaning
-explicitly:
+For calendar dates stored as text, specify ISO serialization:
+
+```python
+from datetime import date
+from typing import Annotated
+
+from pydantic import PlainSerializer
+
+DateText = Annotated[date, PlainSerializer(date.isoformat, return_type=str)]
+```
+
+For datetime values, choose the meaning explicitly:
 
 ```python
 from datetime import UTC, datetime
@@ -57,11 +81,10 @@ opens_at = LocalDatetime(datetime(2026, 10, 1, 9, 0))
 `UtcDatetime` normalizes an aware input immediately and retains microseconds.
 `LocalDatetime` keeps timezone-free civil fields without inventing an instant.
 Both are immutable values exposing the standard datetime through `.datetime`.
-Bare datetime temporal declarations are rejected rather than warned about.
 
-MariaDB `DateTime(precision=6)` supports both meanings. Lower precision rejects
-lossy writes but does not truncate query bounds. UTC and local values cannot be
-compared to one another implicitly.
+UTC and local values cannot be compared to one another implicitly.
+When using MariaDB `DateTime`, match the declared precision to your data;
+do not assume that writing a higher-precision value will preserve it.
 
 Use `ZonedDatetime` for a resolved instant whose exact IANA zone key or fixed
 offset matters. Store it in `Text()` on either backend. Equality, membership, and
@@ -71,69 +94,95 @@ must fit Python's UTC datetime range, even when the local datetime is valid.
 A resolved zoned value is not a recurring schedule.
 
 Read [dates and datetimes](temporal-contracts.md) for construction rules, canonical
-formats, clocks, native ranges, and the required migration from millisecond text.
+formats, clocks and native ranges.
 
-For elapsed time, `Col[Duration] = Integer()` stores signed whole milliseconds
-and normalizes Python timedeltas to that precision. It is a duration, not a
-wall-clock timestamp.
+For elapsed time, choose the unit explicitly. For example, store integer
+milliseconds in `Col[int] = Integer()` and convert in application code.
 
 ## Decimals: choose equality or numeric calculations
 
-For money in SQLite, integer minor units are often the simplest choice when you
-need sorting, sums, or range filters. Decide the unit in your application and
-keep it consistent.
+For exact SQLite decimal text, supply a serializer and calculate in Python:
 
-On MariaDB, `mariadb.Decimal(precision, scale)` gives numeric database behavior.
-Writes that would overflow or require rounding are rejected before driver I/O.
-SUM comparison bounds may be wider than an individual input column, while writes
-still obey that column's precision and scale.
+```python
+from decimal import Decimal
+from typing import Annotated
 
-For portable exact equality, use `Col[CanonicalDecimal] = Text()`. It stores a
-single text representation for each value: `1.50` becomes `1.5`, `1E+2` becomes
-`100`, and negative zero becomes zero. Equality, IN, and unique indexes are safe.
-Text ordering is still not numeric ordering.
+from pydantic import PlainSerializer
+from snekql import sqlite
 
-Plain `Col[decimal.Decimal] = Text()` emits `LexicalDecimalWarning`. Ordinary
-Pydantic decimal text can represent equal numbers differently. A custom logical
-type marked `Canonical` or `OrderPreserving` must actually uphold that promise;
-the marker does not change the representation for you.
+DecimalText = Annotated[Decimal, PlainSerializer(str, return_type=str)]
+
+# Inside a SQLite model:
+amount: sqlite.Col[DecimalText] = sqlite.Text(nullable=False)
+```
+
+`Decimal("1.00")` binds as `"1.00"` without passing through a float.
+Default parsing accepts decimal strings; strict parsing can reject them.
+Equality, membership and unique indexes use **text** and collation rules:
+`"1.0"` and `"1.00"` can differ. Use COUNT and SQL NULL tests, not ordering,
+ranges, MIN/MAX, SUM/AVG or arithmetic on text-backed decimals.
+
+On MariaDB, `amount: mariadb.Col[Decimal] = mariadb.Decimal(12, 2)` gives
+numeric storage. It doesn't make every builder operation available. Check
+scale and range in application code if rounding or overflow is unacceptable.
+Comparison values use the same Pydantic contract as writes; the binder does
+not quantize a bound to the SQL column's scale.
 
 ## JSON values
 
-Pass decoded Python values, not JSON strings. A payload can contain types that
-Pydantic knows how to validate and serialize, including dates and Pydantic models.
-It is not limited to untyped dictionaries.
+```python
+from pydantic import Json
+from snekql import mariadb, sqlite
 
-SQLite uses Pydantic's `Json[Payload]` annotation over `Text()`. MariaDB can use
-`JsonCol[Payload]` with native `Json()`, or the text representation.
+# Inside a SQLite model:
+payload: sqlite.Col[Json[dict[str, int]]] = sqlite.Text(nullable=False)
 
-For optional fields, see [SQL NULL versus JSON null](optional-json.md). They are
-not the same stored value, even when both read back as Python `None`.
+# Inside a MariaDB model:
+payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json(nullable=False)
+```
+
+Supply a dictionary such as `{"x": 1}` for construction, assignments and
+`complete`. The field's Pydantic `Json` annotation serializes the payload
+to JSON text and parses the driver's text back into a dictionary. On MariaDB
+you can also use `Text()` or `LongText()` storage.
+See [SQL NULL versus JSON null](optional-json.md) for optional fields.
 
 ## UUIDs
 
-`Text()` stores UUID strings; `Blob()` stores the UUID's 16 bytes in UUID byte
-order. MariaDB also has native `Uuid()` storage. Pydantic's UUID-version types,
-such as `UUID4` or `UUID7`, add version validation without changing that storage.
+Pick the representation explicitly. For UUID strings:
 
-Match default factories to the version you require. A `uuid4` factory on a UUID7
-field fails validation; the annotation does not rewrite the factory's output.
+```python
+from typing import Annotated
+from uuid import UUID
 
-Older MariaDB UUID Blob data may contain ASCII UUID text. Reads can accept it,
-but binary equality predicates will not match it. Follow the
-[binary UUID migration guide](binary-uuid-migration.md) before upgrading those rows.
+from pydantic import PlainSerializer
+
+UUIDText = Annotated[UUID, PlainSerializer(str, return_type=str)]
+```
+
+For a 16-byte Blob, use a serializer returning `value.bytes` and check the
+byte order against [existing data](binary-uuid-migration.md). A version
+constraint such as Pydantic's `UUID7` validates the UUID; it doesn't choose
+the driver representation or rewrite a factory's output.
 
 ## Database defaults
 
-Use a `GenCol` when the database may supply a value. `CurrentTimestamp` asks it
-for the current UTC instant on a non-JSON `UtcDatetime` column;
-`LiteralDefault(value)` declares a supported SQL literal default. Both are
-different from Python's `default=value`. For a timestamp inside JSON, pass a
-Python value so the column codec serializes it as JSON.
+To omit an application argument **and** let SQL fill the column, declare
+both policies:
 
-Omitted generated values stay `PENDING_GENERATION` in the Pending object. Use
-SELECT or RETURNING to read what the database supplied. You can also pass an
-explicit value; a default is not a write-protection rule.
+```python
+created_at: sqlite.GenCol[sqlite.UtcDatetime] = sqlite.Text(
+    nullable=False,
+    default=sqlite.PENDING_GENERATION,
+    server_default=sqlite.CurrentTimestamp,
+)
+```
+
+`CurrentTimestamp` asks the database for the current UTC instant on
+supported UTC storage. An explicit value overrides the default. SELECT
+or RETURNING reads the generated value; the Pending object is unchanged.
+See [literal server defaults](typing.md#literal-server-defaults) for SQL
+literals and verification limits.
 
 To refresh a timestamp during UPDATE, assign the marker explicitly:
 
@@ -167,8 +216,8 @@ from snekql import sqlite
 
 class Contact[State = sqlite.Pending](sqlite.Model[State]):
     __row_type__: ClassVar[sqlite.ReadType[Contact[sqlite.Row]]]
-    tenant_id: sqlite.Col[int] = sqlite.Integer()
-    email: sqlite.Col[str] = sqlite.Text()
+    tenant_id: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     __indexes__ = [
         sqlite.Index(tenant_id, email, unique=True),

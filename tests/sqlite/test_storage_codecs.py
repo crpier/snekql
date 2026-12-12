@@ -7,9 +7,9 @@ import uuid
 import warnings
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, cast
 
-from pydantic import BaseModel, Json
+from pydantic import BaseModel, Json, PlainSerializer, ValidationError
 from snektest import assert_eq, assert_false, assert_raises, assert_true, test
 
 import snekql
@@ -17,11 +17,12 @@ from snekql._model_materialization import decode_model_row, encode_model_row
 from snekql.sqlite import (
     PENDING_GENERATION,
     Blob,
-    CanonicalDecimal,
     CurrentTimestamp,
     DatetimeError,
     Duration,
+    ExecutionError,
     Integer,
+    LexicalDecimalWarning,
     LocalDatetime,
     Model,
     ModelDeclarationError,
@@ -30,11 +31,14 @@ from snekql.sqlite import (
     QueryConstructionError,
     ReadType,
     Real,
+    ResultValidationError,
     Row,
     Text,
     UtcDatetime,
     insert,
+    select,
 )
+from tests.helpers import SQLITE_CODEC, initialized_database
 
 
 @test()
@@ -81,7 +85,7 @@ def storage_classes_expose_sqlite_metadata() -> None:
 
 
 @test()
-def bool_logical_type_encodes_to_integer_and_decodes_before_validation() -> None:
+def bool_binding_preserves_bool_and_parses_binary_integers() -> None:
     """A ``Col[bool]`` over ``Integer()`` stores 0/1 while the model holds bools."""
 
     class FeatureFlag[S = Pending](Model[S]):
@@ -98,41 +102,35 @@ def bool_logical_type_encodes_to_integer_and_decodes_before_validation() -> None
     )
     _, encoded_enabled = encode_model_row(enabled, backend="sqlite")
 
-    # pydantic serializes a bool as ``True``/``False``; SQLite's INTEGER affinity
-    # stores those as 1/0 (``True == 1``).
-    assert_eq(encoded_enabled, {"enabled": 1})
-    assert_false(disabled.enabled)
+    assert encoded_enabled["enabled"] is True
+    assert disabled.enabled is False
 
-    with assert_raises(ModelValidationError):
-        _ = decode_model_row(FeatureFlag, {"enabled": 2}, backend="sqlite")
+    plan = SQLITE_CODEC.compile_select_plan(select(FeatureFlag), cardinality="one")
+    with assert_raises(ResultValidationError) as raised:
+        plan.materialize([(2,)])
+    assert_eq(raised.exception.path, ("enabled",))
 
 
 @test()
-def canonical_decimal_normalizes_and_encodes_plain_text() -> None:
-    """CanonicalDecimal stores one plain text representation per decimal value."""
+def decimal_text_preserves_serializer_output() -> None:
+    """The column does not canonicalize a caller's string representation."""
 
-    class Price[S = Pending](Model[S]):
-        """Table model with exact decimal text storage."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", LexicalDecimalWarning)
 
-        __row_type__: ClassVar[ReadType[Price[Row]]]
+        class Price[S = Pending](Model[S]):
+            __row_type__: ClassVar[ReadType[Price[Row]]]
 
-        amount: Price.Col[CanonicalDecimal] = Text(nullable=False)
+            amount: Price.Col[
+                Annotated[Decimal, PlainSerializer(str, return_type=str)]
+            ] = Text(nullable=False)
 
-    price = Price(amount=Decimal("1.500"))
-    exponent_price = Price(amount=Decimal("1E+2"))
-    negative_zero_price = Price(amount=Decimal("-0"))
-    _, encoded_price = encode_model_row(price, backend="sqlite")
-    _, encoded_exponent_price = encode_model_row(exponent_price, backend="sqlite")
-    _, encoded_negative_zero_price = encode_model_row(
-        negative_zero_price, backend="sqlite"
-    )
+    assert_eq([item.category for item in caught], [LexicalDecimalWarning])
 
-    assert_eq(price.amount, Decimal("1.5"))
-    assert_eq(exponent_price.amount, Decimal(100))
-    assert_eq(negative_zero_price.amount, Decimal(0))
-    assert_eq(encoded_price, {"amount": "1.5"})
-    assert_eq(encoded_exponent_price, {"amount": "100"})
-    assert_eq(encoded_negative_zero_price, {"amount": "0"})
+    for text in ("1.500", "1E+2", "-0"):
+        price = Price(amount=Decimal(text))
+        assert_eq(str(price.amount), text)
+        assert_eq(insert(price).compile().params, (text,))
 
 
 @test()
@@ -244,8 +242,8 @@ def duration_model_construction_accepts_integer_milliseconds() -> None:
 
 
 @test()
-def duration_integer_milliseconds_obey_signed_64_bit_range() -> None:
-    """Duration values past signed 64-bit milliseconds fail at encode."""
+def duration_milliseconds_respect_timedelta_limits() -> None:
+    """The Python duration domain is narrower than a signed 64-bit integer."""
 
     class Timer[S = Pending](Model[S]):
         """Table model with duration storage."""
@@ -254,20 +252,22 @@ def duration_integer_milliseconds_obey_signed_64_bit_range() -> None:
 
         elapsed: Timer.Col[Duration] = Integer(nullable=False)
 
-    try:
-        _ = Timer.elapsed.encode(2**63, backend="sqlite")
-    except ModelValidationError as error:
-        assert_true("64-bit" in str(error))
-    else:
-        msg = "expected Duration encode to reject oversized milliseconds"
-        raise AssertionError(msg)
+    minimum = timedelta.min // timedelta(milliseconds=1)
+    maximum = timedelta.max // timedelta(milliseconds=1)
+    for boundary in (minimum, maximum):
+        assert_eq(Timer.elapsed.encode(boundary, backend="sqlite"), boundary)
+        assert_eq(
+            Timer.elapsed.decode(boundary, backend="sqlite"),
+            timedelta(milliseconds=boundary),
+        )
+    for overflow in (minimum - 1, maximum + 1, 2**63):
+        with assert_raises(ModelValidationError):
+            Timer.elapsed.encode(overflow, backend="sqlite")
 
 
 @test()
-def json_marker_encodes_to_text_and_decodes_before_validation() -> None:
-    """A ``Col[Json[T]]`` over ``Text()`` stores JSON text and exposes decoded
-    Python values; the marker selects the JSON wire codec, ``T`` drives
-    validation."""
+def json_marker_binds_text_and_validates_driver_input() -> None:
+    """Json accepts payloads on construction but requires JSON on reads."""
 
     class Event[S = Pending](Model[S]):
         """Table model with a JSON payload stored as TEXT."""
@@ -287,6 +287,8 @@ def json_marker_encodes_to_text_and_decodes_before_validation() -> None:
 
     assert_eq(encoded_event, {"payload": '{"kind":"created","count":2}'})
     assert_eq(fetched.payload, {"kind": "created", "count": 2})
+    with assert_raises(ValidationError):
+        Event.payload.decode(event.payload, backend="sqlite")
 
     # Logical validation checks the annotated shape (dict[str, object]); JSON
     # serializability is a wire-codec concern, so a non-serializable value is
@@ -295,8 +297,10 @@ def json_marker_encodes_to_text_and_decodes_before_validation() -> None:
     with assert_raises(ModelValidationError):
         _ = encode_model_row(not_serializable, backend="sqlite")
 
-    with assert_raises(ModelValidationError):
-        _ = decode_model_row(Event, {"payload": "not json"}, backend="sqlite")
+    plan = SQLITE_CODEC.compile_select_plan(select(Event), cardinality="one")
+    with assert_raises(ResultValidationError) as raised:
+        plan.materialize([("not json",)])
+    assert_eq(raised.exception.path, ("payload",))
 
 
 @test()
@@ -347,9 +351,8 @@ def json_marker_round_trips_rich_annotated_types() -> None:
 
 
 @test()
-def json_decode_without_validation_returns_raw_decoded_value() -> None:
-    """validate=False keeps the wire-only escape hatch: raw json.loads, no
-    adapter coercion into the annotated type."""
+def unchecked_json_materialization_returns_driver_text() -> None:
+    """Unchecked materialization leaves JSON text untouched."""
 
     class Inner(BaseModel):
         x: int
@@ -361,13 +364,10 @@ def json_decode_without_validation_returns_raw_decoded_value() -> None:
 
         payload: ModelEvent.Col[Json[Inner]] = Text(nullable=False)
 
-    raw = cast(
-        "ModelEvent[Row]",
-        decode_model_row(
-            ModelEvent, {"payload": '{"x":1}'}, backend="sqlite", validate=False
-        ),
+    raw = decode_model_row(
+        ModelEvent, {"payload": '{"x":1}'}, backend="sqlite", parse="no"
     )
-    assert_eq(cast("object", raw.payload), {"x": 1})
+    assert_eq(raw, {"payload": '{"x":1}'})
 
 
 @test()
@@ -460,16 +460,16 @@ def utc_datetime_normalizes_and_serializes_order_preserving_text() -> None:
 
 @test()
 def uuid_logical_type_round_trips_as_text_and_blocks_like() -> None:
-    """The ADR's first beneficiary: a ``Col[uuid.UUID]`` stored as ``Text()``
-    round-trips through pydantic (string on the wire) and exposes no ``like``
-    because its logical type is not ``str``."""
+    """Explicit serialization to text does not make UUID a string domain."""
 
     class Account[S = Pending](Model[S]):
         """Table model with a client-generated UUID primary key."""
 
         __row_type__: ClassVar[ReadType[Account[Row]]]
 
-        id: Account.Col[uuid.UUID] = Text(primary_key=True, default_factory=uuid.uuid4)
+        id: Account.Col[Annotated[uuid.UUID, PlainSerializer(str, return_type=str)]] = (
+            Text(primary_key=True, default_factory=uuid.uuid4)
+        )
 
     value = uuid.UUID("12345678-1234-5678-1234-567812345678")
     account = Account(id=value)
@@ -481,6 +481,8 @@ def uuid_logical_type_round_trips_as_text_and_blocks_like() -> None:
         decode_model_row(Account, {"id": str(value)}, backend="sqlite"),
     )
     assert_eq(fetched.id, value)
+    with assert_raises(ValidationError):
+        Account.id.decode(str(value), backend="sqlite", parse="strict")
 
     with assert_raises(QueryConstructionError):
         _ = Account.id.like("1234%")  # ty: ignore[no-matching-overload]
@@ -509,20 +511,16 @@ def external_value_failures_are_wrapped_in_model_validation_error() -> None:
 
 @test()
 def current_timestamp_default_declares_a_server_filled_generated_column() -> None:
-    """``default=CurrentTimestamp`` is the server-default declaration.
-
-    The marker routes to an internal Server Default: the column is omittable at
-    construction (PENDING_GENERATION until the database fills it) without writing
-    ``default=PENDING_GENERATION``, yet an explicit value is still accepted. It must be a
-    Generated Column and cannot also carry a Python factory.
-    """
+    """The SQL clock and omission of a Pending field are independent choices."""
 
     class CreatedEvent[S = Pending](Model[S]):
         """Valid server-filled timestamp column stored as TEXT."""
 
         __row_type__: ClassVar[ReadType[CreatedEvent[Row]]]
 
-        created_at: CreatedEvent.GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+        created_at: CreatedEvent.GenCol[UtcDatetime] = Text(
+            default=PENDING_GENERATION, server_default=CurrentTimestamp
+        )
         name: CreatedEvent.Col[str] = Text(nullable=False)
 
     column = CreatedEvent.__snekql_columns__["created_at"]
@@ -541,12 +539,13 @@ def current_timestamp_default_declares_a_server_filled_generated_column() -> Non
     with assert_raises(ModelDeclarationError):
 
         class NonGeneratedTimestamp[S = Pending](Model[S]):
-            """A server default requires a generated (GenCol) column."""
+            """A pending default requires a generated column."""
 
             __row_type__: ClassVar[ReadType[NonGeneratedTimestamp[Row]]]
 
             created_at: NonGeneratedTimestamp.Col[UtcDatetime] = Text(  # ty: ignore[invalid-assignment]
-                default=CurrentTimestamp,
+                default=PENDING_GENERATION,
+                server_default=CurrentTimestamp,
             )
 
     with assert_raises(ModelDeclarationError):
@@ -554,20 +553,20 @@ def current_timestamp_default_declares_a_server_filled_generated_column() -> Non
         class TimestampWithFactory[S = Pending](
             Model[S],
         ):
-            """CurrentTimestamp cannot be combined with a Python factory."""
+            """A pending default and Python factory cannot both control omission."""
 
             __row_type__: ClassVar[ReadType[TimestampWithFactory[Row]]]
 
             created_at: TimestampWithFactory.GenCol[UtcDatetime] = Text(  # ty: ignore[no-matching-overload]
-                default=CurrentTimestamp,
+                default=PENDING_GENERATION,
+                server_default=CurrentTimestamp,
                 default_factory=lambda: datetime(2026, 5, 31, tzinfo=UTC),
             )
 
 
 @test()
 def nullable_column_round_trips_none_for_every_storage_class() -> None:
-    """A nullable column encodes ``None`` to SQL ``NULL`` and decodes it back,
-    while a non-null column rejects ``NULL`` on the way in with a domain error."""
+    """Optional types round-trip SQL NULL; plain str rejects it on reads."""
 
     class Profile[S = Pending](Model[S]):
         """Table model with one nullable column per SQLite storage class."""
@@ -575,6 +574,7 @@ def nullable_column_round_trips_none_for_every_storage_class() -> None:
         __row_type__: ClassVar[ReadType[Profile[Row]]]
 
         id: Profile.Col[int] = Integer(primary_key=True)
+        count: Profile.Col[int | None] = Integer(nullable=True, default=None)
         rating: Profile.Col[float | None] = Real(nullable=True, default=None)
         nickname: Profile.Col[str | None] = Text(nullable=True, default=None)
         avatar: Profile.Col[bytes | None] = Blob(nullable=True, default=None)
@@ -586,17 +586,21 @@ def nullable_column_round_trips_none_for_every_storage_class() -> None:
     _, encoded = encode_model_row(profile, backend="sqlite")
     assert_eq(
         encoded,
-        {"id": 1, "rating": None, "nickname": None, "avatar": None, "prefs": None},
+        {
+            "id": 1,
+            "count": None,
+            "rating": None,
+            "nickname": None,
+            "avatar": None,
+            "prefs": None,
+        },
     )
 
     fetched = cast(
         "Profile[Row]",
-        decode_model_row(
-            Profile,
-            {"id": 1, "rating": None, "nickname": None, "avatar": None, "prefs": None},
-            backend="sqlite",
-        ),
+        decode_model_row(Profile, encoded, backend="sqlite"),
     )
+    assert_true(fetched.count is None)
     assert_true(fetched.rating is None)
     assert_true(fetched.nickname is None)
     assert_true(fetched.avatar is None)
@@ -609,14 +613,15 @@ def nullable_column_round_trips_none_for_every_storage_class() -> None:
 
         value: Required.Col[str] = Text(nullable=False)
 
-    with assert_raises(ModelValidationError):
-        _ = decode_model_row(Required, {"value": None}, backend="sqlite")
+    plan = SQLITE_CODEC.compile_select_plan(select(Required), cardinality="one")
+    with assert_raises(ResultValidationError) as raised:
+        plan.materialize([(None,)])
+    assert_eq(raised.exception.path, ("value",))
 
 
 @test()
-def integer_storage_round_trips_the_signed_64_bit_boundaries() -> None:
-    """SQLite INTEGER is a signed 64-bit type; the extremes round-trip, and a
-    value past the range fails with a domain error before the driver overflows."""
+def integer_binding_does_not_impose_signed_64_bit_limits() -> None:
+    """Plain int binds unchanged both at and beyond the INTEGER limits."""
 
     class Counter[S = Pending](Model[S]):
         """Table model with a single INTEGER column."""
@@ -625,24 +630,45 @@ def integer_storage_round_trips_the_signed_64_bit_boundaries() -> None:
 
         value: Counter.Col[int] = Integer(nullable=False)
 
-    for boundary in (-(2**63), 2**63 - 1):
-        _, encoded = encode_model_row(Counter(value=boundary), backend="sqlite")
-        assert_eq(encoded, {"value": boundary})
+    for value in (-(2**63) - 1, -(2**63), 2**63 - 1, 2**63):
+        counter = Counter(value=value)
+        _, encoded = encode_model_row(counter, backend="sqlite")
+        assert_eq(encoded, {"value": value})
+        assert_eq(insert(counter).compile().params, (value,))
 
-    # One past the signed 64-bit range: SQLite's driver raises a raw
-    # ``OverflowError`` at bind time, so the codec rejects it first as a domain
-    # error rather than letting persistence fail opaquely.
-    with assert_raises(ModelValidationError):
-        _ = encode_model_row(Counter(value=2**63), backend="sqlite")
-    with assert_raises(ModelValidationError):
-        _ = encode_model_row(Counter(value=-(2**63) - 1), backend="sqlite")
+
+@test(mark="medium")
+async def sqlite_storage_limits_apply_at_execution() -> None:
+    """Boundary values persist, but one past a physical limit fails at execution."""
+
+    class Limits[S = Pending](Model[S]):
+        __row_type__: ClassVar[ReadType[Limits[Row]]]
+
+        number: Limits.Col[int] = Integer()
+
+    async with await initialized_database(
+        database=":memory:", models=[Limits]
+    ) as database:
+        async with database.transaction() as tx:
+            await tx.execute(insert(Limits(number=-(2**63))))
+            await tx.execute(insert(Limits(number=2**63 - 1)))
+            rows = await tx.fetch_all(select(Limits).order_by(Limits.number.asc()))
+            assert_eq([row.number for row in rows], [-(2**63), 2**63 - 1])
+
+        for invalid in (
+            Limits(number=-(2**63) - 1),
+            Limits(number=2**63),
+        ):
+            statement = insert(invalid)
+            with assert_raises(ExecutionError) as raised:
+                async with database.transaction() as tx:
+                    await tx.execute(statement)
+            assert_eq(raised.exception.params, statement.compile().params)
 
 
 @test()
-def non_finite_floats_fail_with_a_domain_error_before_persistence() -> None:
-    """``nan``/``inf`` corrupt SQLite REAL storage (``nan`` silently becomes
-    ``NULL``) and are rejected outright by MariaDB DOUBLE, so the codec refuses
-    them with a domain error for a consistent cross-backend contract."""
+def float_binding_preserves_non_finite_values() -> None:
+    """Use FiniteFloat, not the physical column, to forbid NaN and infinity."""
 
     class Reading[S = Pending](Model[S]):
         """Table model with a single REAL column."""
@@ -651,13 +677,14 @@ def non_finite_floats_fail_with_a_domain_error_before_persistence() -> None:
 
         value: Reading.Col[float] = Real(nullable=False)
 
-    for bad in (math.nan, math.inf, -math.inf):
-        with assert_raises(ModelValidationError):
-            _ = encode_model_row(Reading(value=bad), backend="sqlite")
-
-    # Ordinary finite floats are untouched.
-    _, encoded = encode_model_row(Reading(value=1.5), backend="sqlite")
-    assert_eq(encoded, {"value": 1.5})
+    for value in (1.5, math.nan, math.inf, -math.inf):
+        _, encoded = encode_model_row(Reading(value=value), backend="sqlite")
+        bound = encoded["value"]
+        assert isinstance(bound, float)
+        if math.isnan(value):
+            assert math.isnan(bound)
+        else:
+            assert_eq(bound, value)
 
 
 @test()
@@ -690,9 +717,8 @@ def large_text_blob_and_json_values_round_trip_unchanged() -> None:
 
 
 @test()
-def blob_decode_normalizes_memoryview_and_bytearray_to_bytes() -> None:
-    """Drivers may hand BLOB columns back as ``memoryview`` or ``bytearray``;
-    the decoder normalizes both to plain ``bytes``."""
+def blob_parsing_uses_the_declared_bytes_contract() -> None:
+    """Pydantic accepts bytearray by default but not memoryview."""
 
     class Attachment[S = Pending](Model[S]):
         """Table model with a single BLOB column."""
@@ -702,13 +728,16 @@ def blob_decode_normalizes_memoryview_and_bytearray_to_bytes() -> None:
         raw: Attachment.Col[bytes] = Blob(nullable=False)
 
     payload = b"\x00driver\xff"
-    for driver_value in (memoryview(payload), bytearray(payload)):
-        fetched = cast(
-            "Attachment[Row]",
-            decode_model_row(Attachment, {"raw": driver_value}, backend="sqlite"),
-        )
-        assert_eq(fetched.raw, payload)
-        assert_true(type(fetched.raw) is bytes)
+    mutable = bytearray(payload)
+    decoded = Attachment.raw.decode(mutable, backend="sqlite")
+    assert_eq(decoded, payload)
+    assert type(decoded) is bytes
+    with assert_raises(ValidationError):
+        Attachment.raw.decode(mutable, backend="sqlite", parse="strict")
+    view = memoryview(payload)
+    with assert_raises(ValidationError):
+        Attachment.raw.decode(view, backend="sqlite")
+    assert Attachment.raw.decode(view, backend="sqlite", parse="no") is view
 
 
 @test()

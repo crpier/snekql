@@ -85,8 +85,8 @@ def json_field_preserves_validator_order() -> None:
 
 
 @test(mark="fast")
-def json_field_preserves_custom_serializer() -> None:
-    """A serializer remains responsible for the JSON wire representation."""
+def json_field_does_not_activate_a_json_mode_only_serializer() -> None:
+    """The full Json adapter round-trips text without selecting JSON dump mode."""
 
     def reverse_values(values: list[int]) -> list[int]:
         return list(reversed(values))
@@ -105,7 +105,7 @@ def json_field_preserves_custom_serializer() -> None:
             ]
         ] = sqlite.Text()
 
-    assert_eq(Batch.items.encode([1, 2], backend="sqlite"), "[2,1]")
+    assert_eq(Batch.items.encode([1, 2], backend="sqlite"), "[1,2]")
 
 
 @test(mark="fast")
@@ -128,18 +128,18 @@ async def fetched_json_enforces_field_constraints() -> None:
 
     database = await load_fixture(stored_invalid_batch())
     async with database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
+        with assert_raises(sqlite.ResultValidationError):
             await transaction.fetch_one(sqlite.select(NonemptyBatch))
 
 
 @test(mark="medium")
 async def fetched_json_can_explicitly_skip_validation() -> None:
-    """The existing validate=False escape hatch still permits legacy JSON values."""
+    """Unchecked reads expose the stored JSON text without loading it."""
 
     database = await load_fixture(stored_invalid_batch())
     async with database.transaction() as transaction:
         payload = await transaction.fetch_one(
-            sqlite.select(NonemptyBatch.items), validate=False
+            sqlite.select(NonemptyBatch.items), parse="no"
         )
 
-    assert_eq(payload, [])
+    assert_eq(payload, "[]")

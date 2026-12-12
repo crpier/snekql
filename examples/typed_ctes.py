@@ -14,8 +14,8 @@ class User[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[User[sqlite.Row]]]
 
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    name: sqlite.Col[str] = sqlite.Text()
-    active: sqlite.Col[bool] = sqlite.Integer()
+    name: sqlite.Col[str] = sqlite.Text(nullable=False)
+    active: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
 
 class UserSummary(BaseModel):

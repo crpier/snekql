@@ -8,7 +8,6 @@ from pydantic import PlainSerializer
 from snektest import Param, assert_eq, assert_in, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
-from snekql.errors import ModelValidationError
 from tests.helpers import initialized_database, provide_mariadb_server
 
 
@@ -82,49 +81,59 @@ async def sum_bound_retains_integer_serializer() -> None:
     mark="slow",
 )
 async def oversized_bigint_write_rejected(sign: int, kind: str) -> None:
-    """Widened HAVING encoding does not weaken the individual row limit."""
+    """The database enforces BIGINT limits on actual rows, not query compilation."""
     server = await load_fixture(provide_mariadb_server())
 
     class Quantity[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Quantity[mariadb.Row]]]
         amount: Quantity.Col[int] = mariadb.Integer(nullable=False)
 
-    async with (
-        await initialized_database(server.config(), models=[Quantity]) as database,
-        database.transaction() as tx,
-    ):
-        with assert_raises(ModelValidationError):
-            if kind == "insert":
-                await tx.execute(mariadb.insert(Quantity(amount=sign * 2**64)))
-            else:
-                await tx.execute(
-                    mariadb.update(Quantity).set(Quantity.amount.to(sign * 2**64)).all()
-                )
+    async with await initialized_database(
+        server.config(), models=[Quantity]
+    ) as database:
+        async with database.transaction() as tx:
+            await tx.execute(mariadb.insert(Quantity(amount=1)))
+        statement = (
+            mariadb.insert(Quantity(amount=sign * 2**64))
+            if kind == "insert"
+            else mariadb.update(Quantity).set(Quantity.amount.to(sign * 2**64)).all()
+        )
+        assert_eq(statement.compile().params, (sign * 2**64,))
+        with assert_raises(mariadb.ExecutionError):
+            async with database.transaction() as tx:
+                await tx.execute(statement)
+        async with database.transaction() as tx:
+            assert_eq(await tx.fetch_all(mariadb.select(Quantity.amount)), [1])
 
 
-@test(mark="fast")
-def sqlite_sum_bound_keeps_driver_limit() -> None:
-    """SQLite does not gain arbitrary precision integer SUM parameters."""
+@test(mark="medium")
+async def sqlite_sum_bound_reaches_driver_limit() -> None:
+    """The SQLite driver, not the Pydantic int contract, imposes its range."""
 
     class Quantity[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Quantity[sqlite.Row]]]
         amount: Quantity.Col[int] = sqlite.Integer(nullable=False)
 
     query = sqlite.select(Quantity.amount.sum()).having(Quantity.amount.sum().eq(2**63))
-    with assert_raises(ModelValidationError):
-        query.compile()
+    assert_eq(query.compile().params, (2**63,))
+    async with await initialized_database(
+        database=":memory:", models=[Quantity]
+    ) as database:
+        with assert_raises(sqlite.ExecutionError):
+            async with database.transaction() as tx:
+                await tx.fetch_all(query)
 
 
 @test(mark="fast")
-def ordinary_integer_comparisons_keep_bigint_limit() -> None:
+def ordinary_integer_comparisons_do_not_quantize_bounds() -> None:
     """Scalar and extrema comparisons keep the input column codec."""
 
     class Quantity[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Quantity[mariadb.Row]]]
         amount: Quantity.Col[int] = mariadb.Integer(nullable=False)
 
-    with assert_raises(ModelValidationError):
-        mariadb.select(Quantity.amount).where(Quantity.amount.eq(2**63)).compile()
+    scalar = mariadb.select(Quantity.amount).where(Quantity.amount.eq(2**63))
+    assert_eq(scalar.compile().params, (2**63,))
     for operand in (Quantity.amount.min(), Quantity.amount.max()):
-        with assert_raises(ModelValidationError):
-            mariadb.select(operand).having(operand.eq(2**63)).compile()
+        query = mariadb.select(operand).having(operand.eq(2**63))
+        assert_eq(query.compile().params, (2**63,))

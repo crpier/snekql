@@ -20,7 +20,9 @@ class Required[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[sqlite.ReadType[Required[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
 
 
 class Optional[S = sqlite.Pending](sqlite.Model[S]):
@@ -30,7 +32,7 @@ class Optional[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Optional[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     value: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(7)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=7
     )
 
 
@@ -76,7 +78,9 @@ class NativeRequired[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeRequired[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
 
 
 class NativeOptional[S = mariadb.Pending](mariadb.Model[S]):
@@ -86,7 +90,7 @@ class NativeOptional[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[NativeOptional[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     value: mariadb.GenCol[int | None] = mariadb.Integer(
-        nullable=True, default=mariadb.LiteralDefault(7)
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default=7
     )
 
 
@@ -208,7 +212,7 @@ class OptionalEight[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[OptionalEight[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     value: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(8)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=8
     )
 
 
@@ -263,7 +267,9 @@ class NativeExtra[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeExtra[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
     extra: mariadb.Col[str | None] = mariadb.Text(nullable=True)
 
 

@@ -25,6 +25,7 @@ lazy from snekql._schema_verification import (
     SchemaVerificationFact,
     SchemaVerificationResult,
 )
+lazy from snekql._server_defaults import ClockDefaultShape
 lazy from snekql.errors import SchemaError
 lazy from snekql.model import Table
 lazy from snekql.sqlite._schema_ddl import SCHEMA_DIALECT, sqlite_type_affinity
@@ -267,7 +268,7 @@ def _table_uses_autoincrement(table_sql: str | None) -> bool:
     return False
 
 
-def _normalize_server_default(default: object | None) -> str | None:
+def _normalize_server_default(default: object | None) -> str | ClockDefaultShape | None:
     """Recognize the supported server clock expression despite SQL spacing."""
 
     if default is None:
@@ -277,7 +278,7 @@ def _normalize_server_default(default: object | None) -> str | None:
         r"(?i:strftime)\s*\(\s*'%Y-%m-%dT%H:%M:%f'\s*,\s*'(?i:now)'\s*\)\s*\|\|\s*'000Z'",
         expression,
     ):
-        return "CurrentTimestamp"
+        return ClockDefaultShape("CurrentTimestamp")
     return expression
 
 

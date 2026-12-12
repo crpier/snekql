@@ -584,7 +584,7 @@ async def raw_stream_validation_failure_settles_before_propagating(
 
     transaction = case.database.transaction()
     statement = sqlite.raw(
-        "INSERT INTO nested_entries VALUES (2) RETURNING value", validate=RejectedRow
+        "INSERT INTO nested_entries VALUES (2) RETURNING value", result=RejectedRow
     )
     observed = None
     async with transaction:
@@ -603,7 +603,7 @@ async def raw_stream_validation_failure_settles_before_propagating(
                 assert task is not None
                 task.uncancel()
                 observed = "native"
-            except sqlite.RawResultValidationError:
+            except sqlite.ResultValidationError:
                 observed = "none"
         assert_eq("scope" if scope.cancelled_caught else observed, cancellation)
         await transaction.execute(sqlite.raw("INSERT INTO nested_entries VALUES (3)"))
@@ -615,6 +615,23 @@ async def raw_stream_validation_failure_settles_before_propagating(
             sqlite.raw("SELECT value FROM nested_entries ORDER BY value")
         )
     assert_eq(rows, [{"value": 1}, {"value": 3}])
+
+
+@test(mark="medium")
+async def savepoint_cannot_start_during_transaction_exit() -> None:
+    """Exit reserves the sole connection before yielding to a queued savepoint."""
+    async with await sqlite.Database.initialize(database=":memory:", pool_size=1) as db:
+        async with db.transaction() as tx:
+
+            async def enter_late() -> None:
+                with assert_raises(sqlite.TransactionClosedError):
+                    async with tx.begin_nested():
+                        pass
+
+            late = asyncio.create_task(enter_late())
+        await late
+        async with db.transaction() as next_tx:
+            assert_eq(await next_tx.fetch_one(sqlite.raw("SELECT 1 AS n")), {"n": 1})
 
 
 @test(mark="medium")

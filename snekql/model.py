@@ -21,7 +21,7 @@ lazy from typing import (
 
 lazy from snekql._checks import BoundCheck, CheckExpression, _CheckBinder, bind_checks
 lazy from snekql._declaration_binding import _OnceBinding
-lazy from snekql._server_defaults import bind_literal_default
+lazy from snekql._server_defaults import validate_server_default
 lazy from snekql.constraints import ForeignKeyConstraint
 lazy from snekql.defaults import LiteralDefault
 lazy from snekql.errors import (
@@ -312,8 +312,6 @@ class ModelMeta(type):
         if not deferred:
             ModelMeta._validate_foreign_key_backends(model_class, columns)
         ModelMeta._validate_column_nullability(columns)
-        for column in columns.values():
-            bind_literal_default(column, require_model_backend(model_class))
 
     @staticmethod
     def _defer_model_declarations(
@@ -376,13 +374,14 @@ class ModelMeta(type):
         """Validate temporal meanings and warn about remaining lexical value hazards."""
 
         for name, column in columns.items():
+            validate_server_default(column, backend)
             column.validate_temporal_declaration(backend)
             if column_lacks_canonical_decimal(column):
                 warnings.warn(
                     (
-                        f"Text decimal column {name!r} compares lexically; use "
-                        "CanonicalDecimal for equality-safe storage, or integer "
-                        "minor units / native Decimal storage for ordering"
+                        f"Decimal column {name!r} uses text equality, not numeric "
+                        "equality; use integer minor units or native Decimal "
+                        "storage for ordering"
                     ),
                     LexicalDecimalWarning,
                     stacklevel=4,
@@ -813,63 +812,31 @@ class ModelMeta(type):
         ):
             msg = f"auto-increment requires an integer primary-key column: {name!r}"
             raise ModelDeclarationError(msg)
-        if column.default is not CurrentTimestamp and not isinstance(
+        if column.default is CurrentTimestamp or isinstance(
             column.default, LiteralDefault
         ):
-            return
-        # Server-default markers leave a PENDING_GENERATION value until INSERT.
-        # The field needs the generated shape and cannot use a Python factory.
-        if not column.is_generated:
-            msg = f"Server defaults require a generated (GenCol) column: {name!r}"
+            msg = f"Use server_default for SQL defaults: {name!r}"
             raise ModelDeclarationError(msg)
-        if not isinstance(column.default_factory, EllipsisType):
-            msg = f"Server defaults cannot be combined with default_factory: {name!r}"
+        if column.default is PENDING_GENERATION and not column.is_generated:
+            msg = f"PENDING_GENERATION requires a generated (GenCol) column: {name!r}"
             raise ModelDeclarationError(msg)
-        # Route the marker to the internal server default and leave the column
-        # omittable: construction yields PENDING_GENERATION, and the insert omits it so the
-        # database supplies the value.
-        column.server_default = column.default
-        column.default = PENDING_GENERATION
+        if column.auto_increment and column.server_default is not None:
+            msg = f"auto_increment cannot be combined with server_default: {name!r}"
+            raise ModelDeclarationError(msg)
 
     @staticmethod
     def _validate_column_nullability(
         columns: Mapping[str, Attr[Any, Any, Any, Any, Any]],
     ) -> None:
-        """Cross-check each column's ``nullable=`` flag against its annotation.
-
-        The logical annotation is authoritative. An omitted ``nullable=`` derives
-        from whether that annotation admits ``None``; an explicit flag acts as an
-        assertion and must agree. Resolve fields independently so one unresolved
-        sibling cannot suppress another field's check.
-        """
-
+        """SQL nullability is independent of the value contract except for keys."""
         for name, column in columns.items():
-            admits_none = column_admits_none(column)
-            if admits_none is None:
-                if column.nullable_declared is not None:
-                    continue
-                msg = (
-                    f"column {name!r} annotation cannot be resolved; declare "
-                    "nullable=True or nullable=False explicitly"
-                )
-                raise ModelDeclarationError(msg)
-            if column.primary_key and admits_none:
-                msg = f"primary-key column {name!r} cannot include None"
-                raise ModelDeclarationError(msg)
-            if column.nullable_declared is None:
-                column.nullable = admits_none
+            if not column.primary_key:
                 continue
-            if admits_none and column.nullable_declared is not True:
-                msg = (
-                    f"column {name!r} annotation includes None but is not "
-                    f"declared nullable=True"
-                )
+            if column.nullable:
+                msg = f"primary-key column {name!r} cannot be nullable"
                 raise ModelDeclarationError(msg)
-            if not admits_none and column.nullable_declared is True:
-                msg = (
-                    f"column {name!r} is declared nullable=True but its "
-                    f"annotation does not include None"
-                )
+            if column_admits_none(column):
+                msg = f"primary-key column {name!r} cannot include None"
                 raise ModelDeclarationError(msg)
 
     @staticmethod

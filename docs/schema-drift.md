@@ -95,9 +95,10 @@ Backend-specific limits are also deliberate:
   otherwise-unmanaged supporting index is ignored; model-named indexes are
   still compared fully.
 
-`CurrentTimestamp` and declared `LiteralDefault` values are compared within their
-supported grammar. An undeclared live literal remains drift. For a declared
-`LiteralDefault`, an unsupported catalog expression is unchecked, not matched.
+Verification uses physical nullability and `server_default`, not the annotation,
+Python defaults or factory outputs. For example, `default=False` alone does not
+match a live SQL DEFAULT 0. Supported clocks and literal defaults are compared
+within their grammar; an unknown expression is not evidence of a match.
 CHECK comparison is limited to the supported declarations below; triggers remain
 outside verification. Treat
 `verify` as a structural net for the drift that breaks queries, not a behavioral
@@ -327,16 +328,15 @@ baseline review or data validation.
 
 ## Literal default verification
 
-`LiteralDefault` adds model-side values for bounded SQL defaults. Recognized
-constants compare after column encoding and catalog normalization. Parentheses,
+Declare a SQL default with `server_default`. Recognized constants compare
+after catalog normalization, without Pydantic validation or serialization. Parentheses,
 integer signs and leading zeros, and Boolean keyword spellings can normalize;
 quoted text remains text, and quoted `'NULL'` is never SQL NULL. Comparison does
 not infer affinity coercions, execute SQL, or prove expression equivalence.
 
 For literal declarations, a missing default or a changed recognized literal
 produces `column.server_default` drift. Unknown expressions produce an unchecked
-fact and do not alone fail strict verification. Legacy comparisons for absent
-declarations and `CurrentTimestamp` retain their existing behavior.
+fact and do not alone fail strict verification.
 
 SQLite distinguishes an absent default from DEFAULT NULL. MariaDB normalizes
 implicit nullable defaults and explicit DEFAULT NULL to the same catalog value.

@@ -17,13 +17,13 @@ from snekql.sqlite import (
     PENDING_GENERATION,
     Integer,
     Model,
-    ModelValidationError,
     MultipleResultsError,
     NoResultError,
     Pending,
     QueryCompilationError,
     QueryConstructionError,
     ReadType,
+    ResultValidationError,
     Row,
     Text,
     insert,
@@ -390,7 +390,7 @@ async def fetch_one_or_none_rejects_single_value_selects() -> None:
 
 @test(mark="medium")
 async def fetch_all_validates_decoded_database_values() -> None:
-    """Row rows are decoded and validated before model materialization."""
+    """An invalid stored boolean fails result validation."""
 
     class FeatureFlag[S = Pending](Model[S]):
         """Table model with a ``bool`` logical type stored as INTEGER."""
@@ -425,7 +425,7 @@ async def fetch_all_validates_decoded_database_values() -> None:
         )
         try:
             async with database.transaction() as tx:
-                with assert_raises(ModelValidationError):
+                with assert_raises(ResultValidationError):
                     _ = await tx.fetch_all(select(FeatureFlag))
         finally:
             await database.close()
@@ -444,10 +444,10 @@ def sqlite_select_materialization_asserts_database_row_shape() -> None:
 
     query = select(User.email)
 
-    with assert_raises(AssertionError):
+    with assert_raises(QueryCompilationError):
         _ = SQLITE_CODEC.materialize_select_row(query, ())
 
-    with assert_raises(AssertionError):
+    with assert_raises(QueryCompilationError):
         _ = SQLITE_CODEC.materialize_select_row(query, ("a@example.com", "extra"))
 
 

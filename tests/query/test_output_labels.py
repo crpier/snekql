@@ -3,7 +3,7 @@
 from dataclasses import FrozenInstanceError
 from typing import ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Json
 from snektest import Param, assert_eq, assert_ne, assert_raises, test
 
 from snekql import mariadb, sqlite
@@ -164,7 +164,7 @@ def json_label_preserves_native_path_binding() -> None:
 
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
-        payload: mariadb.JsonCol[list[int]] = mariadb.Json()
+        payload: mariadb.JsonCol[Json[list[int]]] = mariadb.Json()
 
     identifier = Document.payload.json_extract_int("$[0]").label("id")
 

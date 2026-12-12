@@ -108,8 +108,8 @@ async def hand_created_prefix_matches() -> None:
 
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
-        tenant_id: mariadb.Col[int] = mariadb.Integer()
-        title: mariadb.Col[str] = mariadb.LongText()
+        tenant_id: mariadb.Col[int] = mariadb.Integer(nullable=False)
+        title: mariadb.Col[str] = mariadb.LongText(nullable=False)
         __indexes__: ClassVar = [
             mariadb.Index(tenant_id, title, prefix_lengths=(None, 128), name="ix_title")
         ]
@@ -283,8 +283,8 @@ async def changed_prefix_index_is_drift(case: str) -> None:
 
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
-        tenant_id: mariadb.Col[int] = mariadb.Integer()
-        title: mariadb.Col[str] = mariadb.Text()
+        tenant_id: mariadb.Col[int] = mariadb.Integer(nullable=False)
+        title: mariadb.Col[str] = mariadb.Text(nullable=False)
         __indexes__: ClassVar = [
             mariadb.Index(tenant_id, title, prefix_lengths=(None, 3), name="ix_title")
         ]
