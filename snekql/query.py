@@ -493,7 +493,9 @@ def _named_returning_state[StateT: InsertState | UpdateState | DeleteState](
     selectables = require_model_returning_fields(model, tuple(fields.values()))
     for label, selectable in zip(projection.labels, selectables, strict=True):
         column = require_field(selectable)
-        projection.check_binding(label, column, nullable=column.nullable)
+        # RETURNING doesn't introduce an absent join side. A present column's
+        # logical domain is checked by the projection, not its DDL flag.
+        projection.check_binding(label, column, nullable=False)
     return replace_query_state(
         state, returning=True, returning_fields=selectables, named_projection=projection
     )

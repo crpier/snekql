@@ -27,7 +27,9 @@ class Checked[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[sqlite.ReadType[Checked[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
 
     @classmethod
     def __checks__(cls) -> list[sqlite.CheckConstraint[Checked[S]]]:
@@ -90,7 +92,9 @@ class NativeChecked[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeChecked[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
 
     @classmethod
     def __checks__(cls) -> list[mariadb.CheckConstraint[NativeChecked[S]]]:

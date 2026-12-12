@@ -196,5 +196,5 @@ def row_shape_mismatch_is_an_invariant_failure() -> None:
 
     query = select(Widget.label, Widget.enabled)
 
-    with assert_raises(AssertionError):
+    with assert_raises(sqlite.QueryCompilationError):
         _ = materialize_select_row_for_backend(query.state, ("hi",), backend="sqlite")

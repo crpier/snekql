@@ -20,7 +20,7 @@ class WideText[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[WideText[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    label: mariadb.Col[str] = mariadb.Text(length=512)
+    label: mariadb.Col[str] = mariadb.Text(nullable=False, length=512)
 
 
 @test(mark="fast")
@@ -72,7 +72,7 @@ class MetadataScalar[S = mariadb.Pending](mariadb.Model[S]):
 
     __tablename__ = "metadata_scalar"
     __row_type__: ClassVar[mariadb.ReadType[MetadataScalar[mariadb.Row]]]
-    value: mariadb.Col[Annotated[int, str]] = mariadb.Integer()
+    value: mariadb.Col[Annotated[int, str]] = mariadb.Integer(nullable=False)
 
 
 @test(mark="fast")
@@ -127,14 +127,14 @@ class JsonList[S = mariadb.Pending](mariadb.Model[S]):
     """Native JSON payload generics are not builtin scalar logical contracts."""
 
     __row_type__: ClassVar[mariadb.ReadType[JsonList[mariadb.Row]]]
-    payload: mariadb.JsonCol[list[int]] = mariadb.Json()
+    payload: mariadb.JsonCol[list[int]] = mariadb.Json(nullable=False)
 
 
 class JsonDict[S = mariadb.Pending](mariadb.Model[S]):
     """Mapping type arguments must not become scalar union members."""
 
     __row_type__: ClassVar[mariadb.ReadType[JsonDict[mariadb.Row]]]
-    payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+    payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json(nullable=False)
 
 
 @test([Param(value="list", name="list"), Param(value="dict", name="dict")], mark="fast")
@@ -188,10 +188,10 @@ class Scalars[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "scalars"
     __row_type__: ClassVar[sqlite.ReadType[Scalars[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    label: sqlite.Col[str] = sqlite.Text()
-    flag: sqlite.Col[bool] = sqlite.Integer()
-    score: sqlite.Col[float] = sqlite.Real()
-    payload: sqlite.Col[bytes] = sqlite.Blob()
+    label: sqlite.Col[str] = sqlite.Text(nullable=False)
+    flag: sqlite.Col[bool] = sqlite.Integer(nullable=False)
+    score: sqlite.Col[float] = sqlite.Real(nullable=False)
+    payload: sqlite.Col[bytes] = sqlite.Blob(nullable=False)
     note: sqlite.Col[str | None] = sqlite.Text(nullable=True)
     choice: sqlite.Col[int | str | None] = sqlite.Text(nullable=True)
 
@@ -202,10 +202,10 @@ class NativeScalars[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "scalars"
     __row_type__: ClassVar[mariadb.ReadType[NativeScalars[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    label: mariadb.Col[str] = mariadb.Text()
-    flag: mariadb.Col[bool] = mariadb.Integer()
-    score: mariadb.Col[float] = mariadb.Real()
-    payload: mariadb.Col[bytes] = mariadb.Blob()
+    label: mariadb.Col[str] = mariadb.Text(nullable=False)
+    flag: mariadb.Col[bool] = mariadb.Integer(nullable=False)
+    score: mariadb.Col[float] = mariadb.Real(nullable=False)
+    payload: mariadb.Col[bytes] = mariadb.Blob(nullable=False)
     note: mariadb.Col[str | None] = mariadb.Text(nullable=True)
     choice: mariadb.Col[int | str | None] = mariadb.Text(nullable=True)
 

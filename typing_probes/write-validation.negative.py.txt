@@ -2,4 +2,4 @@
 
 async def invalid(transaction: database.Transaction) -> None:
     statement = database.insert(Account(number=7)).returning(Account.number)
-    number: int = await transaction.execute(statement, validate=False)  # expect-error
+    number: int = await transaction.execute(statement, parse="no")  # expect-error

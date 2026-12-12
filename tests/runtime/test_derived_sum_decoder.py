@@ -1,5 +1,6 @@
 """Derived totals use retained numeric domains, not intermediate codecs."""
 
+from decimal import Decimal
 from typing import Annotated, Any, ClassVar, cast
 
 from annotated_types import Ge
@@ -51,6 +52,33 @@ class Final(BaseModel):
     @classmethod
     def transform_final_result(cls, value: int | None) -> int | None:
         return None if value is None else value + 1000
+
+
+def assert_unparsed_sums(
+    rows: list[object],
+    wanted: tuple[int | None, float | None, int | None],
+    backend: str,
+    kind: str,
+) -> None:
+    total, mean, quantity = wanted
+    assert_eq(
+        rows,
+        [
+            {
+                "total": None if total is None else total - 1000,
+                "mean": mean,
+                "quantity": quantity,
+            }
+        ],
+    )
+    raw = rows[0]
+    assert isinstance(raw, dict)
+    for field in ("total", "mean", "quantity"):
+        if raw[field] is not None:
+            expected_type = float if field == "mean" else int
+            if backend == "mariadb" and (field != "mean" or kind == "aggregates"):
+                expected_type = Decimal
+            assert_is(type(raw[field]), expected_type)
 
 
 class InnerRole:
@@ -145,25 +173,25 @@ async def nested_aliased_sums_keep_numeric_provenance(
                 ("aggregates", "null"): (None, None, 0),
                 ("aggregates", "empty"): (None, None, 0),
             }[kind, subset]
-            for validate in (False, True, False):
+            for parse in ("no", "default", "no"):
                 for selected, wanted in (
                     (query, expected),
                     (query.where(key.gt(99)), (None, None, None)),
                 ):
                     if mode == "buffered":
-                        rows = await tx.fetch_all(selected, validate=validate)
+                        rows = await tx.fetch_all(selected, parse=parse)
                     else:
                         async with tx.fetch_chunks(
-                            selected, size=1, validate=validate
+                            selected, size=1, parse=parse
                         ) as chunks:
                             rows = [row async for chunk in chunks for row in chunk]
+                    if parse == "no":
+                        assert_unparsed_sums(rows, wanted, backend, kind)
+                        continue
                     result = cast("Final", rows[0])
                     assert_eq(len(rows), 1)
                     assert_eq((result.total, result.mean, result.quantity), wanted)
-                    for value, typ in (
-                        (result.total, int),
-                        (result.mean, float),
-                        (result.quantity, int),
-                    ):
-                        if value is not None:
-                            assert_is(type(value), typ)
+                    assert_eq(
+                        (type(result.total), type(result.mean), type(result.quantity)),
+                        tuple(type(value) for value in wanted),
+                    )

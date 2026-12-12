@@ -38,6 +38,9 @@ to the installed docs as well.
 
 ## Copy into your project's instructions
 
+The instruction points directly to runnable examples for [batch writes](sqlite-batch-writer.md)
+and [validated raw reads](validated-raw-reads.md).
+
 ````markdown
 ## snekql
 
@@ -55,9 +58,11 @@ uv run python -c 'from importlib.resources import files; print(files("snekql").j
 Guide names below are relative to `files("snekql").joinpath("docs")`. Read a guide
 by replacing `README.md` in the command above with its filename:
 
+- SQLite batch writes: `sqlite-batch-writer.md` (runnable bulk upsert and dynamic filters).
 - Models/columns: `models.md`, `storage.md`.
 - Queries/results: `queries.md`, `results.md`, `api-reference.md`.
 - Connections/transactions/shutdown: `transactions.md`, `connection-lifecycle.md`.
+- Raw SQL reads with validation or streaming: `validated-raw-reads.md` (runnable SQLite example).
 - Raw-SQL migrations/upgrades: `migrations.md`, `class-body-migration.md`,
   `compatibility.md`.
 - Experimental recorded packages, original plans, lifetime joins or recovery:

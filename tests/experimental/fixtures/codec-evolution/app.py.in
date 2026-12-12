@@ -9,7 +9,7 @@ from models import Account
 from role_codec import EPOCH
 
 from snekql import BACKEND as db
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 
 
 async def main() -> None:
@@ -28,7 +28,7 @@ async def main() -> None:
             try:
                 async with app.transaction() as tx:
                     await tx.fetch_all(db.select(Account).order_by(Account.id.asc()))
-            except ModelValidationError:
+            except ResultValidationError:
                 readable = False
             else:
                 readable = True

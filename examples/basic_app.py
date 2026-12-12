@@ -33,10 +33,12 @@ class User[S = Pending](sqlite.Model[S]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text()
-    status: sqlite.Col[str] = sqlite.Text(default="active")
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
+    status: sqlite.Col[str] = sqlite.Text(nullable=False, default="active")
     created_at: sqlite.GenCol[sqlite.UtcDatetime] = sqlite.Text(
-        default=sqlite.CurrentTimestamp
+        nullable=False,
+        default=sqlite.PENDING_GENERATION,
+        server_default=sqlite.CurrentTimestamp,
     )
 
 

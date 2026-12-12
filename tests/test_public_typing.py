@@ -7,8 +7,10 @@ from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Never, assert_type
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Never, assert_type
 from zoneinfo import ZoneInfo
+
+from pydantic import Json, PlainSerializer
 
 from snekql import mariadb, sqlite
 from snekql._query_readiness import (
@@ -43,7 +45,6 @@ from snekql.query import (
 from snekql.sqlite import (
     PENDING_GENERATION,
     Aggregate,
-    CanonicalDecimal,
     ChunkStream,
     ClosedRead,
     Col,
@@ -82,6 +83,8 @@ from snekql.sqlite import (
 )
 from snekql.testing import mariadb as testing_mariadb
 
+DecimalText = Annotated[Decimal, PlainSerializer(str, return_type=str)]
+
 
 class User[S = Pending](Model[S]):
     """Canonical table model used by public API typing examples."""
@@ -96,8 +99,10 @@ class User[S = Pending](Model[S]):
     email: Col[str] = Text(nullable=False)
     status: Col[str] = Text(nullable=False, default="active")
     nickname: Col[str | None] = Text(nullable=True, default=None)
-    created_at: GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
-    balance: Col[CanonicalDecimal] = Text(nullable=False, default=Decimal(0))
+    created_at: GenCol[UtcDatetime] = Text(
+        default=PENDING_GENERATION, server_default=CurrentTimestamp
+    )
+    balance: Col[DecimalText] = Text(nullable=False, default=Decimal(0))
     elapsed: Col[Duration] = Integer(nullable=False, default=timedelta(0))
 
 
@@ -167,10 +172,10 @@ class MariadbUser[S = Pending](mariadb.Model[S]):
     account_id: mariadb.Col[uuid.UUID] = mariadb.Uuid(
         nullable=False, default_factory=uuid.uuid4
     )
-    profile: mariadb.JsonCol[dict[str, object]] = mariadb.Json(nullable=False)
+    profile: mariadb.JsonCol[Json[dict[str, object]]] = mariadb.Json(nullable=False)
     # Nullable JSON: the ``default=None`` overload widens the value type to
     # optional and makes the field omittable, parallel to Integer/Real/Boolean.
-    prefs: mariadb.JsonCol[dict[str, object] | None] = mariadb.Json(
+    prefs: mariadb.JsonCol[Json[dict[str, object]] | None] = mariadb.Json(
         nullable=True, default=None
     )
 
@@ -283,7 +288,7 @@ if TYPE_CHECKING:
             default=PENDING_GENERATION
         )
         server_default: Col[UtcDatetime] = Text(  # ty: ignore[invalid-assignment]
-            default=CurrentTimestamp
+            default=PENDING_GENERATION, server_default=CurrentTimestamp
         )
         conflicting_default: Col[int] = Integer(  # ty: ignore[no-matching-overload]
             default=1,
@@ -528,7 +533,7 @@ if TYPE_CHECKING:
             str,
             str | None,
             UtcDatetime,
-            CanonicalDecimal,
+            Decimal,
             Duration,
             int,
         ],
@@ -658,9 +663,29 @@ if TYPE_CHECKING:
     )
     _ = assert_type(User.email.eq("alice@example.com"), Predicate[User[Pending]])
     _ = assert_type(User.email.ne("alice@example.com"), Predicate[User[Pending]])
+    _ = assert_type(User.balance.eq(Decimal("1.00")), Predicate[User[Pending]])
+    _ = User.balance.eq("1.00")  # ty: ignore[invalid-argument-type]
+    _ = User.balance.add(Decimal(1))  # ty: ignore[no-matching-overload]
+    _ = assert_type(
+        MariadbUser.balance.gt(Decimal(1)), mariadb.Predicate[MariadbUser[Pending]]
+    )
     _ = assert_type(User.email.is_null(), Predicate[User[Pending]])
     _ = assert_type(User.email.is_not_null(), Predicate[User[Pending]])
     _ = assert_type(User.email.in_("a@example.com"), Predicate[User[Pending]])
+    _ = assert_type(User.nickname.in_values(["nick"]), Predicate[User[Pending]])
+    _ = assert_type(User.id.in_values(()), Predicate[User[Pending]])
+    _ = assert_type(User.id.in_values({1, 2}), Predicate[User[Pending]])
+    _ = assert_type(
+        MariadbUser.email.in_values(frozenset({"a@example.com"})),
+        mariadb.Predicate[MariadbUser[Pending]],
+    )
+    _ = User.email.in_values("not a collection of emails")  # ty: ignore[invalid-argument-type]
+    _ = User.id.in_values(1)  # ty: ignore[invalid-argument-type]
+    _ = User.id.in_values(["wrong element type"])  # ty: ignore[invalid-argument-type]
+    _ = User.nickname.in_values([None])  # ty: ignore[invalid-argument-type]
+    _ = delete(User).where(Order.note.in_values([]))  # ty: ignore[invalid-argument-type]
+    _ = User.email.in_(["a@example.com"])  # ty: ignore[invalid-argument-type]
+    _ = User.email.not_in(["a@example.com"])  # ty: ignore[invalid-argument-type]
     _ = assert_type(
         User.email.not_in("a@example.com", "b@example.com"),
         Predicate[User[Pending]],
@@ -970,7 +995,7 @@ if TYPE_CHECKING:
             str,
             str | None,
             UtcDatetime,
-            CanonicalDecimal,
+            Decimal,
             Duration,
             int,
         ],
@@ -994,7 +1019,7 @@ if TYPE_CHECKING:
             str,
             str | None,
             UtcDatetime,
-            CanonicalDecimal,
+            Decimal,
             Duration,
             int,
         ],
@@ -1149,10 +1174,7 @@ if TYPE_CHECKING:
         """Runtime write overloads type returning inserts as Row models."""
 
         _ = assert_type(await transaction.execute(insert(pending_user)), None)
-        _ = assert_type(
-            await transaction.execute(insert(pending_user), validate=False),
-            None,
-        )
+        await transaction.execute(insert(pending_user), parse="no")  # ty: ignore[no-matching-overload]
         _ = assert_type(
             await transaction.execute(insert_many(User, [pending_user])),
             None,
@@ -1160,13 +1182,16 @@ if TYPE_CHECKING:
         _ = assert_type(
             await transaction.execute(
                 update(User).set(User.status.to("active")).all(),
-                validate=False,
             ),
             int,
         )
         _ = assert_type(
-            await transaction.execute(delete(User).all(), validate=False),
+            await transaction.execute(delete(User).all()),
             int,
+        )
+        await transaction.execute(delete(User).all(), parse="default")  # ty: ignore[no-matching-overload]
+        await transaction.execute(  # ty: ignore[no-matching-overload]
+            update(User).set(User.status.to("active")).all(), parse="strict"
         )
         _ = assert_type(
             await transaction.execute(insert(pending_user).returning()),
@@ -1208,9 +1233,9 @@ if TYPE_CHECKING:
         _ = assert_type(
             await transaction.execute(
                 insert(pending_user).returning(User.balance),
-                validate=False,
+                parse="no",
             ),
-            object,
+            sqlite.Unparsed[Decimal],
         )
         _ = assert_type(
             await transaction.execute(
@@ -1251,7 +1276,10 @@ if TYPE_CHECKING:
             default=mariadb.PENDING_GENERATION,
         )
         timestamp: mariadb.GenCol[str] = mariadb.Text(
-            collation="utf8mb4_unicode_ci", length=80, default=mariadb.CurrentTimestamp
+            collation="utf8mb4_unicode_ci",
+            length=80,
+            default=mariadb.PENDING_GENERATION,
+            server_default=mariadb.CurrentTimestamp,
         )
 
     _ = assert_type(SizedText(value="text").value, str)
@@ -1273,7 +1301,9 @@ if TYPE_CHECKING:
             collation="utf8mb4_general_ci", default=mariadb.PENDING_GENERATION
         )
         timestamp: mariadb.GenCol[UtcDatetime] = mariadb.LongText(
-            collation="utf8mb4_general_ci", default=mariadb.CurrentTimestamp
+            collation="utf8mb4_general_ci",
+            default=mariadb.PENDING_GENERATION,
+            server_default=mariadb.CurrentTimestamp,
         )
 
     _ = assert_type(LongTextValues(value="text").value, str)
@@ -1298,7 +1328,9 @@ if TYPE_CHECKING:
             collation="NOCASE", default=sqlite.PENDING_GENERATION
         )
         timestamp: sqlite.GenCol[UtcDatetime] = sqlite.Text(
-            collation="BINARY", default=sqlite.CurrentTimestamp
+            collation="BINARY",
+            default=sqlite.PENDING_GENERATION,
+            server_default=sqlite.CurrentTimestamp,
         )
 
     assert_type(CollatedSQLiteValues(value="Alpha").value, str)
@@ -1447,9 +1479,9 @@ if TYPE_CHECKING:
         _ = assert_type(
             await transaction.fetch_all(
                 select(User.balance),
-                validate=False,
+                parse="no",
             ),
-            list[object],
+            list[sqlite.Unparsed[Decimal]],
         )
         # fetch_chunks preserves the same per-row shapes, wrapped in a
         # ChunkStream of row batches.
@@ -1469,9 +1501,9 @@ if TYPE_CHECKING:
             transaction.fetch_chunks(
                 select(User.balance),
                 size=100,
-                validate=False,
+                parse="no",
             ),
-            ChunkStream[object],
+            ChunkStream[sqlite.Unparsed[Decimal]],
         )
         # fetch_one is exactly-one: a returned value is never absent, so the
         # single-value result keeps the column read type without ``| None``.
@@ -1486,9 +1518,9 @@ if TYPE_CHECKING:
         _ = assert_type(
             await transaction.fetch_one(
                 select(User.balance),
-                validate=False,
+                parse="no",
             ),
-            object,
+            sqlite.Unparsed[Decimal],
         )
         # fetch_one_or_none is zero-or-one for model/tuple/join selects, where
         # ``None`` can only mean a missing row.
@@ -1503,9 +1535,9 @@ if TYPE_CHECKING:
         _ = assert_type(
             await transaction.fetch_one_or_none(
                 select(User.email, User.status),
-                validate=False,
+                parse="no",
             ),
-            object,
+            sqlite.Unparsed[tuple[str, str]] | None,
         )
         # Projection join: the result tuple comes from the projected columns.
         _ = assert_type(

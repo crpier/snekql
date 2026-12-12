@@ -7,7 +7,7 @@ from pydantic import BaseModel, field_validator
 from snektest import Param, assert_eq, assert_is, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from tests.helpers import initialized_database, provide_mariadb_server
 from tests.runtime.test_model_returning_materialization import (
     NativeTextNumber,
@@ -109,12 +109,15 @@ async def bulk_single_returning_retains_nulls_and_execution_policy(
         )
         scalar = query.returning(model.number)
         named = query.returning_as(OneNote, value=model.note)
-        for validate in (False, True, False):
-            values = cast("list[Any]", await tx.execute(scalar, validate=validate))
-            assert_eq(values, [7, 9] if validate else ["7", "9"])
-            assert_is(type(values[0]), int if validate else str)
-            rows = cast("list[Any]", await tx.execute(named, validate=validate))
-            assert_eq([row.value for row in rows], [None, "tail!"])
+        for parse in ("no", "default", "no"):
+            values = cast("list[Any]", await tx.execute(scalar, parse=parse))
+            assert_eq(values, [7, 9] if parse != "no" else ["7", "9"])
+            assert_is(type(values[0]), int if parse != "no" else str)
+            rows = cast("list[Any]", await tx.execute(named, parse=parse))
+            if parse == "no":
+                assert_eq(rows, [{"value": None}, {"value": "tail"}])
+            else:
+                assert_eq([row.value for row in rows], [None, "tail!"])
 
 
 @test([Param(op, name=op) for op in ("update", "delete")], mark="medium")
@@ -135,23 +138,22 @@ async def single_returning_hooks_and_named_failure_retain_write_effects(
             .set(PolicyReading.value.to_expr(PolicyReading.value.add(0)))
             .all()
         )
-        for validate in (False, True, False):
+        for parse in ("no", "default", "no"):
             assert_eq(
-                await tx.execute(
-                    update.returning(PolicyReading.value), validate=validate
-                ),
-                [107, 108] if validate else [207, 208],
+                await tx.execute(update.returning(PolicyReading.value), parse=parse),
+                [107, 108] if parse != "no" else [7, 8],
             )
             rows = cast(
                 "list[Any]",
                 await tx.execute(
                     update.returning_as(OnePolicy, value=PolicyReading.value),
-                    validate=validate,
+                    parse=parse,
                 ),
             )
-            assert_eq(
-                [row.value for row in rows], [1107, 1108] if validate else [1207, 1208]
-            )
+            if parse == "no":
+                assert_eq(rows, [{"value": 7}, {"value": 8}])
+            else:
+                assert_eq([row.value for row in rows], [1107, 1108])
         query = (
             sqlite.update(PolicyReading)
             .set(PolicyReading.value.to_expr(PolicyReading.value.add(1)))
@@ -159,17 +161,17 @@ async def single_returning_hooks_and_named_failure_retain_write_effects(
             if op == "update"
             else sqlite.delete(PolicyReading).all()
         )
-        with assert_raises(ModelValidationError):
+        with assert_raises(ResultValidationError):
             await tx.execute(
                 query.returning_as(RejectPolicy, value=PolicyReading.value),
-                validate=False,
+                parse="strict",
             )
         assert_eq(
             await tx.fetch_all(
                 sqlite.select(PolicyReading.value).order_by(PolicyReading.value.asc()),
-                validate=False,
+                parse="no",
             ),
-            [208, 209] if op == "update" else [],
+            [8, 9] if op == "update" else [],
         )
         deleted = await tx.execute(
             sqlite.delete(PolicyReading).all().returning(PolicyReading.value)

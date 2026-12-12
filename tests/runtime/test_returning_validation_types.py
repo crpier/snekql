@@ -22,11 +22,11 @@ async def unvalidated_integer_returning_exposes_text_storage() -> None:
     ):
         number = await transaction.execute(
             sqlite.insert(Account(number=7)).returning(Account.number),
-            validate=False,
+            parse="no",
         )
 
     assert_eq(number, "7")
-    assert_type(number, object)
+    assert_type(number, sqlite.Unparsed[int])
 
 
 @test(mark="slow")
@@ -44,8 +44,8 @@ async def mariadb_unvalidated_integer_returning_exposes_text_storage() -> None:
     ):
         number = await transaction.execute(
             mariadb.insert(Account(number=7)).returning(Account.number),
-            validate=False,
+            parse="no",
         )
 
     assert_eq(number, "7")
-    assert_type(number, object)
+    assert_type(number, mariadb.Unparsed[int])

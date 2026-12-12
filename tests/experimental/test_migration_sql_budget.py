@@ -280,7 +280,9 @@ class Settings[S = sqlite.Pending](sqlite.Model[S]):
 
     __tablename__ = "settings"
     __row_type__: ClassVar[sqlite.ReadType[Settings[sqlite.Row]]]
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(1))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=1
+    )
 
 
 @test(mark="fast")

@@ -43,8 +43,8 @@ async def matching_hand_created_predicate_verifies() -> None:
 
     class Account[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-        email: sqlite.Col[str] = sqlite.Text()
-        active: sqlite.Col[bool] = sqlite.Integer()
+        email: sqlite.Col[str] = sqlite.Text(nullable=False)
+        active: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __indexes__(cls: type[Account[S]]) -> list[sqlite.Index[Account[S]]]:
@@ -266,8 +266,8 @@ async def catalog_predicate_classification(case: str) -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        label: sqlite.Col[str] = sqlite.Text()
-        active: sqlite.Col[int] = sqlite.Integer()
+        label: sqlite.Col[str] = sqlite.Text(nullable=False)
+        active: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __indexes__(cls) -> list[sqlite.Index[Self]]:
@@ -476,8 +476,8 @@ async def sqlite_identifier_case_normalizes() -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        label: sqlite.Col[str] = sqlite.Text()
-        active: sqlite.Col[int] = sqlite.Integer()
+        label: sqlite.Col[str] = sqlite.Text(nullable=False)
+        active: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __indexes__(cls) -> list[sqlite.Index[Self]]:
@@ -505,7 +505,7 @@ async def unknown_quoted_operand_is_unchecked() -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        label: sqlite.Col[str] = sqlite.Text()
+        label: sqlite.Col[str] = sqlite.Text(nullable=False)
 
         @classmethod
         def __indexes__(cls) -> list[sqlite.Index[Self]]:
@@ -599,7 +599,7 @@ async def unsupported_predicate_does_not_fail_strict_verification() -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        number: sqlite.Col[int] = sqlite.Integer()
+        number: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __indexes__(cls) -> list[sqlite.Index[Self]]:
@@ -629,7 +629,7 @@ async def changed_predicate_fails_strict_verification() -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        number: sqlite.Col[int] = sqlite.Integer()
+        number: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
         @classmethod
         def __indexes__(cls) -> list[sqlite.Index[Self]]:

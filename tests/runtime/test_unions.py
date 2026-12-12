@@ -526,10 +526,8 @@ async def mariadb_compound_page_applies_after_duplicate_elimination() -> None:
 
 
 @test(mark="medium")
-async def compound_result_validation_is_strict_when_source_validation_is_disabled() -> (
-    None
-):
-    """The source-validation escape hatch does not bypass the final row model."""
+async def compound_result_validation_follows_execution_policy() -> None:
+    """Both branches retain the final contract unless parsing is disabled."""
     database = await load_fixture(provide_sqlite_events())
 
     class ConstrainedRow(BaseModel):
@@ -538,8 +536,10 @@ async def compound_result_validation_is_strict_when_source_validation_is_disable
     operand = sqlite.select(Event).project(ConstrainedRow, event_id=Event.event_id)
 
     async with database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
-            await transaction.fetch_all(operand.union(operand), validate=False)
+        with assert_raises(sqlite.ResultValidationError):
+            await transaction.fetch_all(operand.union(operand), parse="strict")
+        rows = await transaction.fetch_all(operand.union(operand), parse="no")
+        assert_eq(rows, [{"event_id": 1}, {"event_id": 2}, {"event_id": 3}])
 
 
 @test(mark="medium")

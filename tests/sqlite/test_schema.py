@@ -207,7 +207,11 @@ async def verify_rejects_a_changed_supported_server_default() -> None:
 
         __row_type__: ClassVar[ReadType[Event[Row]]]
 
-        created_at: Event.GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+        created_at: Event.GenCol[UtcDatetime] = Text(
+            nullable=False,
+            default=PENDING_GENERATION,
+            server_default=CurrentTimestamp,
+        )
 
     with TemporaryDirectory() as directory:
         database_path = Path(directory) / "app.db"
@@ -237,7 +241,11 @@ async def verify_normalizes_the_supported_server_default_expression() -> None:
 
         __row_type__: ClassVar[ReadType[Event[Row]]]
 
-        created_at: Event.GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+        created_at: Event.GenCol[UtcDatetime] = Text(
+            nullable=False,
+            default=PENDING_GENERATION,
+            server_default=CurrentTimestamp,
+        )
 
     with TemporaryDirectory() as directory:
         database_path = Path(directory) / "app.db"
@@ -360,7 +368,7 @@ async def migrate_emits_foreign_key_constraints_only_when_enabled() -> None:
             auto_increment=True,
             default=PENDING_GENERATION,
         )
-        user_id: Order.FKCol[User, int] = ForeignKey(User.id)
+        user_id: Order.FKCol[User, int] = ForeignKey(User.id, nullable=False)
         soft_user_id: Order.FKCol[User, int] = Integer(nullable=False)
         note: Order.Col[str] = Text(nullable=False)
 
@@ -372,8 +380,6 @@ async def migrate_emits_foreign_key_constraints_only_when_enabled() -> None:
 
         create_table = _fetch_create_table(database_path, "order")
 
-    # A non-optional ``FKCol[User, int]`` without ``nullable=`` is NOT NULL: the
-    # unset default means non-nullable (#203 F9), matching the read type.
     expected_sql = (
         'CREATE TABLE "order" ("id" INTEGER PRIMARY KEY AUTOINCREMENT, '
         '"user_id" INTEGER NOT NULL, "soft_user_id" INTEGER NOT NULL, '

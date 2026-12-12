@@ -4,6 +4,7 @@ import warnings
 from decimal import Decimal
 from typing import ClassVar
 
+from pydantic import Json
 from snektest import Param, assert_eq, assert_in, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -32,7 +33,7 @@ async def matching_long_text_verifies() -> None:
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
         __tablename__ = "long_document"
-        body: mariadb.Col[str] = mariadb.LongText()
+        body: mariadb.Col[str] = mariadb.LongText(nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -76,7 +77,7 @@ async def long_text_supports_pattern_matching_and_large_values() -> None:
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
         __tablename__ = "long_document"
-        body: mariadb.Col[str] = mariadb.LongText()
+        body: mariadb.Col[str] = mariadb.LongText(nullable=False)
 
     value = "prefix-" + "🐍" * 20000
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -110,7 +111,7 @@ async def differing_native_storage_is_drift(declaration: tuple[str, str]) -> Non
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
         __tablename__ = "long_document"
-        body: mariadb.Col[str] = mariadb.LongText()
+        body: mariadb.Col[str] = mariadb.LongText(nullable=False)
 
     native_type, collation = declaration
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -137,8 +138,8 @@ async def json_alias_scope_does_not_hide_long_text_collation(collation: str) -> 
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
         __tablename__ = "long_document"
-        body: mariadb.Col[str] = mariadb.LongText()
-        payload: mariadb.Col[dict[str, int]] = mariadb.Json()
+        body: mariadb.Col[str] = mariadb.LongText(nullable=False)
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json(nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(

@@ -28,9 +28,9 @@ async def validated_factory_requires_context_aware_warnings(setting: str) -> Non
                     return handler.generate_schema(dict[str, int])
 
             namespace.raw("SELECT 1")
-            namespace.raw("SELECT 1", validate=None)
+            namespace.raw("SELECT 1", result=None)
             try:
-                namespace.raw("SELECT 1", validate=Contract)
+                namespace.raw("SELECT 1", result=Contract)
             except namespace.QueryConstructionError as error:
                 assert sys.flags.context_aware_warnings == 0
                 assert calls == []

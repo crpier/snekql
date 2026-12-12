@@ -18,7 +18,12 @@ lazy from snekql._value_expression import ValueExpression
 lazy from snekql.errors import QueryConstructionError
 lazy from snekql.expressions import _Aggregate, _Scalar
 lazy from snekql.model import BackendFamily
-lazy from snekql.storage import Attr, _extract_logical_type, _resolve_model_hint
+lazy from snekql.storage import (
+    Attr,
+    _extract_logical_type,
+    _resolve_model_hint,
+    column_admits_none,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,7 +217,7 @@ class OutputProvenance:
             decode_error=decode_error,
             comparison_source=source,
             native_source=source,
-            native_nullable=source.nullable,
+            native_nullable=column_admits_none(source) is not False,
             numeric_source=source,
             ordering_source=source,
         )
@@ -238,10 +243,10 @@ class OutputProvenance:
         return cls(
             wire=wire,
             compatible_wire=wrapped.compatible_wire if extrema else wire,
-            decode_policy=wrapped.decode_policy
-            if extrema
-            else (
-                (source.func, wrapped.decode_policy)
+            # MIN and MAX can share a decoder, but not with the underlying
+            # column: empty input adds NULL and scalar constraints differ.
+            decode_policy=(
+                ("extremum" if extrema else source.func, wrapped.decode_policy)
                 if wrapped.decode_policy is not None
                 else None
             ),

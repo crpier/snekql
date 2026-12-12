@@ -9,6 +9,7 @@ work, so this module deliberately omits the future import.
 from typing import ClassVar
 
 from snekql.sqlite import (
+    PENDING_GENERATION,
     CurrentTimestamp,
     Model,
     Pending,
@@ -24,4 +25,6 @@ class Memory[S = Pending](Model[S]):
 
     __row_type__: ClassVar[ReadType[Memory[Row]]]
 
-    created_at: Memory.GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+    created_at: Memory.GenCol[UtcDatetime] = Text(
+        default=PENDING_GENERATION, server_default=CurrentTimestamp
+    )

@@ -25,7 +25,7 @@ The static fact that a query has the minimum explicit intent needed for executio
 _Avoid_: query validity, compiled query
 
 **Materialization**:
-The Query Runtime's read-side conversion of database result values into the result shape promised by a select query. For a table-model select, materialization produces a Row Model; for scalar or tuple selects, it produces decoded Python values.
+The Query Runtime's assembly of driver values into the requested result shape. Parsed results check the declared value contracts. Unchecked results keep driver values and use field mappings in place of models.
 _Avoid_: hydration, insert encoding, write compilation
 
 **Execution Plan**:
@@ -128,8 +128,12 @@ _Avoid_: Unix-socket authentication, production authentication, account manageme
 The local connection path exposed by a Temporary MariaDB Test Server: Unix socket by default, local TCP when explicitly requested, or both when requested together.
 _Avoid_: authentication policy, network service
 
+**Python Default**:
+A value or factory that lets the caller omit a constructor argument. It does not declare a SQL fallback.
+_Avoid_: Server Default
+
 **Server Default**:
-A database-supplied column value that is filled in by the database when an insert omits that column.
+A database-supplied column value used when an insert omits the column. Declaring `server_default` does not make the constructor argument optional.
 _Avoid_: Python default, constructor default
 
 **Insert Conflict**:
@@ -157,7 +161,7 @@ The Python type a column's values are, taken solely from the field annotation (`
 _Avoid_: column type, storage class, storage type, wire type
 
 **Codec**:
-The wire encode/decode that bridges a column's Logical Type to its Column Type. It is *derived* from the (Column Type, Logical Type) pair, never named or chosen directly: Pydantic drives it for SQLite storage classes and the `pydantic.Json[T]` marker, while MariaDB native types keep dedicated codecs for their backend wire formats.
+The value boundary between the application and the driver. Pydantic parses driver values and serializes validated inputs in Python round-trip mode. A `pydantic.Json[T]` declaration takes a Python payload from the application and encoded JSON from the driver.
 _Avoid_: serializer, converter, ORM type, column type
 
 **Canonical Wire Form**:
@@ -180,16 +184,12 @@ _Avoid_: instant, naive instant, timestamp
 A snekql-exported curated Logical Type for a resolved occurrence identified by both its absolute instant and exact IANA timezone identity or fixed UTC offset. Equality requires both the instant and timezone identity to match.
 _Avoid_: timezone-aware datetime, local datetime, timestamp
 
-**CanonicalDecimal**:
-A snekql-exported curated Logical Type for exact decimal values, normalized at validation to the canonical minimal plain form (no exponent, no trailing fractional zeros, no negative zero), so the value held, stored, and fetched back are identical. Serialized in a Canonical Wire Form: equality-safe over text storage, but not order-safe.
-_Avoid_: Decimal (for the curated type), money type, fixed-point type
-
 **Duration**:
 A snekql-exported curated Logical Type for elapsed time: normalized to whole-millisecond precision at validation and serialized as signed integer total milliseconds, so the value held, stored, fetched back, and compared by the database are identical. The recommended timedelta type for database columns.
 _Avoid_: timedelta (for the curated type), interval, wall-clock time
 
 **Generated Column**:
-A column the database can supply a value for (auto-increment or Server Default), declared with `GenCol`: its value may be PENDING_GENERATION on a Pending Model but is always present on a Row Model. The name marks this shape difference, not immutability — a Generated Column is writable like any other.
+A `GenCol` field may be PENDING_GENERATION on a Pending Model but is always concrete on a Row Model. Omitting its constructor argument still requires a Python Default. The name marks this shape difference, not immutability — a Generated Column is writable like any other.
 _Avoid_: computed property, Python default, immutable column
 
 **Foreign-Key Column**:

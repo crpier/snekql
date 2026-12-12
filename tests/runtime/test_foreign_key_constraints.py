@@ -128,8 +128,8 @@ def invalid_bound_constraint_is_rejected(problem: str) -> None:  # noqa: C901
 
         class Child[S = sqlite.Pending](sqlite.Model[S]):
             __row_type__: ClassVar[sqlite.ReadType[Child[sqlite.Row]]]
-            first: sqlite.Col[int] = sqlite.Integer()
-            second: sqlite.Col[int] = sqlite.Integer()
+            first: sqlite.Col[int] = sqlite.Integer(nullable=False)
+            second: sqlite.Col[int] = sqlite.Integer(nullable=False)
             __foreign_keys__: ClassVar[Any] = [
                 sqlite.ForeignKeyConstraint(
                     first, second, references=(Parent.first, Parent.second)
@@ -207,8 +207,8 @@ async def sqlite_verification_compares_constraint_grouping(composite: bool) -> N
 
     class Child[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Child[sqlite.Row]]]
-        first: sqlite.Col[int] = sqlite.Integer()
-        second: sqlite.Col[int] = sqlite.Integer()
+        first: sqlite.Col[int] = sqlite.Integer(nullable=False)
+        second: sqlite.Col[int] = sqlite.Integer(nullable=False)
         __foreign_keys__: ClassVar = [
             sqlite.ForeignKeyConstraint(
                 first, second, references=(Parent.first, Parent.second)
@@ -252,8 +252,8 @@ async def mariadb_verification_compares_constraint_grouping(composite: bool) -> 
 
     class Child[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Child[mariadb.Row]]]
-        first: mariadb.Col[int] = mariadb.Integer()
-        second: mariadb.Col[int] = mariadb.Integer()
+        first: mariadb.Col[int] = mariadb.Integer(nullable=False)
+        second: mariadb.Col[int] = mariadb.Integer(nullable=False)
         __foreign_keys__: ClassVar = [
             mariadb.ForeignKeyConstraint(
                 first, second, references=(Parent.first, Parent.second)
@@ -872,8 +872,8 @@ async def sqlite_grouped_catalog_drift(change: str) -> None:
 
     class Child[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Child[sqlite.Row]]]
-        first: sqlite.Col[int] = sqlite.Integer()
-        second: sqlite.Col[int] = sqlite.Integer()
+        first: sqlite.Col[int] = sqlite.Integer(nullable=False)
+        second: sqlite.Col[int] = sqlite.Integer(nullable=False)
         __foreign_keys__: ClassVar = [
             sqlite.ForeignKeyConstraint(
                 first, second, references=(Parent.first, Parent.second)
@@ -962,8 +962,8 @@ async def mariadb_grouped_catalog_drift(change: str) -> None:
 
     class Child[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Child[mariadb.Row]]]
-        first: mariadb.Col[int] = mariadb.Integer()
-        second: mariadb.Col[int] = mariadb.Integer()
+        first: mariadb.Col[int] = mariadb.Integer(nullable=False)
+        second: mariadb.Col[int] = mariadb.Integer(nullable=False)
         __foreign_keys__: ClassVar = [
             mariadb.ForeignKeyConstraint(
                 first, second, references=(Parent.first, Parent.second)

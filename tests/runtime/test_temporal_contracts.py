@@ -229,7 +229,8 @@ async def provide_clock_case(kind: str) -> AsyncGenerator[TemporalCase]:
         class ClockText[S = sqlite.Pending](sqlite.Model[S]):
             __row_type__: ClassVar[sqlite.ReadType[ClockText[sqlite.Row]]]
             at: sqlite.GenCol[sqlite.UtcDatetime] = sqlite.Text(
-                default=sqlite.CurrentTimestamp
+                default=sqlite.PENDING_GENERATION,
+                server_default=sqlite.CurrentTimestamp,
             )
 
         async with await initialized_database(
@@ -242,10 +243,15 @@ async def provide_clock_case(kind: str) -> AsyncGenerator[TemporalCase]:
         class Clock[S = mariadb.Pending](mariadb.Model[S]):
             __row_type__: ClassVar[mariadb.ReadType[Clock[mariadb.Row]]]
             at: mariadb.GenCol[mariadb.UtcDatetime] = (
-                mariadb.Text(default=mariadb.CurrentTimestamp)
+                mariadb.Text(
+                    default=mariadb.PENDING_GENERATION,
+                    server_default=mariadb.CurrentTimestamp,
+                )
                 if kind == "mariadb-text"
                 else mariadb.DateTime(
-                    precision=int(kind[-1]), default=mariadb.CurrentTimestamp
+                    precision=int(kind[-1]),
+                    default=mariadb.PENDING_GENERATION,
+                    server_default=mariadb.CurrentTimestamp,
                 )
             )
 
@@ -282,8 +288,8 @@ async def database_clock_returns_a_canonical_utc_value(kind: str) -> None:
 
 
 @test(mark="medium")
-async def date_text_rejects_a_noncanonical_stored_datetime() -> None:
-    """A permissive reader cannot repair SQL equality over noncanonical date text."""
+async def date_text_uses_pydantic_date_strictness() -> None:
+    """Pydantic accepts midnight text by default; strict mode requires an actual date."""
     case = await load_fixture(provide_date_case("sqlite"))
     async with case.database.transaction() as transaction:
         await transaction.execute(
@@ -291,8 +297,10 @@ async def date_text_rejects_a_noncanonical_stored_datetime() -> None:
         )
 
     async with case.database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
-            await transaction.fetch_one(sqlite.select(case.model.day))
+        query = sqlite.select(case.model.day)
+        assert_eq(await transaction.fetch_one(query), date(2024, 2, 29))
+        with assert_raises(sqlite.ResultValidationError):
+            await transaction.fetch_one(query, parse="strict")
 
 
 @test(

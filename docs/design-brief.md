@@ -5,10 +5,10 @@ material, not current usage instructions or an implemented redesign.
 
 This brief records the maintainer's requirements and proposes principles for
 reviewing interfaces. It follows the defaults/nullability discussion in #473,
-#539 and #583; it does not select their proposed syntax. Tracking: #588.
+#539 and #583; it does not select their proposed syntax. Tracking: #603 / PR #609.
 
-The [2026-11-08 design checkpoint](design-checkpoint.md) records subsequent maintainer
-decisions, working directions, prototype limits and remaining questions. Its
+The [interface design](design-checkpoint.md) records subsequent maintainer
+decisions, delegated design choices, prototype limits and outstanding proof. Its
 [research index](design-research-index.md) consolidates the related draft PRs. This
 brief remains the higher-level purpose/principles document; a merged documentation
 checkpoint is not an implementation or a blanket adoption of every derived proposal.
@@ -169,33 +169,13 @@ Convenience comes from well-chosen, documented behavior, not silent data repair.
 
 These are scope proposals, not authorization to remove existing capabilities.
 
-## Decisions still open
+## How to use this brief
 
-The checkpoint narrows these questions; don't treat this list as permission to
-reopen settled directions. In particular, the maintainer selected direct
-driver-to-Pydantic value handling, three operation-level parsing modes and ordinary
-transaction behavior after validation failures.
-
-1. **Matching and decoding:** how to implement the selected boundary consistently,
-   including JSON input grammar, serialization formats, structured unchecked results
-   and deliberate validators. Exact operation syntax remains open; hidden snekql
-   decoding before Pydantic is not the selected direction.
-2. **Failure handling:** exact safe diagnostics and error interfaces, and how to
-   implement the selected list/stream/RETURNING failure behavior. Invalid data is not
-   no-row; catching a validation error inside a transaction doesn't force rollback.
-3. **Model responsibilities:** which facts belong to read, construction and
-   physical-schema contracts; whether separate input/read domains are worthwhile;
-   which declaration ceremony earns its cost.
-4. **Verification and performance:** which focused checks consumers need, how to
-   preserve backend fidelity, and how to measure validation cost on representative
-   workloads without weakening typed promises accidentally.
-5. **Extension and deployment scope:** which replaceable types/policies and
-   extension seams support a coherent default path, the metadata seam for external
-   frameworks, and the feasibility of restricted serverless runtimes.
-6. **Compatibility and evolution:** how adopted principles would change existing
-   behavior, how users migrate, and which alternatives representative tasks favor.
-   Coordinate migration requirements with the work already underway; do not
-   design a competing migration system here.
+The [interface design](design-checkpoint.md) applies these principles to declarations,
+queries, values, failure behavior and inspection. The [default contract](default-nullability-contract.md)
+specifies the initial supported SQL forms. Evaluate the design against the tasks
+below rather than reopening each decision independently. Backend fidelity,
+performance and deployment feasibility still require evidence.
 
 ## Representative evaluation tasks
 

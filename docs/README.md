@@ -2,6 +2,7 @@
 
 New here? Start with [your first query](getting-started.md). It is a complete
 SQLite script you can copy and run without a server.
+For bulk upserts and dynamic filters, run the [SQLite batch writer](sqlite-batch-writer.md).
 
 Using a coding agent? [Install the included skill or add consumer instructions](agent-instructions.md)
 so it reads these guides for snekql tasks.
@@ -28,9 +29,10 @@ does not replace or convert raw-SQL histories; keep deployment targets separate.
 
 - [Joins, aliases, and subqueries](joins.md)
 - [Arithmetic, text functions, and CASE](expressions.md)
-- [Named results and RETURNING](results.md)
+- [Result parsing, named projections and RETURNING](results.md)
 - [CTEs](ctes.md), [UNION](unions.md), and [recursive queries](recursive-ctes.md)
 - [Integer literals](literals.md) for constants in named query results
+- [Validated raw reads](validated-raw-reads.md): run a typed SQLite read and stream chunks.
 - [Raw SQL](raw-sql.md) and [reporting recipes](reporting.md)
 - [Inspect SQL and query plans](inspecting-queries.md)
 
@@ -87,8 +89,11 @@ Design documents include working proposals and decision records; they are
 **not current usage instructions**:
 
 - [Working purpose and interface design brief](design-brief.md)
-- [Current interface design checkpoint](design-checkpoint.md): decisions, evidence and open questions
-- [Design research inventory](design-research-index.md): draft PRs and preservation recommendations
+- [Interface design](design-checkpoint.md): caller experience, behavior and evidence limits
+- [Defaults and nullability](default-nullability-contract.md): declaration rules and per-backend SQL defaults
+- [Implementation record](interface-implementation-plan.md#implementation-evidence): baseline, worked example and test evidence
+- [Declaration comparison](declaration-design-sheet.md): historical alternatives and rationale
+- [Design research inventory](design-research-index.md): experiments and preserved evidence
 - [Architecture decisions](adr/)
 - [Class-body proposal](class-body-interface-proposal.md)
 - [Query composition design](query-composition-design.md)

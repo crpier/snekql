@@ -30,9 +30,12 @@ lazy from snekql._telemetry import QueryDiagnostics
 lazy from snekql.errors import (
     MultipleResultsError,
     NoResultError,
+    ParseMode,
     QueryCompilationError,
     QueryConstructionError,
     ResultCardinalityError,
+    ResultOperation,
+    _InvalidValueError,
 )
 lazy from snekql.model import BackendFamily, require_model_backend
 lazy from snekql.query import SelectValueQuery
@@ -84,13 +87,22 @@ class SelectPlan[ResultT]:
         if len(rows) > 1:
             msg = f"fetch_{self.cardinality} found more than one row"
             raise MultipleResultsError(msg)
-        return self.materialize_row(rows[0])
+        operation = "fetch_one" if self.cardinality == "one" else "fetch_one_or_none"
+        return self.materialize_row(rows[0], operation=operation)
 
-    def materialize_row(self, row: Sequence[object]) -> ResultT:
-        """Decode a row using the validation policy captured at compilation."""
-
-        # The typed builder factory fixes the result coordinate; runtime rows are erased.
-        return cast("ResultT", self._materialization.materialize(row))
+    def materialize_row(
+        self,
+        row: Sequence[object],
+        *,
+        operation: ResultOperation = "fetch_all",
+        row_index: int = 0,
+    ) -> ResultT:
+        """Attach execution context outside the validator exception chain."""
+        try:
+            return cast("ResultT", self._materialization.materialize(row))
+        except _InvalidValueError as error:
+            failure = error.public(operation, self._materialization.parse, row_index)
+        raise failure
 
 
 @dataclass(frozen=True)
@@ -102,7 +114,7 @@ class WritePlan[ResultT]:
     backend: BackendFamily
     cardinality: WriteCardinality
     _state: WriteState = field(repr=False)
-    _validate: bool = field(repr=False)
+    _parse: ParseMode = field(repr=False)
 
     @property
     def diagnostics(self) -> QueryDiagnostics:
@@ -134,20 +146,17 @@ class WritePlan[ResultT]:
             return cast("ResultT", None)
         if self.cardinality == "rowcount":
             return cast("ResultT", rowcount)
+        if self.cardinality == "one" and len(rows) != 1:
+            msg = f"single-row RETURNING expected exactly one row; received {len(rows)}"
+            raise ResultCardinalityError(msg)
         materialized = materialize_write_returning_rows_for_backend(
             self._state,
             rows,
             backend=self.backend,
-            validate=self._validate,
+            parse=self._parse,
         )
         if self.cardinality == "many":
             return cast("ResultT", materialized)
-        if len(materialized) != 1:
-            msg = (
-                "single-row RETURNING expected exactly one row; "
-                f"received {len(materialized)}"
-            )
-            raise ResultCardinalityError(msg)
         return cast("ResultT", materialized[0])
 
 
@@ -180,7 +189,7 @@ def compile_select_plan_for_dialect(
     dialect: QueryDialect,
     *,
     cardinality: SelectCardinality,
-    validate: bool = True,
+    parse: ParseMode = "default",
     allow_buffered_limit: bool = False,
 ) -> SelectPlan[object]:
     """Lower one select shape into a typed execution plan."""
@@ -192,7 +201,7 @@ def compile_select_plan_for_dialect(
         raise QueryCompilationError(msg)
     backend = require_model_backend(state.model)
     materialization = SelectMaterialization.for_state(
-        state, backend=backend, validate=validate
+        state, backend=backend, parse=parse
     )
     identity_sql = None
     if (
@@ -227,7 +236,7 @@ def compile_write_plan_for_dialect(
     query: object,
     dialect: QueryDialect,
     *,
-    validate: bool = True,
+    parse: ParseMode = "default",
 ) -> WritePlan[object]:
     """Lower one write shape into a typed execution plan.
 
@@ -254,7 +263,7 @@ def compile_write_plan_for_dialect(
                 backend=backend,
                 cardinality=cardinality,
                 _state=state,
-                _validate=validate,
+                _parse=parse,
             )
     else:
         backend = require_model_backend(state.model)
@@ -266,5 +275,5 @@ def compile_write_plan_for_dialect(
         backend=backend,
         cardinality=cardinality,
         _state=state,
-        _validate=validate,
+        _parse=parse,
     )

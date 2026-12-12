@@ -17,16 +17,16 @@ from snekql import sqlite
 class User[State = sqlite.Pending](sqlite.Model[State]):
     __row_type__: ClassVar[sqlite.ReadType[User[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    email: sqlite.Col[str] = sqlite.Text()
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
     manager_id: sqlite.Col[int | None] = sqlite.Integer()
 
 
 class Order[State = sqlite.Pending](sqlite.Model[State]):
     __row_type__: ClassVar[sqlite.ReadType[Order[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    user_id: sqlite.Col[int] = sqlite.Integer()
-    amount: sqlite.Col[int] = sqlite.Integer()
-    status: sqlite.Col[str] = sqlite.Text()
+    user_id: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    amount: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    status: sqlite.Col[str] = sqlite.Text(nullable=False)
 ```
 
 ## Keep matching rows, or keep every left row
@@ -47,9 +47,10 @@ with_or_without_orders = sqlite.select(User).left_join(
 
 The inner join keeps only matching pairs. The left join keeps users even when
 they have no qualifying order; the second tuple item is then `None`. A matched
-row whose declared fields are all NULL is still a Row Model, not `None`. snekql
-adds a private presence field when no declared non-null column can distinguish
-the two cases.
+row whose declared fields are all NULL is still present. It becomes a Row
+if the selected fields accept those values; otherwise parsing fails. With
+`parse="no"`, a present model is a dict even when every value is `None`.
+Private presence fields are never part of the result.
 
 Putting the status condition in ON is important here. Moving it into WHERE can
 remove unmatched users. The database applies ordinary SQL join semantics.

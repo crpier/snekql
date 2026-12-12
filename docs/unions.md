@@ -20,7 +20,7 @@ from snekql import sqlite
 class Event[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Event[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    archived: sqlite.Col[bool] = sqlite.Integer()
+    archived: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
 
 class EventIdentity(BaseModel):
@@ -103,9 +103,10 @@ annotation validators, JSON markers, decimal policies and declared text policies
 are retained in that comparison. UUID TEXT and BLOB outputs are not interchangeable.
 Unknown dialect-expression policies are rejected rather than guessed.
 
-MIN/MAX outputs retain their source wire and decode policies, so their differing
-operation names alone do not make them incompatible. SUM/AVG retain separate
-provenance because their SQL result types can differ from their source types.
+MIN and MAX share an extremum result policy. That policy is distinct from
+reading the source field: an empty set yields NULL, and a scalar extremum is
+not constrained like an input field. SUM and AVG retain separate policies
+because their SQL result types can differ from their source types.
 
 Compatibility is conservative. Different expression provenance can be rejected
 although a particular database might accept it, including a native-column output
@@ -113,10 +114,9 @@ paired with an arithmetic output. The library does not insert numeric casts or
 choose an arbitrary decoder. Compatible operands use the established left
 output decoder.
 
-Input result-model validators do not run inside the SQL operation. Source values
-are decoded and the final named row validates strictly when fetched. Disabling
-source validation with `validate=False` does not disable final named-result
-validation. Eager, optional and chunked fetches keep the existing runtime rules.
+Input result-model validators do not run inside SQL. Parsed fetches apply
+source contracts, then validate the final named model with the same parse
+mode. With `parse="no"`, neither step runs. See [result parsing](results.md).
 
 ## Ordering, grouping and relational boundaries
 

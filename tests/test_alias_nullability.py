@@ -1,4 +1,4 @@
-"""Field nullability follows named aliases without replacing logical annotations."""
+"""Named aliases constrain Python values without choosing SQL nullability."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def optional_alias_accepts_none_default() -> None:
     """A named optional integer behaves like the expanded union."""
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
-        """A None default must agree with inferred nullable storage."""
+        """An optional field can have a Python None default."""
 
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
 
@@ -51,9 +51,9 @@ def optional_alias_forms_accept_matching_flags() -> None:
         chained: Entry.Col[ChainedOptional] = sqlite.Integer(
             nullable=True, default=None
         )
-        wrapped: Entry.Col[Annotated[OptionalInteger, Field(ge=0)]] = sqlite.Integer(
-            default=None
-        )
+        wrapped: Entry.Col[
+            Annotated[Maybe[Annotated[int, Field(ge=0)]], Field(description="optional")]
+        ] = sqlite.Integer(default=None)
         generic: Entry.Col[Maybe[int]] = sqlite.Integer(default=None)
         forwarded: Entry.Col[Identity[int | None]] = sqlite.Integer(default=None)
         nested: Entry.Col[Identity[Identity[int | None]]] = sqlite.Integer(default=None)
@@ -72,6 +72,9 @@ def optional_alias_forms_accept_matching_flags() -> None:
         ),
         (None,) * 6,
     )
+    assert_eq(Entry(wrapped=0).wrapped, 0)
+    with assert_raises(ModelValidationError):
+        Entry(wrapped=-1)
 
 
 @test(mark="fast")
@@ -102,69 +105,47 @@ def nonoptional_aliases_remain_not_null() -> None:
 
 
 @test(mark="fast")
-def optional_alias_rejects_not_null_flag() -> None:
-    """An alias does not bypass explicit nullable=False cross-checking."""
+def optional_alias_allows_not_null_storage() -> None:
+    """Optional Python values need not imply nullable storage."""
 
-    with assert_raises(ModelDeclarationError):
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        value: Entry.Col[OptionalInteger] = sqlite.Integer(nullable=False)
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            """A contradictory assertion must fail before schema creation."""
-
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-
-            value: Entry.Col[OptionalInteger] = sqlite.Integer(nullable=False)
+    assert_eq(Entry.value.nullable, False)
 
 
 @test(mark="fast")
-def nonoptional_alias_rejects_nullable_flag() -> None:
-    """An int specialization cannot claim nullable storage."""
+def nonoptional_alias_allows_nullable_storage() -> None:
+    """Nullable storage does not relax a nonoptional Python value."""
 
-    with assert_raises(ModelDeclarationError):
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        value: Entry.Col[Identity[int]] = sqlite.Integer(nullable=True)
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            """A generic alias must use its actual argument."""
-
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-
-            value: Entry.Col[Identity[int]] = sqlite.Integer(nullable=True)
+    assert_eq(Entry.value.nullable, True)
 
 
 @test(mark="fast")
-def cyclic_alias_requires_explicit_nullability() -> None:
-    """A field-level alias cycle is unknown, not silently NOT NULL."""
+def cyclic_alias_keeps_sql_default() -> None:
+    """SQL nullability is known even if the Python contract is cyclic."""
 
-    with assert_raises(ModelDeclarationError) as error:
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        value: Entry.Col[Cycle] = sqlite.Integer()
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            """Cycles terminate under the existing unresolved-field policy."""
-
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-
-            value: Entry.Col[Cycle] = sqlite.Integer()
-
-    assert_eq(
-        str(error.exception),
-        "column 'value' annotation cannot be resolved; declare nullable=True or nullable=False explicitly",
-    )
+    assert_eq(Entry.value.nullable, True)
 
 
 @test(mark="fast")
-def unresolved_alias_requires_explicit_nullability() -> None:
-    """Lazy alias evaluation can fail without turning unknown into False."""
+def unresolved_alias_keeps_sql_default() -> None:
+    """Late binding does not change the default SQL nullability."""
 
-    with assert_raises(ModelDeclarationError) as error:
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        value: Entry.Col[Unresolved] = sqlite.Integer()
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            """Undefined alias targets need an explicit flag."""
-
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-
-            value: Entry.Col[Unresolved] = sqlite.Integer()
-
-    assert_eq(
-        str(error.exception),
-        "column 'value' annotation cannot be resolved; declare nullable=True or nullable=False explicitly",
-    )
+    assert_eq(Entry.value.nullable, True)
 
 
 @test(mark="fast")
@@ -219,31 +200,25 @@ type Reordered[T, U] = First[U, T]
 
 
 @test(mark="fast")
-def unresolved_alias_default_requires_explicit_nullability() -> None:
-    """Lazy parameter-default errors follow the same unknown policy as alias values."""
+def unresolved_alias_default_keeps_sql_default() -> None:
+    """Unresolved generic defaults are not SQL metadata."""
 
-    with assert_raises(ModelDeclarationError):
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        value: Entry.Col[UnresolvedDefault] = sqlite.Integer()
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            """Missing generic defaults must not leak raw NameError."""
-
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-
-            value: Entry.Col[UnresolvedDefault] = sqlite.Integer()
+    assert_eq(Entry.value.nullable, True)
 
 
 @test(mark="fast")
 def recursive_generic_alias_terminates() -> None:
-    """Growing recursive arguments do not evade the cycle guard."""
+    """Growing recursive arguments need not be resolved for DDL."""
 
-    with assert_raises(ModelDeclarationError):
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        value: Entry.Col[Growing[int]] = sqlite.Integer()
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            """Unknown nullability requires an explicit assertion."""
-
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-
-            value: Entry.Col[Growing[int]] = sqlite.Integer()
+    assert_eq(Entry.value.nullable, True)
 
 
 @test(mark="fast")

@@ -1,12 +1,11 @@
 """Derived extrema decode their wire source, not intermediate result models."""
 
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, field_validator
-from snektest import Param, assert_eq, assert_is, assert_raises, load_fixture, test
+from snektest import Param, assert_eq, assert_is, load_fixture, test
 
 from snekql import mariadb, sqlite
-from snekql.errors import ModelValidationError
 from tests.helpers import initialized_database, provide_mariadb_server
 from tests.query.test_column_protocol_dispatch import (
     PolicyOnlySqlReading,
@@ -76,18 +75,28 @@ async def derived_extrema_retain_projection_hooks_and_execution_policy(
             query = sqlite.select(source).project(
                 Result, low=value.min(), high=value.max()
             )
-            for validate in (False, True, False):
+            for parse in ("no", "default", "strict", "no"):
                 if mode == "buffered":
-                    rows = await tx.fetch_all(query, validate=validate)
+                    rows = await tx.fetch_all(query, parse=parse)
                 else:
-                    async with tx.fetch_chunks(
-                        query, size=1, validate=validate
-                    ) as chunks:
+                    async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                         rows = [row async for chunk in chunks for row in chunk]
+                if parse == "no":
+                    low, high = (7, 8) if kind == "policy_only" else (27, 28)
+                    assert_eq(
+                        rows,
+                        [
+                            {
+                                "low": None if empty else low,
+                                "high": None if empty else high,
+                            }
+                        ],
+                    )
+                    continue
                 low, high = {
                     "dialect": (1327, 328),
-                    "policy": (1127, 128) if validate else (1227, 228),
-                    "policy_only": (1107, 108) if validate else (1207, 208),
+                    "policy": (1127, 128) if parse == "default" else (1227, 228),
+                    "policy_only": (1107, 108) if parse == "default" else (1207, 208),
                 }[kind]
                 result = cast("Result", rows[0])
                 assert_eq(len(rows), 1)
@@ -167,27 +176,31 @@ async def derived_extrema_keep_source_validation_domains_and_nulls(
                 Numbers, low=low.min(), high=high.max(), total=total.min()
             )
 
-            async def read(selected: Any, *, validate: bool) -> list[Any]:
+            async def read(
+                selected: Any, *, parse: Literal["default", "strict", "no"]
+            ) -> list[Any]:
                 if mode == "buffered":
-                    return list(await tx.fetch_all(selected, validate=validate))
-                async with tx.fetch_chunks(
-                    selected, size=1, validate=validate
-                ) as chunks:
+                    return list(await tx.fetch_all(selected, parse=parse))
+                async with tx.fetch_chunks(selected, size=1, parse=parse) as chunks:
                     return [row async for chunk in chunks for row in chunk]
 
-            for validate in (False, True, False):
-                if kind == "columns" and subset == "all" and validate:
-                    with assert_raises(ModelValidationError):
-                        await read(query, validate=True)
-                    continue
-                rows = await read(query, validate=validate)
+            for parse in ("no", "default", "no"):
+                rows = await read(query, parse=parse)
                 expected = (
                     ((995, 2, -5) if kind == "columns" else (998.5, 2, -3))
                     if subset == "all"
                     else ((None, None, None) if kind == "columns" else (None, 0, None))
                 )
                 assert_eq(len(rows), 1)
+                if parse == "no":
+                    raw_low = (
+                        None if subset != "all" else (-5 if kind == "columns" else -1.5)
+                    )
+                    assert_eq(
+                        rows,
+                        [{"low": raw_low, "high": expected[1], "total": expected[2]}],
+                    )
+                    continue
                 result = cast("Numbers", rows[0])
                 assert_eq((result.low, result.high, result.total), expected)
-                if result.low is not None:
-                    assert_is(type(result.low), int if kind == "columns" else float)
+                assert_is(type(result.low), type(expected[0]))

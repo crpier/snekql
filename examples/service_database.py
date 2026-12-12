@@ -15,7 +15,7 @@ class Entry[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
 
     entry_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    label: sqlite.Col[str] = sqlite.Text()
+    label: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 MIGRATIONS = {

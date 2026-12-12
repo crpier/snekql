@@ -3,6 +3,7 @@
 from decimal import Decimal
 from typing import Any, ClassVar, assert_type
 
+from pydantic import Json
 from snektest import Param, assert_eq, assert_is, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -48,7 +49,7 @@ async def mariadb_batch_persists_logical_values() -> None:
         __row_type__: ClassVar[mariadb.ReadType[Product[mariadb.Row]]]
         product_id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
         price: mariadb.Col[Decimal] = mariadb.Decimal(precision=12, scale=2)
-        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     async with await initialized_database(
         server.config(), models=[Product]

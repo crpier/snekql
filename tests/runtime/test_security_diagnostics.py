@@ -29,7 +29,7 @@ class MariaDocument[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[MariaDocument[mariadb.Row]]]
     __tablename__ = "security_documents"
-    payload: mariadb.JsonCol[list[int]] = mariadb.Json()
+    payload: mariadb.JsonCol[Json[list[int]]] = mariadb.Json()
 
 
 @test(
@@ -54,7 +54,7 @@ async def json_validation_traceback_omits_input(backend: BackendFamily) -> None:
             )
         )
 
-    with assert_raises(sqlite.ModelValidationError) as caught:
+    with assert_raises(sqlite.ResultValidationError) as caught:
         async with case.database.transaction() as transaction:
             await transaction.fetch_all(case.namespace.select(model.payload))
 
@@ -110,7 +110,7 @@ async def primitive_validation_traceback_omits_input() -> None:
             sqlite.raw("INSERT INTO identifier VALUES (?)", params=(private_input,))
         )
 
-    with assert_raises(sqlite.ModelValidationError) as caught:
+    with assert_raises(sqlite.ResultValidationError) as caught:
         async with case.database.transaction() as transaction:
             await transaction.fetch_all(sqlite.select(Identifier.token))
 
@@ -124,7 +124,7 @@ async def json_extraction_traceback_omits_values() -> None:
 
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
-        payload: mariadb.JsonCol[dict[str, str]] = mariadb.Json()
+        payload: mariadb.JsonCol[Json[dict[str, str]]] = mariadb.Json()
 
     private_key = "path_secret"
     private_value = "extracted_value_secret"
@@ -135,7 +135,7 @@ async def json_extraction_traceback_omits_values() -> None:
         )
 
     query = mariadb.select(Document.payload.json_extract_int(f"$.{private_key}"))
-    with assert_raises(mariadb.ModelValidationError) as caught:
+    with assert_raises(mariadb.ResultValidationError) as caught:
         async with case.database.transaction() as transaction:
             await transaction.fetch_all(query)
 

@@ -6,9 +6,9 @@ import math
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, cast
 
-from pydantic import BaseModel, Json
+from pydantic import BaseModel, Json, PlainSerializer, ValidationError
 from snektest import (
     assert_eq,
     assert_isinstance,
@@ -37,6 +37,8 @@ from tests.helpers import (
     provide_mariadb_server,
 )
 
+UuidText = Annotated[uuid.UUID, PlainSerializer(str, return_type=str)]
+
 
 def _config_from_server(server: TemporaryMariaDBServer) -> mariadb.Config:
     """Build a MariaDB config for the shared local test server."""
@@ -46,7 +48,7 @@ def _config_from_server(server: TemporaryMariaDBServer) -> mariadb.Config:
 
 @test()
 def mariadb_storage_codecs_encode_and_decode_representative_values() -> None:
-    """MariaDB columns expose backend-specific value codecs."""
+    """Binding and parsing follow the annotation, not the physical storage."""
 
     class Event[S = Pending](mariadb.Model[S]):
         """Model used to bind MariaDB descriptors for direct codec checks."""
@@ -54,13 +56,17 @@ def mariadb_storage_codecs_encode_and_decode_representative_values() -> None:
         __row_type__: ClassVar[mariadb.ReadType[Event[Row]]]
 
         flag: Event.Col[bool] = mariadb.Boolean(nullable=False)
-        payload: Event.Col[dict[str, object]] = mariadb.Json(nullable=False)
+        payload: Event.Col[Json[dict[str, object]]] = mariadb.Json(nullable=False)
+        plain: Event.Col[dict[str, object]] = mariadb.Json(nullable=False)
         happened_at: Event.Col[UtcDatetime] = mariadb.DateTime(nullable=False)
 
     timestamp = UtcDatetime(datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC))
 
-    assert_eq(Event.flag.encode(True, backend="mariadb"), 1)
-    assert_eq(Event.flag.decode(0, backend="mariadb"), False)
+    assert Event.flag.encode(True, backend="mariadb") is True
+    assert Event.flag.decode(0, backend="mariadb") is False
+    assert_eq(Event.plain.encode({"ok": True}, backend="mariadb"), {"ok": True})
+    with assert_raises(ValidationError):
+        Event.plain.decode('{"ok":true}', backend="mariadb")
     assert_eq(Event.payload.encode({"ok": True}, backend="mariadb"), '{"ok":true}')
     assert_eq(Event.payload.decode('{"ok":true}', backend="mariadb"), {"ok": True})
     assert_eq(
@@ -68,7 +74,10 @@ def mariadb_storage_codecs_encode_and_decode_representative_values() -> None:
         "2026-01-02 03:04:05.678901",
     )
     assert_eq(
-        Event.happened_at.decode("2026-01-02 03:04:05.678", backend="mariadb"),
+        Event.happened_at.decode(
+            datetime(2026, 1, 2, 3, 4, 5, 678000),  # noqa: DTZ001
+            backend="mariadb",
+        ),
         UtcDatetime(datetime(2026, 1, 2, 3, 4, 5, 678000, tzinfo=UTC)),
     )
 
@@ -174,8 +183,8 @@ def mariadb_duration_model_construction_accepts_integer_milliseconds() -> None:
 
 
 @test()
-def mariadb_duration_integer_milliseconds_obey_signed_64_bit_range() -> None:
-    """Duration values past signed 64-bit milliseconds fail at encode."""
+def mariadb_duration_milliseconds_respect_timedelta_limits() -> None:
+    """The Python duration domain is narrower than a signed 64-bit integer."""
 
     class Timer[S = Pending](mariadb.Model[S]):
         """Model binding a Duration descriptor for direct codec checks."""
@@ -184,33 +193,32 @@ def mariadb_duration_integer_milliseconds_obey_signed_64_bit_range() -> None:
 
         elapsed: Timer.Col[mariadb.Duration] = mariadb.Integer(nullable=False)
 
-    try:
-        _ = Timer.elapsed.encode(2**63, backend="mariadb")
-    except ModelValidationError as error:
-        assert_true("64-bit" in str(error))
-    else:
-        msg = "expected Duration encode to reject oversized milliseconds"
-        raise AssertionError(msg)
+    minimum = timedelta.min // timedelta(milliseconds=1)
+    maximum = timedelta.max // timedelta(milliseconds=1)
+    for boundary in (minimum, maximum):
+        assert_eq(Timer.elapsed.encode(boundary, backend="mariadb"), boundary)
+        assert_eq(
+            Timer.elapsed.decode(boundary, backend="mariadb"),
+            timedelta(milliseconds=boundary),
+        )
+    for overflow in (minimum - 1, maximum + 1, 2**63):
+        with assert_raises(ModelValidationError):
+            Timer.elapsed.encode(overflow, backend="mariadb")
 
 
 @test()
-def mariadb_decimal_codec_rejects_values_that_do_not_fit_column_scale() -> None:
-    """A native Decimal column rejects values MariaDB would round or overflow."""
+def mariadb_decimal_bindings_use_declared_python_constraints() -> None:
+    """SQL precision does not replace the declared input contract."""
 
     class Price[S = Pending](mariadb.Model[S]):
-        """Model binding a native MariaDB Decimal descriptor."""
-
         __row_type__: ClassVar[mariadb.ReadType[Price[Row]]]
 
         amount: Price.Col[Decimal] = mariadb.Decimal(5, 2, nullable=False)
 
-    assert_eq(
-        Price.amount.encode(Decimal("999.99"), backend="mariadb"), Decimal("999.99")
-    )
+    for value in (Decimal("999.99"), Decimal("1000.00"), Decimal("1.234")):
+        assert_eq(insert(Price(amount=value)).compile().params, (value,))
     with assert_raises(ModelValidationError):
-        _ = Price.amount.encode(Decimal("1000.00"), backend="mariadb")
-    with assert_raises(ModelValidationError):
-        _ = Price.amount.encode(Decimal("1.234"), backend="mariadb")
+        Price(amount=Decimal("NaN"))
 
 
 @test()
@@ -226,39 +234,41 @@ def mariadb_json_codec_round_trips_rich_annotated_types() -> None:
 
         __row_type__: ClassVar[mariadb.ReadType[RichEvent[Row]]]
 
-        payload: RichEvent.Col[Inner] = mariadb.Json(nullable=False)
+        payload: RichEvent.Col[Json[Inner]] = mariadb.Json(nullable=False)
 
     assert_eq(RichEvent.payload.encode(Inner(x=1), backend="mariadb"), '{"x":1}')
     assert_eq(RichEvent.payload.decode('{"x":1}', backend="mariadb"), Inner(x=1))
-    # MariaDB hands JSON columns back as bytes; the adapter validates them too.
+    # Json also accepts bytes; unchecked reads must not turn them into text.
     assert_eq(RichEvent.payload.decode(b'{"x":1}', backend="mariadb"), Inner(x=1))
     assert_eq(
-        RichEvent.payload.decode(b'{"x":1}', backend="mariadb", validate=False),
-        {"x": 1},
+        RichEvent.payload.decode(b'{"x":1}', backend="mariadb", parse="no"),
+        b'{"x":1}',
     )
 
 
 @test()
 def mariadb_uuid_codec_round_trips_through_the_pydantic_scalar_path() -> None:
-    """The native ``Uuid`` Column Type has no dedicated codec: it round-trips
-    ``uuid.UUID`` through the shared pydantic scalar path (string on the wire)."""
+    """Native UUID storage alone does not stringify the Python value."""
 
     class Account[S = Pending](mariadb.Model[S]):
         """Model binding a native MariaDB Uuid descriptor."""
 
         __row_type__: ClassVar[mariadb.ReadType[Account[Row]]]
 
-        account_id: Account.Col[uuid.UUID] = mariadb.Uuid(nullable=False)
+        account_id: Account.Col[UuidText] = mariadb.Uuid(nullable=False)
+        plain: Account.Col[uuid.UUID] = mariadb.Uuid(nullable=False)
 
     value = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    assert_eq(Account.plain.encode(value, backend="mariadb"), value)
     assert_eq(Account.account_id.encode(value, backend="mariadb"), str(value))
+    with assert_raises(ValidationError):
+        Account.account_id.decode(str(value), backend="mariadb", parse="strict")
     assert_eq(Account.account_id.decode(str(value), backend="mariadb"), value)
 
 
 @test()
 def mariadb_datetime_codec_decodes_native_driver_datetimes() -> None:
-    """The MariaDB driver hands DATETIME columns back as ``datetime`` objects,
-    not text; the codec normalizes naive values to UTC and leaves aware ones."""
+    """The explicit native UTC contract interprets naive driver datetimes as UTC."""
 
     class Event[S = Pending](mariadb.Model[S]):
         """Model binding a MariaDB DateTime descriptor for direct codec checks."""
@@ -318,12 +328,13 @@ def mariadb_server_defaults_require_generated_datetime_columns() -> None:
     with assert_raises(ModelDeclarationError):
 
         class BadEvent[S = Pending](mariadb.Model[S]):
-            """Invalid MariaDB model using a server default on a normal column."""
+            """Pending defaults require GenCol even with a SQL clock."""
 
             __row_type__: ClassVar[mariadb.ReadType[BadEvent[Row]]]
 
             created_at: BadEvent.Col[UtcDatetime] = mariadb.DateTime(  # ty: ignore[invalid-assignment]
-                default=CurrentTimestamp,
+                default=PENDING_GENERATION,
+                server_default=CurrentTimestamp,
             )
 
     with assert_raises(ModelDeclarationError):
@@ -338,8 +349,7 @@ def mariadb_server_defaults_require_generated_datetime_columns() -> None:
 
 @test()
 def mariadb_nullable_columns_round_trip_none_and_reject_required_nulls() -> None:
-    """Nullable MariaDB columns encode/decode ``None``; a non-null column rejects
-    a ``NULL`` from the driver with a domain error."""
+    """Optional types accept None; plain str rejects driver NULL."""
 
     class Profile[S = Pending](mariadb.Model[S]):
         """Model with a nullable column per representative MariaDB family."""
@@ -348,7 +358,7 @@ def mariadb_nullable_columns_round_trip_none_and_reject_required_nulls() -> None
 
         rating: Profile.Col[float | None] = mariadb.Real(nullable=True, default=None)
         nickname: Profile.Col[str | None] = mariadb.Text(nullable=True, default=None)
-        prefs: Profile.Col[dict[str, int] | None] = mariadb.Json(
+        prefs: Profile.Col[Json[dict[str, int]] | None] = mariadb.Json(
             nullable=True, default=None
         )
         flag: Profile.Col[bool | None] = mariadb.Boolean(nullable=True, default=None)
@@ -373,14 +383,13 @@ def mariadb_nullable_columns_round_trip_none_and_reject_required_nulls() -> None
 
         value: Required.Col[str] = mariadb.Text(nullable=False)
 
-    with assert_raises(ModelValidationError):
-        _ = Required.value.decode(None, backend="mariadb")
+    with assert_raises(ValidationError):
+        _ = Required.value.decode(None, backend="mariadb", parse="default")
 
 
 @test()
-def mariadb_integer_codec_enforces_the_signed_64_bit_range() -> None:
-    """MariaDB BIGINT is signed 64-bit; the extremes encode and values past the
-    range fail with a domain error before reaching the driver."""
+def mariadb_integer_binding_does_not_impose_bigint_limits() -> None:
+    """Plain int binds unchanged both at and beyond the BIGINT limits."""
 
     class Counter[S = Pending](mariadb.Model[S]):
         """Model with a single BIGINT column."""
@@ -389,19 +398,51 @@ def mariadb_integer_codec_enforces_the_signed_64_bit_range() -> None:
 
         value: Counter.Col[int] = mariadb.Integer(nullable=False)
 
-    for boundary in (-(2**63), 2**63 - 1):
-        assert_eq(Counter.value.encode(boundary, backend="mariadb"), boundary)
+    for value in (-(2**63) - 1, -(2**63), 2**63 - 1, 2**63):
+        assert_eq(Counter.value.encode(value, backend="mariadb"), value)
+        assert_eq(insert(Counter(value=value)).compile().params, (value,))
 
-    with assert_raises(ModelValidationError):
-        _ = Counter.value.encode(2**63, backend="mariadb")
-    with assert_raises(ModelValidationError):
-        _ = Counter.value.encode(-(2**63) - 1, backend="mariadb")
+
+@test(mark="medium")
+async def mariadb_storage_limits_apply_at_execution() -> None:
+    """Boundary values persist, but one past a physical limit fails at execution."""
+
+    class Limits[S = Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Limits[Row]]]
+        __tablename__ = "codec_storage_limits"
+
+        number: Limits.Col[int] = mariadb.Integer()
+        label: Limits.Col[str] = mariadb.Text(default="")
+        data: Limits.Col[bytes] = mariadb.Blob(default=b"")
+
+    server = await load_fixture(provide_mariadb_server())
+    async with await initialized_database(server.config(), models=[Limits]) as database:
+        async with database.transaction() as tx:
+            await tx.execute(insert(Limits(number=-(2**63))))
+            await tx.execute(
+                insert(Limits(number=2**63 - 1, label="x" * 255, data=b"x" * 65535))
+            )
+            rows = await tx.fetch_all(select(Limits).order_by(Limits.number.asc()))
+            assert_eq([row.number for row in rows], [-(2**63), 2**63 - 1])
+            assert_eq(rows[1].label, "x" * 255)
+            assert_eq(rows[1].data, b"x" * 65535)
+
+        for invalid in (
+            Limits(number=-(2**63) - 1),
+            Limits(number=2**63),
+            Limits(number=0, label="x" * 256),
+            Limits(number=0, data=b"x" * 65536),
+        ):
+            statement = insert(invalid)
+            with assert_raises(mariadb.ExecutionError) as raised:
+                async with database.transaction() as tx:
+                    await tx.execute(statement)
+            assert_eq(raised.exception.params, statement.compile().params)
 
 
 @test()
-def mariadb_non_finite_floats_fail_with_a_domain_error() -> None:
-    """MariaDB DOUBLE cannot store ``nan``/``inf``; the codec rejects them with a
-    domain error, matching the SQLite contract."""
+def mariadb_float_binding_preserves_non_finite_values() -> None:
+    """Use FiniteFloat, not the physical column, to forbid NaN and infinity."""
 
     class Reading[S = Pending](mariadb.Model[S]):
         """Model with a single DOUBLE column."""
@@ -410,11 +451,14 @@ def mariadb_non_finite_floats_fail_with_a_domain_error() -> None:
 
         value: Reading.Col[float] = mariadb.Real(nullable=False)
 
-    for bad in (math.nan, math.inf, -math.inf):
-        with assert_raises(ModelValidationError):
-            _ = Reading.value.encode(bad, backend="mariadb")
-
-    assert_eq(Reading.value.encode(1.5, backend="mariadb"), 1.5)
+    for value in (1.5, math.nan, math.inf, -math.inf):
+        _, encoded = encode_model_row(Reading(value=value), backend="mariadb")
+        bound = encoded["value"]
+        assert isinstance(bound, float)
+        if math.isnan(value):
+            assert math.isnan(bound)
+        else:
+            assert_eq(bound, value)
 
 
 @test()
@@ -437,8 +481,7 @@ def mariadb_json_codec_preserves_insertion_key_order() -> None:
 
 @test()
 def mariadb_boolean_codec_normalizes_driver_tinyint_to_bool() -> None:
-    """Boolean encodes to ``1``/``0`` and decodes the driver ``tinyint`` back to a
-    real ``bool`` (not a bare ``int``), both nullable and non-null."""
+    """Binding keeps bool; default parsing accepts the driver tinyint."""
 
     class Flagged[S = Pending](mariadb.Model[S]):
         """Model with a non-null and a nullable BOOLEAN column."""
@@ -450,8 +493,8 @@ def mariadb_boolean_codec_normalizes_driver_tinyint_to_bool() -> None:
             nullable=True, default=None
         )
 
-    assert_eq(Flagged.enabled.encode(True, backend="mariadb"), 1)
-    assert_eq(Flagged.enabled.encode(False, backend="mariadb"), 0)
+    assert Flagged.enabled.encode(True, backend="mariadb") is True
+    assert Flagged.enabled.encode(False, backend="mariadb") is False
 
     for driver_value in (0, 1):
         decoded = Flagged.enabled.decode(driver_value, backend="mariadb")
@@ -463,10 +506,8 @@ def mariadb_boolean_codec_normalizes_driver_tinyint_to_bool() -> None:
 
 
 @test()
-def mariadb_oversized_text_and_blob_values_fail_with_a_domain_error() -> None:
-    """MariaDB ``Text`` is ``VARCHAR(255)`` and ``Blob`` is ``BLOB`` (64 KiB);
-    values past those limits are rejected at encode with a domain error rather
-    than silently truncated by the driver. JSON has no practical ceiling."""
+def mariadb_text_and_blob_binding_preserves_oversized_values() -> None:
+    """Storage limits must not truncate or reject values during binding."""
 
     class Document[S = Pending](mariadb.Model[S]):
         """Model carrying length-bounded TEXT and BLOB columns plus JSON."""
@@ -481,10 +522,8 @@ def mariadb_oversized_text_and_blob_values_fail_with_a_domain_error() -> None:
     assert_eq(Document.body.encode("x" * 255, backend="mariadb"), "x" * 255)
     assert_eq(Document.raw.encode(b"\x00" * 65535, backend="mariadb"), b"\x00" * 65535)
 
-    with assert_raises(ModelValidationError):
-        _ = Document.body.encode("x" * 256, backend="mariadb")
-    with assert_raises(ModelValidationError):
-        _ = Document.raw.encode(b"\x00" * 65536, backend="mariadb")
+    assert_eq(Document.body.encode("x" * 256, backend="mariadb"), "x" * 256)
+    assert_eq(Document.raw.encode(b"\x00" * 65536, backend="mariadb"), b"\x00" * 65536)
 
     # JSON (LONGTEXT-backed) carries large payloads verbatim.
     big_tags = [f"tag-{i}" for i in range(10_000)]
@@ -493,9 +532,8 @@ def mariadb_oversized_text_and_blob_values_fail_with_a_domain_error() -> None:
 
 
 @test()
-def mariadb_blob_decode_normalizes_memoryview_and_bytearray_to_bytes() -> None:
-    """Drivers may hand BLOB columns back as ``memoryview`` or ``bytearray``;
-    the decoder normalizes both to plain ``bytes``."""
+def mariadb_blob_parsing_uses_the_declared_bytes_contract() -> None:
+    """Pydantic accepts bytearray by default but not memoryview."""
 
     class Attachment[S = Pending](mariadb.Model[S]):
         """Model with a single BLOB column."""
@@ -505,10 +543,16 @@ def mariadb_blob_decode_normalizes_memoryview_and_bytearray_to_bytes() -> None:
         raw: Attachment.Col[bytes] = mariadb.Blob(nullable=False)
 
     payload = b"\x00driver\xff"
-    for driver_value in (memoryview(payload), bytearray(payload)):
-        decoded = Attachment.raw.decode(driver_value, backend="mariadb")
-        assert_eq(decoded, payload)
-        assert_true(type(decoded) is bytes)
+    mutable = bytearray(payload)
+    decoded = Attachment.raw.decode(mutable, backend="mariadb")
+    assert_eq(decoded, payload)
+    assert type(decoded) is bytes
+    with assert_raises(ValidationError):
+        Attachment.raw.decode(mutable, backend="mariadb", parse="strict")
+    view = memoryview(payload)
+    with assert_raises(ValidationError):
+        Attachment.raw.decode(view, backend="mariadb")
+    assert Attachment.raw.decode(view, backend="mariadb", parse="no") is view
 
 
 @test(mark="medium")
@@ -529,16 +573,17 @@ async def mariadb_value_families_round_trip_through_runtime() -> None:
             auto_increment=True,
             default=PENDING_GENERATION,
         )
-        account_id: Event.Col[uuid.UUID] = mariadb.Uuid(nullable=False)
+        account_id: Event.Col[UuidText] = mariadb.Uuid(nullable=False)
         amount: Event.Col[float] = mariadb.Real(nullable=False)
         content: Event.Col[bytes] = mariadb.Blob(nullable=False)
         created_at: Event.GenCol[UtcDatetime] = mariadb.DateTime(
-            default=CurrentTimestamp,
+            default=PENDING_GENERATION,
+            server_default=CurrentTimestamp,
         )
         enabled: Event.Col[bool] = mariadb.Boolean(nullable=False)
         happened_at: Event.Col[UtcDatetime] = mariadb.DateTime(nullable=False)
         message: Event.Col[str] = mariadb.Text(nullable=False)
-        payload: Event.Col[dict[str, Any]] = mariadb.Json(nullable=False)
+        payload: Event.Col[Json[dict[str, Any]]] = mariadb.Json(nullable=False)
 
     database = await initialized_database(_config_from_server(server), models=[Event])
     happened_at = UtcDatetime(datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC))
@@ -559,6 +604,12 @@ async def mariadb_value_families_round_trip_through_runtime() -> None:
                 )
             )
             event = await tx.fetch_one(select(Event))
+            raw = await tx.fetch_one(select(Event), parse="no")
+            assert isinstance(raw, dict)
+            assert type(raw["enabled"]) is int
+            assert_eq(raw["enabled"], 1)
+            assert_eq(raw["happened_at"], happened_at.datetime.replace(tzinfo=None))
+            assert_eq(raw["payload"], '{"count":2,"ok":true}')
     finally:
         await database.close()
 
@@ -567,7 +618,7 @@ async def mariadb_value_families_round_trip_through_runtime() -> None:
     assert_eq(event.amount, 12.5)
     assert_eq(event.content, b"hello")
     assert_isinstance(event.created_at, UtcDatetime)
-    assert_eq(event.enabled, True)
+    assert event.enabled is True
     assert_eq(event.happened_at, happened_at)
     assert_eq(event.message, "created")
     assert_eq(event.payload, {"count": 2, "ok": True})

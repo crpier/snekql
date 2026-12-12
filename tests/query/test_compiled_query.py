@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 from typing import ClassVar
 
-from snektest import Param, assert_eq, assert_raises, test
+from snektest import Param, assert_eq, assert_not_in, assert_raises, test
 
 from snekql import mariadb, sqlite
 from snekql.sqlite import (
@@ -93,6 +93,40 @@ def compile_mariadb_uses_native_placeholders() -> None:
     assert_eq(compiled.sql, "SELECT `email` FROM `account` WHERE (`email` = %s)")
     assert_eq(compiled.params, ("secret",))
     assert_eq(compiled.backend, "mariadb")
+
+
+@test(
+    [Param("sqlite", name="sqlite"), Param("mariadb", name="mariadb")],
+    mark="fast",
+)
+def compile_collection_membership_binds_values(backend: str) -> None:
+    """Collection membership binds each value using the backend's placeholder."""
+
+    class LocalAccount[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[LocalAccount[sqlite.Row]]]
+        email: LocalAccount.Col[str] = sqlite.Text(primary_key=True)
+
+    class RemoteAccount[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[RemoteAccount[mariadb.Row]]]
+        email: RemoteAccount.Col[str] = mariadb.Text(primary_key=True)
+
+    emails = ["o'hara@example.com", "second@example.com"]
+    if backend == "sqlite":
+        query = sqlite.select(LocalAccount.email).where(
+            LocalAccount.email.in_values(emails)
+        )
+        placeholder_list = "IN (?, ?)"
+    else:
+        query = mariadb.select(RemoteAccount.email).where(
+            RemoteAccount.email.in_values(emails)
+        )
+        placeholder_list = "IN (%s, %s)"
+
+    emails.clear()
+    compiled = query.compile()
+    assert_eq(compiled.params, ("o'hara@example.com", "second@example.com"))
+    assert_eq(compiled.sql.count(placeholder_list), 1)
+    assert_not_in("o'hara@example.com", compiled.sql)
 
 
 @test(

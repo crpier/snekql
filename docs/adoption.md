@@ -49,8 +49,12 @@ class User[S = Pending](Model[S]):
         auto_increment=True,
         default=PENDING_GENERATION,
     )
-    email: Col[str] = Text()
-    created_at: GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+    email: Col[str] = Text(nullable=False)
+    created_at: GenCol[UtcDatetime] = Text(
+        nullable=False,
+        default=PENDING_GENERATION,
+        server_default=CurrentTimestamp,
+    )
 
 
 MIGRATIONS = {

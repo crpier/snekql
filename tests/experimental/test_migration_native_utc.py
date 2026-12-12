@@ -19,7 +19,7 @@ class StampedAccount[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__: ClassVar[str] = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[StampedAccount[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    role: mariadb.Col[str] = mariadb.Text()
+    role: mariadb.Col[str] = mariadb.Text(nullable=False)
     changed: mariadb.Col[mariadb.UtcDatetime | None] = mariadb.DateTime(nullable=True)
     wire_changed: mariadb.Col[mariadb.UtcDatetime | None] = mariadb.Text(nullable=True)
 

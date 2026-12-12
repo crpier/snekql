@@ -8,6 +8,7 @@ lazy from contextlib import (
     AbstractContextManager,
     nullcontext,
 )
+lazy from enum import Enum
 lazy from pathlib import Path
 lazy from types import TracebackType
 lazy from typing import (
@@ -67,6 +68,7 @@ lazy from snekql.errors import (
     DatabaseRuntimeError,
     ExecutionError,
     MigrationDeclarationError,
+    ParseMode,
     QueryConstructionError,
     TransactionClosedError,
     TransactionNotStartedError,
@@ -82,10 +84,12 @@ lazy from snekql.query import (
     AnySelectQuery,
     InsertManyQuery,
     InsertQuery,
+    InsertReturningValueQuery,
     _DeleteQuery,
     _ExecutableOptionalSelect,
     _ExecutableSelect,
     _ExecutableWrite,
+    _ReturningQuery,
     _SchemaModelClass,
     _UpdateQuery,
 )
@@ -268,7 +272,7 @@ class QueryCodec(Protocol):
         query: _ExecutableSelect[Any, Any, Any, ResultT],
         *,
         cardinality: SelectCardinality,
-        validate: bool = True,
+        parse: ParseMode = "default",
         allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]: ...
 
@@ -276,7 +280,7 @@ class QueryCodec(Protocol):
         self,
         query: _ExecutableWrite[Any, ResultT],
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> WritePlan[object]: ...
 
     def materialize_select_row(
@@ -284,7 +288,7 @@ class QueryCodec(Protocol):
         query: AnySelectQuery,
         row: Sequence[object],
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> object: ...
 
 
@@ -344,6 +348,24 @@ class RuntimeBackend(Protocol):
     ) -> SchemaVerificationResult: ...
 
 
+class Unparsed[T]:
+    """Static-only marker for a complete unchecked row. Narrow before use."""
+
+    def __init__(self, _uninhabited: Never, /) -> None:
+        msg = "Unparsed is a typing marker, not a result wrapper"
+        raise TypeError(msg)
+
+
+class _Omitted(Enum):
+    PARSE = "omitted"
+
+
+def _check_parse(parse: ParseMode) -> None:
+    if type(parse) is not str or parse not in ("default", "strict", "no"):
+        msg = "parse must be default, strict or no"
+        raise QueryConstructionError(msg)
+
+
 class ChunkStream[RowT]:
     """Incremental batch reader over one result, bound to a transaction.
 
@@ -370,6 +392,7 @@ class ChunkStream[RowT]:
         self._size: PositiveInt = size
         self._lifetime: AbstractContextManager[None] | None = None
         self._failed: bool = False
+        self._row_index = 0
         self._cursor: RuntimeCursor | None = None
         self._entered: bool = False
         self._owner_task: int | None = None
@@ -514,7 +537,7 @@ class ChunkStream[RowT]:
         self._check_owner()
         cursor = self._cursor
         plan = self._plan
-        if cursor is None and isinstance(plan, RawPlan):
+        if cursor is None and (self._failed or isinstance(plan, RawPlan)):
             raise StopAsyncIteration
         if cursor is None or plan is None:
             msg = "chunk stream is not open; use 'async with tx.fetch_chunks(...)'"
@@ -541,17 +564,23 @@ class ChunkStream[RowT]:
             # Application decoding stays outside the driver-error boundary, so a
             # validation failure does not become an ExecutionError.
             with transaction._measure("materialization", plan.diagnostics):  # noqa: SLF001
-                return [
-                    cast(
-                        "RowT",
-                        plan.materialize_row(tuple(row)),
+                batch: list[RowT] = []
+                for row in rows:
+                    value = (
+                        plan.materialize_row(tuple(row), row_index=self._row_index)
+                        if isinstance(plan, RawPlan)
+                        else plan.materialize_row(
+                            tuple(row),
+                            operation="fetch_chunks",
+                            row_index=self._row_index,
+                        )
                     )
-                    for row in rows
-                ]
+                    batch.append(cast("RowT", value))
+                    self._row_index += 1
+                return batch
         except BaseException as error:
             if not isinstance(error, StopAsyncIteration):
                 self._failed = True
-            if isinstance(plan, RawPlan):
                 await self._settle_cursor(error)
             raise
 
@@ -615,11 +644,21 @@ class _NestedTransaction(AbstractAsyncContextManager[None]):
         async with transaction._lock:  # noqa: SLF001
             transaction._check_nested_owner()  # noqa: SLF001
             transaction.require_connection()
+            if transaction._closing:  # noqa: SLF001
+                msg = "transaction is already closing"
+                raise TransactionClosedError(msg)
             transaction._savepoint_sequence += 1  # noqa: SLF001
             self._name = f"snekql_sp_{transaction._savepoint_sequence}"  # noqa: SLF001
-            await self._control("SAVEPOINT")
-            transaction._nested_stack.append(self)  # noqa: SLF001
+            # Reserve ownership before driver I/O, so a concurrent exit cannot
+            # start closing the lease between SAVEPOINT and publishing the stack.
+            previous = transaction._nested_owner  # noqa: SLF001
             transaction._nested_owner = anyio.get_current_task().id  # noqa: SLF001
+            try:
+                await self._control("SAVEPOINT")
+            except BaseException:
+                transaction._nested_owner = previous  # noqa: SLF001
+                raise
+            transaction._nested_stack.append(self)  # noqa: SLF001
 
     async def __aexit__(
         self,
@@ -767,6 +806,7 @@ class Transaction[FamilyT: BackendFamily]:
             runtime.telemetry if isinstance(runtime, _ObservedRuntime) else None
         )
         self._lifetime: AbstractContextManager[None] | None = None
+        self._closing = False
         self._close_owner: int | None = None
         self._close_task: asyncio.Task[BaseException | None] | None = None
         self._commit_outcome: CommitOutcome = "not_attempted"
@@ -884,11 +924,10 @@ class Transaction[FamilyT: BackendFamily]:
         if self._stream_owner == anyio.get_current_task().id:
             msg = "close the chunk stream before closing its transaction"
             raise TransactionStateError(msg)
-        if self._close_task is not None:
-            # A competing exit may wait, but never owns cleanup or its span.
-            await asyncio.shield(self._close_task)
-            msg = "transaction is already closing or closed"
-            raise TransactionClosedError(msg)
+        if self._closing:
+            await self._reject_duplicate_exit()
+        # Savepoint entry must see this before the cancellation checkpoint.
+        self._closing = True
         owner_task = anyio.get_current_task().id
         cancellation = (
             await _pending_transaction_cancellation() if exc_type is None else None
@@ -908,6 +947,10 @@ class Transaction[FamilyT: BackendFamily]:
                 finally:
                     if self._close_owner == owner_task:
                         self._finish_lifetime(pending)
+                    elif self.connection is not None:
+                        # No lease was claimed. Let its owner retry cleanup.
+                        self._closing = False
+                        self._close_task = None
             except BaseException as error:
                 return error
             return None
@@ -920,6 +963,13 @@ class Transaction[FamilyT: BackendFamily]:
         await _join_transaction_cleanup(self._close_task, check_scope=exc_type is None)
         if cancellation is not None:
             raise cancellation
+
+    async def _reject_duplicate_exit(self) -> None:
+        """A competing exit may wait, but never owns cleanup or its span."""
+        if self._close_task is not None:
+            await asyncio.shield(self._close_task)
+        msg = "transaction is already closing or closed"
+        raise TransactionClosedError(msg)
 
     async def _close(  # noqa: PLR0912 - retain lease ownership across all cleanup paths
         self, exc_type: type[BaseException] | None, *, owner_task: int
@@ -1036,39 +1086,42 @@ class Transaction[FamilyT: BackendFamily]:
         return _NestedTransaction(self)
 
     @overload
-    async def fetch_all[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: Literal[True] = True,
-    ) -> list[RowT]: ...
-    @overload
-    async def fetch_all[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: Literal[False],
-    ) -> list[object]: ...
-    @overload
-    async def fetch_all[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: bool,
-    ) -> list[object]: ...
-    @overload
     async def fetch_all[RowT](
         self,
-        query: RawStatement[FamilyT, RowT],
+        query: RawStatement[FamilyT, RowT, Literal[False]],
         *,
-        validate: Literal[True] = True,
+        parse: Literal["default", "no"] = "default",
     ) -> list[RowT]: ...
+    @overload
+    async def fetch_all[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: Literal["default", "strict"] = "default",
+    ) -> list[RowT]: ...
+    @overload
+    async def fetch_all[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: Literal["no"],
+    ) -> list[Unparsed[RowT]]: ...
+    @overload
+    async def fetch_all[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: ParseMode,
+    ) -> list[RowT] | list[Unparsed[RowT]]: ...
 
     async def fetch_all(
         self,
         query: object,
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> list[object]:
         """Fetch all rows from a builder select or raw statement into a list.
 
@@ -1081,6 +1134,7 @@ class Transaction[FamilyT: BackendFamily]:
         per-batch materialization small.
         """
 
+        _check_parse(parse)
         self._check_nested_owner()
         async with self._lock:
             self._check_nested_owner()
@@ -1090,14 +1144,14 @@ class Transaction[FamilyT: BackendFamily]:
                     query,
                     backend=self.runtime.backend_family,
                     operation="fetch_all",
-                    validate=validate,
+                    parse=parse,
                 )
             else:
                 self._validate_plan_backend(select_query_backend(query))
                 plan = self.runtime.query_codec.compile_select_plan(
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="many",
-                    validate=validate,
+                    parse=parse,
                 )
                 self._validate_plan_backend(plan.backend)
             _, rows = await self._execute_buffered(
@@ -1112,48 +1166,53 @@ class Transaction[FamilyT: BackendFamily]:
                 for index, row in enumerate(rows):
                     if index and index % FETCH_ALL_YIELD_INTERVAL == 0:
                         await anyio.lowlevel.checkpoint()
-                    materialized.append(plan.materialize_row(tuple(row)))
+                    materialized.append(
+                        plan.materialize_row(tuple(row), row_index=index)
+                    )
                 return materialized
 
     @overload
-    def fetch_chunks[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        size: PositiveInt,
-        validate: Literal[True] = True,
-    ) -> ChunkStream[RowT]: ...
-    @overload
-    def fetch_chunks[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        size: PositiveInt,
-        validate: Literal[False],
-    ) -> ChunkStream[object]: ...
-    @overload
-    def fetch_chunks[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        size: PositiveInt,
-        validate: bool,
-    ) -> ChunkStream[object]: ...
-    @overload
     def fetch_chunks[RowT](
         self,
-        query: RawStatement[FamilyT, RowT],
+        query: RawStatement[FamilyT, RowT, Literal[False]],
         *,
         size: PositiveInt,
-        validate: Literal[True] = True,
+        parse: Literal["default", "no"] = "default",
     ) -> ChunkStream[RowT]: ...
+    @overload
+    def fetch_chunks[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        size: PositiveInt,
+        parse: Literal["default", "strict"] = "default",
+    ) -> ChunkStream[RowT]: ...
+    @overload
+    def fetch_chunks[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        size: PositiveInt,
+        parse: Literal["no"],
+    ) -> ChunkStream[Unparsed[RowT]]: ...
+    @overload
+    def fetch_chunks[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        size: PositiveInt,
+        parse: ParseMode,
+    ) -> ChunkStream[RowT] | ChunkStream[Unparsed[RowT]]: ...
 
     def fetch_chunks(
         self,
         query: object,
         *,
         size: PositiveInt,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> ChunkStream[object]:
         """Stream a select's rows in batches of at most ``size`` rows.
 
@@ -1177,6 +1236,7 @@ class Transaction[FamilyT: BackendFamily]:
         within one task.
         """
 
+        _check_parse(parse)
         if isinstance(query, RawStatement):
             try:
                 _validate_chunk_size(size=size)
@@ -1187,7 +1247,7 @@ class Transaction[FamilyT: BackendFamily]:
                 query,
                 backend=self.runtime.backend_family,
                 operation="fetch_chunks",
-                validate=validate,
+                parse=parse,
             )
         else:
             _validate_chunk_size(size=size)
@@ -1199,12 +1259,12 @@ class Transaction[FamilyT: BackendFamily]:
                     query,
                     backend=self.runtime.backend_family,
                     operation="fetch_chunks",
-                    validate=validate,
+                    parse=parse,
                 )
             return self.runtime.query_codec.compile_select_plan(
                 cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                 cardinality="many",
-                validate=validate,
+                parse=parse,
             )
 
         return ChunkStream[object](
@@ -1224,39 +1284,42 @@ class Transaction[FamilyT: BackendFamily]:
         )
 
     @overload
-    async def fetch_one[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: Literal[True] = True,
-    ) -> RowT: ...
-    @overload
-    async def fetch_one[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: Literal[False],
-    ) -> object: ...
-    @overload
-    async def fetch_one[ScopeT, RowT](
-        self,
-        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: bool,
-    ) -> object: ...
-    @overload
     async def fetch_one[RowT](
         self,
-        query: RawStatement[FamilyT, RowT],
+        query: RawStatement[FamilyT, RowT, Literal[False]],
         *,
-        validate: Literal[True] = True,
+        parse: Literal["default", "no"] = "default",
     ) -> RowT: ...
+    @overload
+    async def fetch_one[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: Literal["default", "strict"] = "default",
+    ) -> RowT: ...
+    @overload
+    async def fetch_one[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: Literal["no"],
+    ) -> Unparsed[RowT]: ...
+    @overload
+    async def fetch_one[ScopeT, RowT](
+        self,
+        query: _ExecutableSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: ParseMode,
+    ) -> RowT | Unparsed[RowT]: ...
 
     async def fetch_one(
         self,
         query: object,
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> object:
         """Fetch the single row a select must match (exactly-one contract).
 
@@ -1267,6 +1330,7 @@ class Transaction[FamilyT: BackendFamily]:
         and ``.limit(1)`` to take the first of several rows on purpose.
         """
 
+        _check_parse(parse)
         self._check_nested_owner()
         async with self._lock:
             self._check_nested_owner()
@@ -1276,13 +1340,13 @@ class Transaction[FamilyT: BackendFamily]:
                     query,
                     backend=self.runtime.backend_family,
                     operation="fetch_one",
-                    validate=validate,
+                    parse=parse,
                 )
             else:
                 plan = self.runtime.query_codec.compile_select_plan(
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="one",
-                    validate=validate,
+                    parse=parse,
                     allow_buffered_limit=self._allow_buffered_limit(),
                 )
                 self._validate_plan_backend(plan.backend)
@@ -1298,39 +1362,42 @@ class Transaction[FamilyT: BackendFamily]:
             return plan.materialize(rows)
 
     @overload
-    async def fetch_one_or_none[ScopeT, RowT](
-        self,
-        query: _ExecutableOptionalSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: Literal[True] = True,
-    ) -> RowT | None: ...
-    @overload
-    async def fetch_one_or_none[ScopeT, RowT](
-        self,
-        query: _ExecutableOptionalSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: Literal[False],
-    ) -> object: ...
-    @overload
-    async def fetch_one_or_none[ScopeT, RowT](
-        self,
-        query: _ExecutableOptionalSelect[FamilyT, ScopeT, ScopeT, RowT],
-        *,
-        validate: bool,
-    ) -> object: ...
-    @overload
     async def fetch_one_or_none[RowT](
         self,
-        query: RawStatement[FamilyT, RowT],
+        query: RawStatement[FamilyT, RowT, Literal[False]],
         *,
-        validate: Literal[True] = True,
+        parse: Literal["default", "no"] = "default",
     ) -> RowT | None: ...
+    @overload
+    async def fetch_one_or_none[ScopeT, RowT](
+        self,
+        query: _ExecutableOptionalSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: Literal["default", "strict"] = "default",
+    ) -> RowT | None: ...
+    @overload
+    async def fetch_one_or_none[ScopeT, RowT](
+        self,
+        query: _ExecutableOptionalSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: Literal["no"],
+    ) -> Unparsed[RowT] | None: ...
+    @overload
+    async def fetch_one_or_none[ScopeT, RowT](
+        self,
+        query: _ExecutableOptionalSelect[FamilyT, ScopeT, ScopeT, RowT]
+        | RawStatement[FamilyT, RowT],
+        *,
+        parse: ParseMode,
+    ) -> RowT | Unparsed[RowT] | None: ...
 
     async def fetch_one_or_none(
         self,
         query: object,
         *,
-        validate: bool = True,
+        parse: ParseMode = "default",
     ) -> object:
         """Fetch zero or one row, returning ``None`` when none matches.
 
@@ -1343,6 +1410,7 @@ class Transaction[FamilyT: BackendFamily]:
         require result columns, without the builder's scalar restriction.
         """
 
+        _check_parse(parse)
         validate_select_consumption(query, cardinality="one_or_none")
         self._check_nested_owner()
         async with self._lock:
@@ -1353,14 +1421,14 @@ class Transaction[FamilyT: BackendFamily]:
                     query,
                     backend=self.runtime.backend_family,
                     operation="fetch_one_or_none",
-                    validate=validate,
+                    parse=parse,
                 )
             else:
                 self._validate_plan_backend(select_query_backend(query))
                 plan = self.runtime.query_codec.compile_select_plan(
                     cast("_ExecutableSelect[FamilyT, Any, Any, object]", query),
                     cardinality="one_or_none",
-                    validate=validate,
+                    parse=parse,
                     allow_buffered_limit=self._allow_buffered_limit(),
                 )
                 self._validate_plan_backend(plan.backend)
@@ -1379,50 +1447,92 @@ class Transaction[FamilyT: BackendFamily]:
         self,
         query: _UpdateQuery[FamilyT, Any, Any, int, _ExecutableUpdate]
         | _DeleteQuery[FamilyT, Any, Any, int, _ExecutableQuery],
-        *,
-        validate: bool = True,
     ) -> int: ...
     @overload
     async def execute(
         self,
         query: InsertQuery[FamilyT, Any, Any] | InsertManyQuery[FamilyT, Any, Any],
-        *,
-        validate: bool = True,
     ) -> None: ...
     @overload
     async def execute[ResultT](
         self,
         query: _ExecutableWrite[FamilyT, ResultT],
-        *,
-        validate: Literal[True] = True,
     ) -> ResultT: ...
-    @overload
-    async def execute[ResultT](
-        self,
-        query: _ExecutableWrite[FamilyT, ResultT],
-        *,
-        validate: Literal[False],
-    ) -> object: ...
-    @overload
-    async def execute[ResultT](
-        self,
-        query: _ExecutableWrite[FamilyT, ResultT],
-        *,
-        validate: bool,
-    ) -> object: ...
+    # A single RETURNING value may itself be a list; match it before batches.
     @overload
     async def execute[RowT](
         self,
-        query: RawStatement[FamilyT, RowT],
+        query: InsertReturningValueQuery[FamilyT, Any, RowT],
         *,
-        validate: Literal[True] = True,
+        parse: Literal["default", "strict"],
+    ) -> RowT: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: InsertReturningValueQuery[FamilyT, Any, RowT],
+        *,
+        parse: Literal["no"],
+    ) -> Unparsed[RowT]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: InsertReturningValueQuery[FamilyT, Any, RowT],
+        *,
+        parse: ParseMode,
+    ) -> RowT | Unparsed[RowT]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: _ExecutableWrite[FamilyT, list[RowT]],
+        *,
+        parse: Literal["default", "strict"],
+    ) -> list[RowT]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: _ExecutableWrite[FamilyT, list[RowT]],
+        *,
+        parse: Literal["no"],
+    ) -> list[Unparsed[RowT]]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: _ExecutableWrite[FamilyT, list[RowT]],
+        *,
+        parse: ParseMode,
+    ) -> list[RowT] | list[Unparsed[RowT]]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: _ReturningQuery[FamilyT, RowT],
+        *,
+        parse: Literal["default", "strict"],
+    ) -> RowT: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: _ReturningQuery[FamilyT, RowT],
+        *,
+        parse: Literal["no"],
+    ) -> Unparsed[RowT]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: _ReturningQuery[FamilyT, RowT],
+        *,
+        parse: ParseMode,
+    ) -> RowT | Unparsed[RowT]: ...
+    @overload
+    async def execute[RowT](
+        self,
+        query: RawStatement[FamilyT, RowT, bool],
     ) -> int: ...
 
     async def execute(
         self,
         query: object,
         *,
-        validate: bool = True,
+        parse: ParseMode | _Omitted = _Omitted.PARSE,
     ) -> object:
         """Execute a builder write or raw no-column command in this transaction.
 
@@ -1431,6 +1541,8 @@ class Transaction[FamilyT: BackendFamily]:
         ``delete`` for return-value details.
         """
 
+        mode: ParseMode = "default" if parse is _Omitted.PARSE else parse
+        _check_parse(mode)
         self._check_nested_owner()
         async with self._lock:
             self._check_nested_owner()
@@ -1440,14 +1552,19 @@ class Transaction[FamilyT: BackendFamily]:
                     query,
                     backend=self.runtime.backend_family,
                     operation="execute",
-                    validate=validate,
+                    parse="default",
                 )
             else:
                 plan = self.runtime.query_codec.compile_write_plan(
                     cast("_ExecutableWrite[FamilyT, object]", query),
-                    validate=validate,
+                    parse=mode,
                 )
                 self._validate_plan_backend(plan.backend)
+            if parse is not _Omitted.PARSE and (
+                isinstance(plan, RawPlan) or not plan.returns_rows
+            ):
+                msg = "parse requires a write with RETURNING"
+                raise QueryConstructionError(msg)
             affected_rows, returned_rows = await self._execute_buffered(
                 connection,
                 plan=plan,

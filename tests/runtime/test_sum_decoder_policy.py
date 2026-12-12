@@ -1,5 +1,6 @@
 """SUM keeps numeric policies distinct from projection codecs and validation."""
 
+from decimal import Decimal
 from typing import Annotated, Any, ClassVar, cast
 
 from annotated_types import Ge
@@ -59,20 +60,18 @@ async def sum_honors_only_complete_numeric_policies(kind: str, mode: str) -> Non
         )
         await tx.execute(sqlite.insert_many(model, values))
         query = sqlite.select(model.value.sum(), model.value.avg(), model.value.count())
-        for validate in (False, True, False):
+        for parse in ("no", "default", "no"):
             for empty in (False, True):
                 selected = query.where(model.value.gt(99)) if empty else query
                 if mode == "buffered":
-                    rows = await tx.fetch_all(selected, validate=validate)
+                    rows = await tx.fetch_all(selected, parse=parse)
                 else:
-                    async with tx.fetch_chunks(
-                        selected, size=1, validate=validate
-                    ) as chunks:
+                    async with tx.fetch_chunks(selected, size=1, parse=parse) as chunks:
                         rows = [row async for chunk in chunks for row in chunk]
                 expected = (
                     (None, None, 0)
                     if empty
-                    else (1015 if kind == "numeric" else 15, 7.5, 2)
+                    else (1015 if kind == "numeric" and parse != "no" else 15, 7.5, 2)
                 )
                 assert_eq(rows, [expected])
                 if not empty:
@@ -112,12 +111,15 @@ async def sums_normalize_storage_numbers_without_validating_column_domain(
             api.raw(f"INSERT INTO {table} (units, amount) VALUES (-5, 1.25), (2, 2.5)")
         )
         query = api.select(model.units.sum(), model.amount.sum())
-        for validate in (False, True, False):
-            rows = await tx.fetch_all(query, validate=validate)
+        for parse in ("no", "default", "no"):
+            rows = await tx.fetch_all(query, parse=parse)
             assert_eq(rows, [(-3, 3.75)])
-            assert_is(type(cast("Any", rows[0])[0]), int)
+            assert_is(
+                type(cast("Any", rows[0])[0]),
+                Decimal if parse == "no" and backend == "mariadb" else int,
+            )
             assert_is(type(cast("Any", rows[0])[1]), float)
             assert_eq(
-                await tx.fetch_all(query.where(model.amount.gt(99)), validate=validate),
+                await tx.fetch_all(query.where(model.amount.gt(99)), parse=parse),
                 [(None, None)],
             )

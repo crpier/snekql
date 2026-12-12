@@ -49,7 +49,8 @@ class User[S = Pending](Model[S]):
         auto_increment=True,
         default=PENDING_GENERATION,
     )
-    email: Col[str] = Text()
+    email: Col[str] = Text(nullable=False, unique=True)
+    status: Col[str] = Text(nullable=False, default="active")
 ```
 
 `Pending` is the default state for direct construction:
@@ -81,7 +82,8 @@ from snekql.sqlite import ReadType, Row
 class User[S = Pending](Model[S]):
     __row_type__: ClassVar[ReadType[User[Row]]]
     id: GenCol[int] = Integer(primary_key=True, default=PENDING_GENERATION)
-    email: Col[str] = Text()
+    email: Col[str] = Text(nullable=False, unique=True)
+    status: Col[str] = Text(nullable=False, default="active")
 
     def insert_payload(self: User[Pending]) -> dict[str, str]:
         return {"email": self.email}
@@ -97,8 +99,9 @@ tuple, or named result types. Runtime declaration checks validate the witness;
 the checker does not reject every malformed declaration.
 
 Direct construction is Pending-only, even when every generated field is supplied.
-`User[Row](...)` is rejected. Use `complete(User, id=7, email="ada@example.com")`
-for a logically validated Row snapshot without I/O. Supply all fields; defaults
+`User[Row](...)` is rejected. Use
+`complete(User, id=7, email="ada@example.com", status="active")` for a
+validated Row snapshot without I/O. Supply all fields; defaults
 are not filled, extra fields and generation markers are rejected. This validates
 logical values, not wire-encoded storage. Keyword names and domains are checked
 at runtime, not statically.
@@ -285,51 +288,25 @@ it does not ask Pydantic to generate a schema for a sentinel union.
 
 ### Nullability
 
-When `nullable=` is omitted, snekql derives nullability from the field
-annotation: `Col[str]` is `NOT NULL`, while `Col[str | None]` is nullable. An
-explicit `nullable=True` or `nullable=False` is cross-checked against the
-annotation, and contradictory declarations are rejected at class definition.
-
-Named aliases follow the same rule, including alias chains, `Annotated` wrappers
-and fixed-arity generic specialization:
+Ordinary SQL columns allow NULL unless `nullable=False`. Use a boolean, not
+`nullable=None`. Primary keys and identities retain non-null rules. Neither
+the annotation nor a default or factory sets physical nullability.
 
 ```python
-type OptionalInteger = int | None
-type Identity[T] = T
-
-value: Col[OptionalInteger] = Integer(default=None)
-other: Col[Identity[int | None]] = Integer(nullable=True)
+name: Col[str] = Text()  # required; SQL NULL fails a parsed read
+note: Col[str | None] = Text(nullable=False)  # required; SQL can reject None
+comment: Col[str | None] = Text(default=None)  # omittable; SQL NULL allowed
+source: Col[str] = Text(server_default="external")  # required in Python
 ```
 
-Inspection checks only field-level None membership. A `list[int | None]` is not
-itself nullable. The declared logical annotation and its validators/serializers
-stay intact; inspection never runs a validator on a synthetic None value.
-Generic arguments and defaults supply the nullability facts of type parameters.
-When unresolved references, field-level cycles, unsupported variadic parameters
-or inspection depth prevent a decision about an alias, nullability remains
-unknown. The existing unknown-result policy requires an explicit `nullable=`
-flag or raises `ModelDeclarationError`. Such a flag does not make an invalid
-logical type valid for subsequent Pydantic validation.
+The Python annotation controls the logical type, including through aliases
+and `Annotated`. An actual NULL from a present column must satisfy that
+contract. Query-induced absence is separate: a LEFT JOIN can add a missing
+side even for a NOT NULL column. See [models](models.md) for examples.
 
-Earlier versions could infer NOT NULL for an optional named alias. Corrected
-inference can expose nullability drift in an existing database. Review the
-scaffold, write an explicit migration when needed, then verify again. Neither
-model declaration nor verification alters existing tables. This change does not
-expand JSON wire-marker support or normalize catalog server defaults.
-
-```python
-required: Col[str] = Text()  # NOT NULL
-optional: Col[str | None] = Text(default=None)  # nullable and omittable
-explicit: Col[str | None] = Text(nullable=True)  # nullable but required
-
-bad: Col[str] = Text(nullable=True)  # rejected: type vs flag
-bad2: Col[str | None] = Text(nullable=False)  # rejected: type vs flag
-```
-
-If a field annotation cannot be resolved, snekql keeps the conservative physical
-default of `NOT NULL`. Hint resolution is per field, so one unresolved sibling
-does not suppress validation for the rest of the model. Primary-key annotations
-must always be non-optional.
+Neither `GenCol`, auto-increment nor a SQL default makes a Python argument
+optional. Use `default=PENDING_GENERATION` on a `GenCol` for omission from
+INSERT. Use a Python value or zero-argument factory for a concrete default.
 
 ## Query result shapes
 
@@ -350,7 +327,7 @@ await tx.fetch_all(select(User.email, User.status))
 matching row in the selected shape, and raises `NoResultError` when no row
 matches or `MultipleResultsError` when more than one does. Because absence is an
 error rather than a `None` return, a single-value result keeps the column read
-type — and a returned `None` there can only mean SQL `NULL`:
+type. A returned `None` is a value, not an absent row:
 
 ```python
 await tx.fetch_one(select(User.email))
@@ -362,8 +339,8 @@ await tx.fetch_one(select(User))
 
 `fetch_one_or_none(...)` is the **zero-or-one** variant: it returns the row or
 `None` when none matches, still raising `MultipleResultsError` on more than one.
-It is offered only for model, tuple, and join selects, where `None` can only
-mean a missing row:
+Use it for model, tuple, join or named results where `None` can only mean
+a missing row:
 
 ```python
 await tx.fetch_one_or_none(select(User))
@@ -403,15 +380,33 @@ async with tx.fetch_chunks(select(User.email, User.status), size=500) as stream:
 `snekql.mariadb`) for typed annotations only. Do not construct it directly;
 obtain one from `Transaction.fetch_chunks`.
 
-All Query Runtime reads validate and decode database values by default, so their
-return type preserves the selected logical shape. Passing `validate=False` is a
-raw escape hatch: constraints and some logical conversions are skipped, and the
-static result is therefore widened to `object` (`list[object]` for `fetch_all`,
-`ChunkStream[object]` for `fetch_chunks`). Narrow a raw result explicitly before
-using logical-type operations. The same rule applies to mutation `returning(...)`.
-MIN/MAX honor this policy, including in scalar subqueries and chunked reads.
-COUNT/SUM/AVG retain their numeric normalization under either policy; empty
-MIN/MAX/SUM/AVG results are `None`.
+### Parsed and unchecked types
+
+The shapes above use `parse="default"` (the default) or `parse="strict"`.
+Both apply Pydantic contracts; strictness changes accepted inputs, not the
+declared result type. For one result of type `T`, `parse="no"` skips value
+parsing and marks **the complete result** as `Unparsed[T]`:
+
+| Operation | Unchecked type |
+| --- | --- |
+| `fetch_one` or single INSERT RETURNING | `Unparsed[T]` |
+| `fetch_one_or_none` | `Unparsed[T] \| None` |
+| `fetch_all` or list-valued RETURNING | `list[Unparsed[T]]` |
+| `fetch_chunks` | `ChunkStream[Unparsed[T]]` |
+
+For example, `await tx.fetch_all(select(User.id, User.email), parse="no")`
+has type `list[Unparsed[tuple[int, str]]]`. A dynamic choice between parsed
+and unchecked modes gives alternatives for the whole call, not a list that
+mixes the two kinds of row. Use a literal mode for a precise return type.
+
+`Unparsed` is a static marker, not a runtime wrapper. Narrow or independently
+validate the driver representation before using it. A model result is a plain
+dict, not a model instance. See [result shapes](results.md) and [raw statements
+without a contract](raw-sql.md#consumption).
+
+Parsed aggregate results use the expression contract. COUNT is an integer;
+MIN/MAX/SUM/AVG can be `None` on empty input. Unchecked results keep the
+driver values, including for aggregates.
 
 ## Insert conflicts
 
@@ -465,7 +460,7 @@ class User[S = Pending](Model[S]):
         auto_increment=True,
         default=PENDING_GENERATION,
     )
-    email: Col[str] = Text()
+    email: Col[str] = Text(nullable=False, unique=True)
 
 
 class Order[S = Pending](Model[S]):
@@ -475,8 +470,8 @@ class Order[S = Pending](Model[S]):
         auto_increment=True,
         default=PENDING_GENERATION,
     )
-    user_id: FKCol[User, int] = ForeignKey(User.id)
-    note: Col[str] = Text()
+    user_id: FKCol[User, int] = ForeignKey(User.id, nullable=False)
+    note: Col[str] = Text(nullable=False)
 ```
 
 A join condition is built from an FK column against its target with
@@ -649,8 +644,8 @@ class Account[S = sqlite.Pending](sqlite.Model[S]):
 
 class Entry[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-    tenant_id: sqlite.Col[int] = sqlite.Integer()
-    account_id: sqlite.Col[int] = sqlite.Integer()
+    tenant_id: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    account_id: sqlite.Col[int] = sqlite.Integer(nullable=False)
     __foreign_keys__: ClassVar = [
         sqlite.ForeignKeyConstraint(
             tenant_id,
@@ -742,7 +737,7 @@ Predicates use the bounded CHECK grammar: local Integer/Boolean/ordinary Text
 comparisons, column comparisons, NULL tests, IN/NOT IN, BETWEEN, and AND/OR/NOT.
 Predicate columns need not be index members. Raw SQL, arithmetic, functions,
 subqueries, foreign owners, encoded JSON, and other storage domains are excluded.
-Literals use column codecs and safe DDL quoting. MariaDB rejects `where=`.
+Literals use the column contract and safe DDL quoting. MariaDB rejects `where=`.
 
 Unlike CHECK, a partial-index predicate excludes both false and NULL results.
 `unique=True` constrains only indexed rows. Inserts and updates can therefore
@@ -824,8 +819,8 @@ index-level collation. SQLite partial indexes use `where=` as described above.
 
 ### Literal server defaults
 
-Pass `LiteralDefault(value)` through `default=` to declare a SQL DEFAULT rather
-than a Python construction default. Both backend namespaces export the marker.
+Use `server_default` for SQL omission, independently of `default` or
+`default_factory` for Python omission.
 
 ```python
 from typing import ClassVar
@@ -835,43 +830,40 @@ from snekql import sqlite
 
 class Job[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Job[sqlite.Row]]]
-    attempts: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(0))
+    attempts: sqlite.Col[int] = sqlite.Integer(
+        nullable=False, default=1, server_default=0
+    )
     status: sqlite.GenCol[str] = sqlite.Text(
-        default=sqlite.LiteralDefault("pending"),
+        nullable=False,
+        default=sqlite.PENDING_GENERATION,
+        server_default="pending",
     )
 ```
 
-`Job()` holds `PENDING_GENERATION` for these fields. INSERT omits them and the
-database fills them. Fetch the row to obtain the generated values. Explicit
-values override the default; explicit `None` inserts SQL NULL on nullable columns,
-not the default. `default=0` remains a Python default and emits no SQL DEFAULT.
-`CurrentTimestamp` keeps its existing behavior.
+`Job()` has `attempts=1` and a pending `status`. INSERT binds the first and
+omits the second. A writer omitting both SQL columns gets 0 and `"pending"`.
+Explicit values override the defaults. A SQL default is a physical declaration;
+it does not run through application validators or serializers. A stored default
+can still fail the Python contract on a later read.
 
-The marker is frozen. Its supported values are exact Python `int`, `bool`, `str`,
-and `None`. Non-NULL values must match the column's logical type. The supported
-storage families are Integer, Boolean, Text, and MariaDB LongText. Logical integer
-and Boolean values use Integer or Boolean storage; logical strings use Text or
-LongText. SQLite Boolean values use Integer storage. NULL defaults require nullable non-primary-key columns
-in those families. Encoded JSON, temporal, Decimal, Real, and binary defaults are
-not included. There is no raw SQL or additional server-function interface.
+- SQLite `Integer()` takes an in-range integer or boolean (0 or 1), and
+  `Text()` takes a string, including pre-encoded JSON.
+- MariaDB `Integer()` takes an in-range integer, not a boolean. `Boolean()`
+  takes a boolean. `Text()` and `LongText()` take strings within capacity.
+  `Decimal(p, s)` takes a finite Python `Decimal` that fits exactly, without
+  rounding. `Json()` takes valid encoded JSON text, not a Python payload.
+  The SQL default is checked against storage, not the field's Pydantic type.
+- On eligible nullable non-key columns, `server_default=None` declares DEFAULT
+  NULL. Omitting `server_default` declares no default. Auto-increment columns
+  cannot have an explicit SQL default.
+- Use `server_default=sqlite.CurrentTimestamp` (or its MariaDB counterpart)
+  for a [supported UTC clock](temporal-contracts.md#database-clocks).
+  A string like `"CURRENT_TIMESTAMP"` is text, not an SQL expression.
 
-The model declaration validates values through the column's normal logical
-validation and codec, then snapshots their encoded values. Invalid values,
-integer overflow, invalid Unicode, and text exceeding a declared VARCHAR length
-fail before IO. A server default requires `GenCol` and cannot combine with
-`default_factory` or auto-increment. `LiteralDefault` is not an UPDATE assignment
-marker. For generated foreign-key members, use ordinary `GenCol` declarations
-plus table-level `ForeignKeyConstraint` declarations, not a new generated FK alias.
-
-Scaffold emits safely quoted literals. MariaDB text uses an explicit UTF-8 hex
-conversion, independent of backslash SQL modes. Apply the DDL through a reviewed
-migration; declaring a default does not backfill existing rows.
-
-Verification compares supported encoded literal values, preserving literal types.
-It accepts cosmetic parentheses and supported integer spellings, but does not
-infer SQL affinity coercions or evaluate expressions. Unsupported catalog
-expressions remain unchecked. MariaDB cannot distinguish implicit NULL from an
-explicit DEFAULT NULL clause; verification reports that limitation separately.
+Scaffolding renders supported literals for review. Apply DDL through an
+explicit migration. Verification does not run factories, scan data or prove
+that a default will parse. See
+[catalog limits](schema-drift.md#literal-default-verification).
 
 ### Named CHECK constraints
 
@@ -889,8 +881,8 @@ from snekql import sqlite
 
 class Account[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
-    balance: sqlite.Col[int] = sqlite.Integer()
-    ceiling: sqlite.Col[int] = sqlite.Integer()
+    balance: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    ceiling: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
     @classmethod
     def __checks__(cls) -> list[sqlite.CheckConstraint[Account[S]]]:
@@ -920,8 +912,8 @@ Supported predicates:
 - `&`, `|`, and `~` for AND, OR, and NOT.
 
 Names are required SQL identifiers, unique within the table. Literals must have
-the operand's logical type and fit its wire codec. snekql encodes and quotes DDL
-literals directly, never by replacing placeholders in query SQL. MariaDB text
+the operand's logical type and a supported SQL representation. snekql quotes
+DDL literals directly, never by replacing placeholders in query SQL. MariaDB text
 literals use explicit UTF-8 hex conversion to avoid SQL-mode-dependent escaping.
 There is no raw SQL, arithmetic, function, aggregate, subquery, or cross-table
 CHECK interface.
@@ -944,9 +936,9 @@ certified; see [schema drift](schema-drift.md#check-verification).
 
 ### Nullable foreign keys
 
-Nullability and omittability are separate. `nullable=True` permits SQL `NULL`
-and requires `T | None` in the annotation. Without a default, callers must still
-provide the field:
+Use `nullable=True` to state SQL NULL permission explicitly and `T | None`
+to allow Python `None`. Without a Python default, callers must still supply
+the field:
 
 ```python
 from typing import ClassVar
@@ -1101,7 +1093,7 @@ The accepted actions are `"CASCADE"`, `"RESTRICT"`, `"SET NULL"`, and
 
 ```python
 # Owned rows that are meaningless once the parent is gone:
-job_id: FKCol[Job, str] = ForeignKey(Job.id, on_delete="CASCADE")
+job_id: FKCol[Job, str] = ForeignKey(Job.id, nullable=False, on_delete="CASCADE")
 # Detach the child instead of deleting it (nullable but still required):
 owner_id: FKCol[User, int | None] = ForeignKey(
     User.id,
@@ -1170,7 +1162,9 @@ the type checker will not flag them ahead of time:
 A scalar subquery (`scalar(...)`), by contrast, **is** reflected in the types: it
 evaluates to SQL `NULL` on an empty/no-match result set, so its projected slot is
 typed `... | None` and decodes a no-match to `None` rather than raising, even over
-a `NOT NULL` inner column. A projection must start with a real column, aggregate,
+a `NOT NULL` inner column. SQL returns the same scalar NULL if the inner row
+exists but its value is NULL. Select the row directly when that distinction
+matters. A projection must start with a real column, aggregate,
 or dialect expression to establish its `FROM` scope; scalar subqueries may appear
 only in later slots.
 
@@ -1418,8 +1412,8 @@ catch-all, or a more specific subclass for targeted handling (see
 `snekql/errors.py`, but catch the names re-exported from the backend namespace.
 
 **Warning contract.** Advisory warnings are part of the same public surface: the
-`SnekqlWarning` hierarchy (`LexicalDecimalWarning` and `LexicalDurationWarning`) is re-exported
-from each namespace so applications can filter by category. See
+`SnekqlWarning` hierarchy is re-exported from each namespace so applications
+can filter by category. See
 [error-handling.md](error-handling.md#warnings).
 
 The [1.0 compatibility policy](compatibility.md) treats typing-only regressions
@@ -1447,9 +1441,10 @@ uv run ty check examples/typed_queries.py tests/test_public_typing.py
 ## Arithmetic expression types
 
 Native numeric `.add`, `.sub`, and `.mul` operations retain their query-source
-owner and result domain. SQL nullability follows both operands, including nested
-expressions. Executable reads retain `ReadQuery[Scope, Result]`; writes retain
-`Write[Result]`. Use `ready` for result-only closed read helpers.
+owner and result domain. Optional value types propagate through nested
+expressions independently of the schema's SQL NULL permissions. Executable
+reads retain `ReadQuery[Scope, Result]`; writes retain `Write[Result]`. Use
+`ready` for result-only closed read helpers.
 
 | Operands | Result |
 | --- | --- |
@@ -1476,10 +1471,10 @@ The compiler also rejects reads of other columns assigned by the same UPDATE.
 The type system does not track those statement-wide dependencies. These checks
 traverse nested arithmetic as well as direct column reads.
 
-Literal `.to(...)` validation remains unchanged. Computed values are evaluated
+Literal `.to(...)` uses the column contract. Computed values are evaluated
 by the database, so the expression's numeric result contract does not promise
 that every Python validator attached to the target column will pass. See the
-README's arithmetic section for overflow and storage constraints.
+[arithmetic guide](expressions.md) for overflow and storage constraints.
 
 
 ## COALESCE and text function types
@@ -1541,9 +1536,9 @@ is reusable across backends.
 Python typing cannot check arbitrary keyword bindings against a Pydantic
 class's declared fields. Result objects are statically typed; binding labels,
 source ownership, known logical domains, and left-join nullability are runtime
-construction checks. Constraints and domains that cannot be inferred safely are
-validated after decoding each row. No expression is treated as a caller-asserted
-result type, and `validate=False` does not bypass this final validation.
+construction checks. On parsed reads, Pydantic validates source values and then
+the named model from those Python values. With `parse="no"` both steps are
+skipped, but structural checks still apply.
 
 LEFT JOIN fields need optional result annotations even if their source column
 is NOT NULL. Named row objects support `fetch_one_or_none`, including a one-field

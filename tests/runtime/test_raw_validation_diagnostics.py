@@ -6,7 +6,7 @@ from dataclasses import make_dataclass
 from io import StringIO
 from threading import Event
 from traceback import format_exception
-from typing import Annotated
+from typing import Annotated, ClassVar
 from warnings import catch_warnings, simplefilter, warn
 
 from pydantic import BeforeValidator, GetCoreSchemaHandler, PlainValidator, with_config
@@ -46,7 +46,7 @@ async def validator_exceptions_have_safe_rendering(
 
     statement = case.namespace.raw(
         "SELECT 'input_secret' AS column_secret",
-        validate=Annotated[object, PlainValidator(reject)],
+        result=Annotated[object, PlainValidator(reject)],
     )
     captured = StringIO()
     handler = logging.StreamHandler(captured)
@@ -54,7 +54,7 @@ async def validator_exceptions_have_safe_rendering(
     logger.addHandler(handler)
     try:
         async with case.database.transaction() as transaction:
-            with assert_raises(case.namespace.RawResultValidationError) as raised:
+            with assert_raises(case.namespace.ResultValidationError) as raised:
                 await transaction.fetch_one(statement)
         error = raised.exception
         rendered = (
@@ -106,12 +106,13 @@ async def input_derived_location_segments_are_redacted(
 
     statement = case.namespace.raw(
         "SELECT 1 AS amount",
-        validate=Annotated[dict[object, int], BeforeValidator(nested_input)],
+        result=Annotated[dict[object, int], BeforeValidator(nested_input)],
     )
     async with case.database.transaction() as transaction:
-        with assert_raises(case.namespace.RawResultValidationError) as raised:
+        with assert_raises(case.namespace.ResultValidationError) as raised:
             await transaction.fetch_one(statement)
 
+    assert_eq(raised.exception.path, ())
     assert_eq(
         [(item.location, item.code) for item in raised.exception.details],
         [(("<redacted>",), "int_parsing")],
@@ -133,7 +134,7 @@ def construction_failure_hides_contract_exception() -> None:
             raise error
 
     with assert_raises(sqlite.QueryConstructionError) as raised:
-        sqlite.raw("SQL", validate=Contract)
+        sqlite.raw("SQL", result=Contract)
 
     rendered = "".join(format_exception(raised.exception))
     assert_eq("construction_secret" in rendered, False)
@@ -160,7 +161,7 @@ async def validator_control_flow_is_not_wrapped(kind: str, method: str) -> None:
         raise exception
 
     statement = sqlite.raw(
-        "SELECT 1 AS amount", validate=Annotated[object, PlainValidator(interrupt)]
+        "SELECT 1 AS amount", result=Annotated[object, PlainValidator(interrupt)]
     )
     with assert_raises(exception):
         async with case.database.transaction() as transaction:
@@ -184,7 +185,7 @@ def schema_warnings_do_not_render_contract_objects() -> None:
     )
     with catch_warnings(record=True) as captured:
         simplefilter("always")
-        sqlite.raw("SELECT 1 AS amount", validate=contract)
+        sqlite.raw("SELECT 1 AS amount", result=contract)
 
     assert_eq(any("contract_secret" in str(event.message) for event in captured), False)
 
@@ -212,7 +213,7 @@ async def schema_warning_capture_does_not_affect_another_context() -> None:
     with catch_warnings(record=True) as captured:
         simplefilter("always")
         construction = asyncio.create_task(
-            asyncio.to_thread(sqlite.raw, "SELECT 1", validate=Contract)
+            asyncio.to_thread(sqlite.raw, "SELECT 1", result=Contract)
         )
         try:
             assert_eq(await asyncio.to_thread(entered.wait, 5), True)
@@ -242,13 +243,23 @@ async def validation_detail_formatting_cannot_emit_warnings() -> None:
             code, "invalid {context}", {"context": ContextValue()}
         )
 
-    statement = sqlite.raw(
-        "SELECT 1", validate=Annotated[object, PlainValidator(reject)]
-    )
+    type Secret = Annotated[int, BeforeValidator(reject)]
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        secret: sqlite.Col[Secret] = sqlite.Integer()
+
+    statement = sqlite.raw("SELECT 1", result=Annotated[object, PlainValidator(reject)])
     with catch_warnings(record=True) as captured:
         simplefilter("always")
         async with case.database.transaction() as transaction:
-            with assert_raises(sqlite.RawResultValidationError):
+            with assert_raises(sqlite.ResultValidationError):
                 await transaction.fetch_one(statement)
+            await transaction.execute(sqlite.raw("CREATE TABLE entry (secret INTEGER)"))
+            await transaction.execute(sqlite.raw("INSERT INTO entry VALUES (1)"))
+            with assert_raises(sqlite.ResultValidationError):
+                await transaction.fetch_one(sqlite.select(Entry))
+            with assert_raises(sqlite.ResultValidationError):
+                await transaction.fetch_one(sqlite.select(Entry.secret))
 
     assert_eq(captured, [])

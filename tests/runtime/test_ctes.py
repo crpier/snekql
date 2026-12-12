@@ -142,7 +142,7 @@ async def cte_scalar_preserves_disabled_column_validation() -> None:
 
     async with database.transaction() as transaction:
         wire_value = await transaction.fetch_one(
-            sqlite.select(documents.column(key)), validate=False
+            sqlite.select(documents.column(key)), parse="no"
         )
 
     assert_eq(wire_value, str(UUID(int=1)))
@@ -630,7 +630,7 @@ async def cte_extrema_respect_disabled_source_validation() -> None:
 
     async with database.transaction() as transaction:
         values = await transaction.fetch_one(
-            sqlite.select(column.min(), column.max()), validate=False
+            sqlite.select(column.min(), column.max()), parse="no"
         )
 
     assert_eq(values, (str(UUID(int=1)), str(UUID(int=1))))

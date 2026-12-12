@@ -2,12 +2,13 @@
 
 from collections.abc import Callable
 from decimal import Decimal
-from typing import Any, ClassVar, assert_type
+from typing import TYPE_CHECKING, Any, ClassVar, assert_type
 
 from pydantic import Json
 from snektest import (
     Param,
     assert_eq,
+    assert_in,
     assert_is,
     assert_raises,
     assert_true,
@@ -75,7 +76,7 @@ def mariadb_complete_preserves_logical_values() -> None:
     class Product[State = mariadb.Pending](mariadb.Model[State]):
         __row_type__: ClassVar[mariadb.ReadType[Product[mariadb.Row]]]
         price: mariadb.Col[Decimal] = mariadb.Decimal(precision=12, scale=2)
-        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     product = mariadb.complete(Product, price=Decimal("12.50"), payload={"answer": 42})
 
@@ -122,11 +123,61 @@ def declared_row_type_cannot_bypass_constructor_guard() -> None:
 
 @test(mark="fast")
 def missing_row_declaration_is_rejected() -> None:
-    """There is no inherited Any result when a declaration omits its Row type."""
-    with assert_raises(sqlite.ModelDeclarationError):
+    """A missing witness suggests the concrete declaration inside the model body."""
+    with assert_raises(sqlite.ModelDeclarationError) as sqlite_error:
 
         class Missing[State = sqlite.Pending](sqlite.Model[State]):
             email: sqlite.Col[str] = sqlite.Text()
+
+    with assert_raises(mariadb.ModelDeclarationError) as mariadb_error:
+
+        class Product[State = mariadb.Pending](mariadb.Model[State]):
+            units: mariadb.Col[int] = mariadb.Integer()
+
+    assert_in(
+        "__row_type__: ClassVar[sqlite.ReadType[Missing[sqlite.Row]]]",
+        str(sqlite_error.exception),
+    )
+    assert_in(
+        "__row_type__: ClassVar[mariadb.ReadType[Product[mariadb.Row]]]",
+        str(mariadb_error.exception),
+    )
+
+
+@test(mark="fast")
+def non_read_type_row_declaration_is_rejected() -> None:
+    """The correction includes the required ReadType wrapper."""
+
+    with assert_raises(mariadb.ModelDeclarationError) as error:
+
+        class Unwrapped[State = mariadb.Pending](mariadb.Model[State]):
+            __row_type__: ClassVar[Unwrapped[mariadb.Row]]
+            units: mariadb.Col[int] = mariadb.Integer()
+
+    assert_in("requires a ReadType annotation", str(error.exception))
+    assert_in(
+        "__row_type__: ClassVar[mariadb.ReadType[Unwrapped[mariadb.Row]]]",
+        str(error.exception),
+    )
+
+
+@test(mark="fast")
+def unresolved_row_declaration_is_rejected() -> None:
+    """An unresolved annotation points at the witness, not a model column."""
+
+    if TYPE_CHECKING:
+        type Unavailable[S] = sqlite.Model[S]
+
+    with assert_raises(sqlite.ModelDeclarationError) as error:
+
+        class Item[State = sqlite.Pending](sqlite.Model[State]):
+            __row_type__: ClassVar[sqlite.ReadType[Unavailable[sqlite.Row]]]
+            units: sqlite.Col[int] = sqlite.Integer()
+
+    assert_in(
+        "__row_type__: ClassVar[sqlite.ReadType[Item[sqlite.Row]]]",
+        str(error.exception),
+    )
 
 
 @test(mark="fast")
@@ -137,11 +188,17 @@ def unrelated_row_declaration_is_rejected() -> None:
         __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
         email: sqlite.Col[str] = sqlite.Text()
 
-    with assert_raises(sqlite.ModelDeclarationError):
+    with assert_raises(sqlite.ModelDeclarationError) as error:
 
         class Wrong[State = sqlite.Pending](sqlite.Model[State]):
             __row_type__: ClassVar[sqlite.ReadType[Account[sqlite.Row]]]
             email: sqlite.Col[str] = sqlite.Text()
+
+    assert_in("must name this model's Row specialization", str(error.exception))
+    assert_in(
+        "__row_type__: ClassVar[sqlite.ReadType[Wrong[sqlite.Row]]]",
+        str(error.exception),
+    )
 
 
 @test(
@@ -262,7 +319,7 @@ async def mariadb_select_materializes_the_declared_row() -> None:
             primary_key=True, auto_increment=True, default=mariadb.PENDING_GENERATION
         )
         price: mariadb.Col[Decimal] = mariadb.Decimal(precision=12, scale=2)
-        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     async with await initialized_database(
         server.config(), models=[Product]
@@ -309,11 +366,11 @@ def sqlite_freezing_leaves_nested_json_mutable(
 def mariadb_freezing_leaves_nested_json_mutable(
     state: str,
 ) -> None:
-    """MariaDB JsonCol has the same shallow freezing contract."""
+    """A MariaDB JSON field has the same shallow freezing contract."""
 
     class Account[State = mariadb.Pending](mariadb.Model[State]):
         __row_type__: ClassVar[mariadb.ReadType[Account[mariadb.Row]]]
-        counters: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        counters: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     account = (
         mariadb.complete(Account, counters={"visits": 1})

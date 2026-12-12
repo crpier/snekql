@@ -1,12 +1,12 @@
 """One projected SQL field can decode to a collection or a named contract."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator
 from snektest import Param, assert_eq, assert_is, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
-from snekql.errors import FrozenModelError, ModelValidationError
+from snekql.errors import FrozenModelError, ResultValidationError
 from tests.helpers import initialized_database
 from tests.runtime.test_joined_row_shape import Anchor, Payload
 from tests.runtime.test_named_codecs import (
@@ -105,22 +105,29 @@ async def one_field_retains_hooks_nulls_errors_and_whole_model_shape(mode: str) 
             RejectPolicy, value=PolicyReading.value
         )
 
-        async def read(query: Any, *, validate: bool) -> list[Any]:
+        async def read(
+            query: Any, *, parse: Literal["default", "strict", "no"]
+        ) -> list[Any]:
             if mode == "buffered":
-                return list(await tx.fetch_all(query, validate=validate))
-            async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                return list(await tx.fetch_all(query, parse=parse))
+            async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                 return [row async for chunk in chunks for row in chunk]
 
-        for validate in (False, True, False):
-            assert_eq(await read(scalar, validate=validate), [107 if validate else 207])
-            rows = await read(named, validate=validate)
-            assert_eq([row.value for row in rows], [1107 if validate else 1207, None])
-            with assert_raises(ModelValidationError):
-                await read(rejected, validate=validate)
-            assert_eq(
-                await read(sqlite.select(Payload.value), validate=validate), [None]
-            )
-            models = await read(sqlite.select(PolicyReading), validate=validate)
+        for parse in ("no", "default", "no"):
+            assert_eq(await read(scalar, parse=parse), [107 if parse != "no" else 7])
+            rows = await read(named, parse=parse)
+            assert_eq(await read(sqlite.select(Payload.value), parse=parse), [None])
+            models = await read(sqlite.select(PolicyReading), parse=parse)
+            if parse == "no":
+                assert_eq(rows, [{"value": 7}, {"value": None}])
+                assert_eq(await read(rejected, parse=parse), [{"value": 7}])
+                assert_is(type(models[0]), dict)
+                assert_eq(models, [{"value": 7}])
+                continue
+            assert_eq([row.value for row in rows], [1107, None])
+            with assert_raises(ResultValidationError):
+                await read(rejected, parse=parse)
+
             assert_is(type(models[0]), PolicyReading)
             assert_eq(models[0].value, 7)
             with assert_raises(FrozenModelError):

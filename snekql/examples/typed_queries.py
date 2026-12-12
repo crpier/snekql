@@ -28,10 +28,12 @@ class Account[S = Pending](sqlite.Model[S]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text()
-    status: sqlite.Col[str] = sqlite.Text(default="active")
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
+    status: sqlite.Col[str] = sqlite.Text(nullable=False, default="active")
     created_at: sqlite.GenCol[sqlite.UtcDatetime] = sqlite.Text(
-        default=sqlite.CurrentTimestamp,
+        nullable=False,
+        default=sqlite.PENDING_GENERATION,
+        server_default=sqlite.CurrentTimestamp,
     )
 
     def insert_payload(self: Account[Pending]) -> dict[str, str]:
@@ -76,7 +78,11 @@ if TYPE_CHECKING:
             list[Account[Row]],
         )
         _ = assert_type(
-            await transaction.fetch_all(select(Account.email)),
+            await transaction.fetch_all(select(Account), parse="no"),
+            list[sqlite.Unparsed[Account[Row]]],
+        )
+        _ = assert_type(
+            await transaction.fetch_all(select(Account.email), parse="strict"),
             list[str],
         )
         _ = assert_type(

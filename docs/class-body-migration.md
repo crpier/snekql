@@ -26,12 +26,11 @@ class User[State = sqlite.Pending](sqlite.Model[State]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text()
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
 ```
 
-Keep existing storage constructors, `Col`, `GenCol`, `FKCol`, MariaDB `JsonCol`,
-constraints, indexes, and codecs. This syntax change does not require changing
-stored data or rewriting committed migration SQL.
+Choose [storage and serialization](storage.md) explicitly and match the
+live schema's nullability and SQL defaults. Do not rewrite committed migration SQL.
 
 The witness names this same model in Row state. It supplies whole-model SELECT,
 RETURNING, and `complete` results. Scalar, tuple, and named projection results are

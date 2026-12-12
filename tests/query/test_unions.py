@@ -57,6 +57,20 @@ class OptionalRow(BaseModel):
 
 
 @test(mark="fast")
+def union_cannot_let_an_empty_extremum_hide_bad_source_values() -> None:
+    """The left decoder accepts SQL NULL, while the right decoder must reject it."""
+
+    class Legacy[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Legacy[sqlite.Row]]]
+        code: sqlite.Col[int] = sqlite.Integer()
+
+    left = sqlite.select(Legacy).project(OptionalRow, event_id=Legacy.code.min())
+    right = sqlite.select(Legacy).project(OptionalRow, event_id=Legacy.code)
+    with assert_raises(sqlite.QueryConstructionError):
+        left.union_all(right)
+
+
+@test(mark="fast")
 def nullable_left_contract_accepts_nonnullable_right() -> None:
     """A compatible required source fits the left token's optional contract."""
     left = sqlite.select(NullableEvent).project(

@@ -11,12 +11,12 @@ class User[S = Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[User[Row]]]
 
-    id: User.GenCol[int] = mariadb.Integer(
+    id: mariadb.GenCol[int] = mariadb.Integer(
         primary_key=True,
         auto_increment=True,
         default=mariadb.PENDING_GENERATION,
     )
-    email: User.Col[str] = mariadb.Text(unique=True)
+    email: mariadb.Col[str] = mariadb.Text(nullable=False, unique=True)
 
 
 MIGRATIONS = {

@@ -3,6 +3,7 @@
 from dataclasses import FrozenInstanceError
 from typing import ClassVar
 
+from pydantic import Json
 from snektest import Param, assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
@@ -17,7 +18,7 @@ async def matching_column_exposes_a_matched_fact() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -44,7 +45,7 @@ async def column_properties_report_independent_statuses() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text(collation="NOCASE")
+        value: sqlite.Col[str] = sqlite.Text(collation="NOCASE", nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -80,7 +81,7 @@ async def index_properties_report_independent_statuses() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
         __indexes__: ClassVar = [sqlite.Index(value, name="fact_index", unique=True)]
 
     async with await sqlite.Database.initialize(
@@ -134,7 +135,7 @@ async def storage_options_are_compared_facts() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -172,7 +173,7 @@ async def scalar_foreign_key_relationships_have_facts(action: str) -> None:
         __row_type__: ClassVar[sqlite.ReadType[Child[sqlite.Row]]]
         __tablename__ = "fact_child"
         parent_id: sqlite.FKCol[Parent, int] = sqlite.ForeignKey(
-            Parent.id, on_delete="RESTRICT"
+            Parent.id, nullable=False, on_delete="RESTRICT"
         )
 
     constraint = (
@@ -211,7 +212,7 @@ async def unchecked_limits_do_not_claim_catalog_presence(check: str) -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -246,7 +247,7 @@ async def mariadb_json_backing_collation_is_unchecked() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "fact_entry"
-        payload: mariadb.Col[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json(nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -282,7 +283,7 @@ async def mariadb_index_facts_do_not_certify_uninspected_partial_flags() -> None
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "fact_entry"
-        value: mariadb.Col[str] = mariadb.Text()
+        value: mariadb.Col[str] = mariadb.Text(nullable=False)
         __indexes__: ClassVar = [mariadb.Index(value, name="fact_index")]
 
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -312,7 +313,7 @@ async def strict_errors_preserve_the_same_facts_as_warn_results() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     class Missing[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Missing[sqlite.Row]]]
@@ -369,7 +370,7 @@ async def missing_indexes_have_no_matched_property_facts() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
         __indexes__: ClassVar = [sqlite.Index(value, name="expected_index")]
 
     async with await sqlite.Database.initialize(
@@ -403,8 +404,8 @@ async def sqlite_undeclared_unique_constraints_are_index_drift() -> None:
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
         id: sqlite.Col[str] = sqlite.Text(primary_key=True)
-        label: sqlite.Col[str] = sqlite.Text()
-        code: sqlite.Col[int] = sqlite.Integer()
+        label: sqlite.Col[str] = sqlite.Text(nullable=False)
+        code: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -476,13 +477,17 @@ async def scalar_relationship_matches_do_not_certify_composite_grouping() -> Non
         __row_type__: ClassVar[sqlite.ReadType[Parent[sqlite.Row]]]
         __tablename__ = "fact_parent"
         first: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-        second: sqlite.Col[int] = sqlite.Integer(unique=True)
+        second: sqlite.Col[int] = sqlite.Integer(unique=True, nullable=False)
 
     class Child[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Child[sqlite.Row]]]
         __tablename__ = "fact_child"
-        first: sqlite.FKCol[Parent, int] = sqlite.ForeignKey(Parent.first)
-        second: sqlite.FKCol[Parent, int] = sqlite.ForeignKey(Parent.second)
+        first: sqlite.FKCol[Parent, int] = sqlite.ForeignKey(
+            Parent.first, nullable=False
+        )
+        second: sqlite.FKCol[Parent, int] = sqlite.ForeignKey(
+            Parent.second, nullable=False
+        )
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -518,7 +523,7 @@ async def maria_json_type_drift_is_not_overwritten_by_a_limitation() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "fact_entry"
-        payload: mariadb.Col[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json(nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -545,9 +550,11 @@ async def mariadb_facts_include_native_metadata() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "fact_entry"
-        amount: mariadb.Col[int] = mariadb.Integer()
-        at: mariadb.Col[UtcDatetime] = mariadb.DateTime()
-        name: mariadb.Col[str] = mariadb.Text(length=80, collation="utf8mb4_unicode_ci")
+        amount: mariadb.Col[int] = mariadb.Integer(nullable=False)
+        at: mariadb.Col[UtcDatetime] = mariadb.DateTime(nullable=False)
+        name: mariadb.Col[str] = mariadb.Text(
+            length=80, collation="utf8mb4_unicode_ci", nullable=False
+        )
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -609,7 +616,7 @@ async def empty_foreign_key_comparison_reports_only_scalar_absence() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         __tablename__ = "fact_entry"
-        value: sqlite.Col[str] = sqlite.Text()
+        value: sqlite.Col[str] = sqlite.Text(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -637,7 +644,7 @@ async def mariadb_strict_errors_preserve_the_same_facts_as_warn_results() -> Non
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "fact_entry"
-        value: mariadb.Col[str] = mariadb.Text()
+        value: mariadb.Col[str] = mariadb.Text(nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -665,7 +672,9 @@ async def ignored_supporting_indexes_are_a_reported_limit() -> None:
     class Child[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Child[mariadb.Row]]]
         __tablename__ = "fact_child"
-        parent_id: mariadb.FKCol[Parent, int] = mariadb.ForeignKey(Parent.id)
+        parent_id: mariadb.FKCol[Parent, int] = mariadb.ForeignKey(
+            Parent.id, nullable=False
+        )
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(

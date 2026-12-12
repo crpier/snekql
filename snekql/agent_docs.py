@@ -34,7 +34,7 @@ class User[State = sqlite.Pending](sqlite.Model[State]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text()
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 MIGRATIONS = {

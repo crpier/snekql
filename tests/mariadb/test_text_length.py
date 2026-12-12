@@ -115,7 +115,7 @@ async def verify_hand_created_varchar(length: int) -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "length_entry"
-        label: mariadb.Col[str] = mariadb.Text(length=80)
+        label: mariadb.Col[str] = mariadb.Text(length=80, nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -138,7 +138,7 @@ async def capacity_counts_characters_without_truncation() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "length_entry"
-        label: mariadb.Col[str] = mariadb.Text(length=2)
+        label: mariadb.Col[str] = mariadb.Text(length=2, nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -169,7 +169,9 @@ async def foreign_key_capacity_verifies_against_existing_tables() -> None:
     class Child[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Child[mariadb.Row]]]
         __tablename__ = "length_child"
-        code: mariadb.FKCol[Parent, str] = mariadb.ForeignKey(Parent.code)
+        code: mariadb.FKCol[Parent, str] = mariadb.ForeignKey(
+            Parent.code, nullable=False
+        )
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(
@@ -209,7 +211,7 @@ async def composite_keys_and_indexes_keep_declared_lengths() -> None:
         __tablename__ = "length_entry"
         tenant: mariadb.Col[str] = mariadb.Text(length=16, primary_key=True)
         code: mariadb.Col[str] = mariadb.Text(length=40, primary_key=True)
-        label: mariadb.Col[str] = mariadb.Text(length=80)
+        label: mariadb.Col[str] = mariadb.Text(length=80, nullable=False)
         __indexes__: ClassVar[list[mariadb.Index[Any]]] = [
             mariadb.Index(tenant, label, name="ix_length_lookup")
         ]
@@ -232,7 +234,7 @@ async def larger_capacity_round_trips_beyond_legacy_codec_limit() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         __tablename__ = "length_entry"
-        label: mariadb.Col[str] = mariadb.Text(length=512)
+        label: mariadb.Col[str] = mariadb.Text(length=512, nullable=False)
 
     async with await mariadb.Database.initialize(server.config()) as database:
         await database.migrate(

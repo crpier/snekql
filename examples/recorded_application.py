@@ -11,7 +11,7 @@ class SQLiteAccount[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[SQLiteAccount[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    role: sqlite.Col[str] = sqlite.Text()
+    role: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 async def use_sqlite(config: sqlite.Config) -> list[tuple[int, str]]:
@@ -33,7 +33,7 @@ class MariaDBAccount[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[mariadb.ReadType[MariaDBAccount[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    role: mariadb.Col[str] = mariadb.Text()
+    role: mariadb.Col[str] = mariadb.Text(nullable=False)
 
 
 async def use_mariadb(config: mariadb.Config) -> list[tuple[int, str]]:

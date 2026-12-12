@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, ClassVar, cast
 
+from pydantic import Json
 from snektest import (
     assert_eq,
     assert_raises,
@@ -424,7 +425,9 @@ async def mariadb_supported_server_default_drift_is_reported() -> None:
 
         __tablename__ = "issue253_server_default"
         created_at: Event.GenCol[UtcDatetime] = mariadb.DateTime(
-            default=mariadb.CurrentTimestamp
+            nullable=False,
+            default=mariadb.PENDING_GENERATION,
+            server_default=mariadb.CurrentTimestamp,
         )
 
     _ = await server.run_sql(
@@ -456,7 +459,9 @@ async def mariadb_supported_server_default_is_normalized() -> None:
 
         __tablename__ = "issue253_normalized_default"
         created_at: Event.GenCol[UtcDatetime] = mariadb.DateTime(
-            default=mariadb.CurrentTimestamp
+            nullable=False,
+            default=mariadb.PENDING_GENERATION,
+            server_default=mariadb.CurrentTimestamp,
         )
 
     _ = await server.run_sql(
@@ -737,7 +742,7 @@ async def mariadb_json_longtext_alias_verifies_clean() -> None:
             auto_increment=True,
             default=PENDING_GENERATION,
         )
-        payload: Doc.JsonCol[dict[str, object]] = mariadb.Json(nullable=False)
+        payload: Doc.JsonCol[Json[dict[str, object]]] = mariadb.Json(nullable=False)
 
     # The migration author writes the JSON alias; MariaDB implements it as
     # LONGTEXT with a json_valid CHECK (the CHECK is invisible to verification)

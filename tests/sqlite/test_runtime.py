@@ -22,11 +22,11 @@ from snekql.sqlite import (
     DatabaseRuntimeError,
     Integer,
     Model,
-    ModelValidationError,
     Pending,
     PoolTimeoutError,
     QueryConstructionError,
     ReadType,
+    ResultValidationError,
     Row,
     Text,
     insert,
@@ -223,7 +223,7 @@ async def statement_timeout_discards_a_locked_sqlite_connection() -> None:
 
 @test(mark="medium")
 async def fetch_validates_logical_types_and_can_skip_validation() -> None:
-    """fetch_all validates rows by default and skips checks when validate=False."""
+    """fetch_all validates rows by default and skips checks when parse="no"."""
 
     database = await initialized_database(
         database=":memory:",
@@ -234,16 +234,16 @@ async def fetch_validates_logical_types_and_can_skip_validation() -> None:
             # Raw SQL seeds invalid storage to exercise read-side validation.
             await tx.execute(raw("INSERT INTO runtime_receipt (amount) VALUES (-5)"))
 
-            with assert_raises(ModelValidationError):
+            with assert_raises(ResultValidationError):
                 _ = await tx.fetch_all(select(RuntimeReceipt))
 
-            rows = await tx.fetch_all(select(RuntimeReceipt), validate=False)
+            rows = await tx.fetch_all(select(RuntimeReceipt), parse="no")
     finally:
         await database.close()
 
     assert_eq(len(rows), 1)
-    assert isinstance(rows[0], RuntimeReceipt)
-    assert_eq(rows[0].amount, -5)
+    assert isinstance(rows[0], dict)
+    assert_eq(rows[0], {"id": 1, "amount": -5})
 
 
 @test(mark="medium")

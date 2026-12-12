@@ -56,9 +56,21 @@ Use column methods rather than Python comparison operators:
 | Greater / less than | `.gt(value)` / `.lt(value)` |
 | Inclusive bounds | `.gte(value)` / `.lte(value)` |
 | Within a range | `.between(low, high)` |
-| In a set | `.in_(values)` |
+| In a set (positional values) | `.in_(first, *rest)` |
+| In a set (one collection) | `.in_values(values)` |
 | Text pattern | `.like(pattern)` |
 | SQL NULL | `.is_null()` |
+
+Comparison bounds and membership values use the operand's Pydantic contract
+and the same serialization as writes. A field constraint can therefore reject
+a filter value. Use `.is_null()` to test for SQL NULL, not `.eq(None)`.
+
+Use `User.id.in_(1, 2)` for one or more positional values, or
+`User.id.in_values(ids)` when you already have a list, tuple, set, or frozenset.
+Both bind each value as a parameter. An empty collection passed to `in_values`
+is false, even on a NULL column: in an OR it leaves the other condition, and in
+an AND it prevents any match. A write filtered only by `in_values([])` changes
+no rows. `not_in(first, *rest)` still requires at least one positional value.
 
 Combine conditions with `&`, `|`, and `~`, not Python's `and`, `or`, or `not`:
 
@@ -88,6 +100,10 @@ maybe_user = await tx.fetch_one_or_none(
 - `fetch_one` requires exactly one row. It raises `NoResultError` for zero and
   `MultipleResultsError` for more than one.
 - `fetch_one_or_none` allows zero or one whole row. More than one is still an error.
+
+Choose [how to parse results](results.md#choose-how-to-parse-a-result) on each
+fetch. Cardinality is checked before parsing a single row; a bad row is never
+skipped to find a valid one.
 
 Cardinality applies to the result after SQL filtering, limits, and offsets.
 `fetch_one(query)` detects multiple results; `fetch_one(query.limit(1))` deliberately

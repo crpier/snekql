@@ -237,7 +237,13 @@ async def _waiting_update(config: mariadb.Config) -> dict[str, Any]:
                 async with app.transaction() as tx:
                     rows = await tx.fetch_all(
                         mariadb.raw(
-                            "SELECT trx_mysql_thread_id AS id,trx_rows_modified AS modified FROM information_schema.INNODB_TRX WHERE trx_state='LOCK WAIT' AND trx_query LIKE 'UPDATE%accounts%'"
+                            # INNODB_TRX can still describe the previous test's
+                            # disconnected session. Require a live UPDATE too.
+                            "SELECT t.trx_mysql_thread_id AS id, t.trx_rows_modified AS modified "
+                            "FROM information_schema.INNODB_TRX AS t "
+                            "JOIN information_schema.PROCESSLIST AS p ON p.ID=t.trx_mysql_thread_id "
+                            "WHERE t.trx_state='LOCK WAIT' AND t.trx_query LIKE 'UPDATE%accounts%' "
+                            "AND p.INFO LIKE 'UPDATE%accounts%'"
                         )
                     )
                 if rows:

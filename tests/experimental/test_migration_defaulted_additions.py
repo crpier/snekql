@@ -29,7 +29,7 @@ class Added[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Added[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     value: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(7)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=7
     )
 
 
@@ -92,7 +92,7 @@ class NativeAdded[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[NativeAdded[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     value: mariadb.GenCol[int | None] = mariadb.Integer(
-        nullable=True, default=mariadb.LiteralDefault(7)
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default=7
     )
 
 
@@ -145,7 +145,9 @@ class Required[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[sqlite.ReadType[Required[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
 
 
 class NativeRequired[S = mariadb.Pending](mariadb.Model[S]):
@@ -154,7 +156,9 @@ class NativeRequired[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeRequired[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
 
 
 @test(
@@ -340,13 +344,17 @@ class Mixed[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[Mixed[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     text: sqlite.GenCol[str | None] = sqlite.Text(
-        nullable=True, default=sqlite.LiteralDefault("DEFAULT '\\ \0é")
+        nullable=True,
+        default=sqlite.PENDING_GENERATION,
+        server_default="DEFAULT '\\ \0é",
     )
     empty: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(None)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=None
     )
     clock: sqlite.GenCol[sqlite.UtcDatetime | None] = sqlite.Text(
-        nullable=True, default=sqlite.CurrentTimestamp
+        nullable=True,
+        default=sqlite.PENDING_GENERATION,
+        server_default=sqlite.CurrentTimestamp,
     )
 
 
@@ -357,13 +365,17 @@ class NativeMixed[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[NativeMixed[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     text: mariadb.GenCol[str | None] = mariadb.Text(
-        nullable=True, default=mariadb.LiteralDefault("DEFAULT '\\ \0é")
+        nullable=True,
+        default=mariadb.PENDING_GENERATION,
+        server_default="DEFAULT '\\ \0é",
     )
     empty: mariadb.GenCol[int | None] = mariadb.Integer(
-        nullable=True, default=mariadb.LiteralDefault(None)
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default=None
     )
     clock: mariadb.GenCol[mariadb.UtcDatetime | None] = mariadb.DateTime(
-        nullable=True, default=mariadb.CurrentTimestamp
+        nullable=True,
+        default=mariadb.PENDING_GENERATION,
+        server_default=mariadb.CurrentTimestamp,
     )
 
 

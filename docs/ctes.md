@@ -21,8 +21,8 @@ from snekql import sqlite
 class User[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[User[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    name: sqlite.Col[str] = sqlite.Text()
-    active: sqlite.Col[bool] = sqlite.Integer()
+    name: sqlite.Col[str] = sqlite.Text(nullable=False)
+    active: sqlite.Col[bool] = sqlite.Integer(nullable=False)
 
 
 class UserSummary(BaseModel):
@@ -70,11 +70,10 @@ A new token with the same spelling is not interchangeable. Strings and schema
 columns are not lookup keys. Plain bindings such as `name=User.name` remain
 valid for whole-row reads but do not create lookup tokens.
 
-The result model validates the final fetched row. Its annotations do not change
-SQL value domains or wire encodings. Python result validators never execute
-inside a definition. Scalar column reads preserve the original source codec;
-`validate=False` retains the existing unchecked source-read policy. Named result
-contracts still validate strictly.
+The result model does not change SQL value domains or wire encodings. Python
+validators never run inside the definition. A parsed fetch uses the source
+contracts and then any named result contract. With `parse="no"` neither step
+runs; a named row is a dict of driver values. See [result parsing](results.md).
 
 ## Repeated references and joins
 
@@ -106,7 +105,8 @@ validation rules.
 
 Readonly output references support comparisons, ordering, labels, GROUP BY,
 grouped HAVING, COUNT, MIN/MAX and numeric SUM/AVG. Source ordering restrictions
-remain in force, including the restriction on ordering `ZonedDatetime` values.
+remain in force, including those on zoned datetimes and
+[text-backed decimals](storage.md#decimals-choose-equality-or-numeric-calculations).
 Text, Boolean and UUID outputs are not numeric aggregate inputs.
 
 Native integer, real and text outputs can use the existing value-expression

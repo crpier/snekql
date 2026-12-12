@@ -21,8 +21,10 @@ class User[State = sqlite.Pending](sqlite.Model[State]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text(unique=True)
-    status: sqlite.Col[str] = sqlite.Text(default="active")
+    email: sqlite.Col[str] = sqlite.Text(nullable=False, unique=True)
+    status: sqlite.Col[str] = sqlite.Text(
+        nullable=False, default="active", server_default="queued"
+    )
 ```
 
 Read `email: Col[str] = Text(...)` as “a Python string, stored as database text.”
@@ -61,25 +63,38 @@ query = sqlite.insert(pending).returning()
 
 ## Defaults are not all the same
 
-- `default="active"` supplies a Python value when you omit the field.
-- `default_factory=...` calls a function to supply a Python value.
-- `default=sqlite.PENDING_GENERATION` lets the insert omit a generated field.
-- `default=sqlite.CurrentTimestamp` or `sqlite.LiteralDefault(...)` declares a
-  supported database default on a `GenCol`.
+In this example, `User(email="ada@example.com")` has status `"active"`.
+INSERT binds that value. Another writer omitting the SQL column would get
+`"queued"` if the table has the declared SQL default.
 
-A generated field can still accept an explicit value. `GenCol` does not mean
-“the database forbids applications from writing this column.” Use database
-permissions or constraints when you need that restriction.
+- `default=value` or `default_factory=callable` makes a Python argument
+  omittable. Choose one. A zero-argument factory runs once per omission;
+  its result, like an explicit argument, must satisfy the Python contract.
+- `server_default=value` describes SQL DEFAULT. It never makes a constructor
+  argument optional, runs a validator, or changes an UPDATE. Omission means
+  no declared SQL default; `server_default=None` declares DEFAULT NULL.
+- `GenCol` permits a pending value but does not supply one. To let the caller
+  omit a generated ID or timestamp, set `default=sqlite.PENDING_GENERATION`.
+  INSERT leaves pending columns out. Explicit values override generation;
+  there is no implicit refresh. See [database defaults](storage.md#database-defaults).
 
-Allowing NULL and allowing omission are separate choices:
+### SQL NULL, Python None and omission
+
+Ordinary columns permit SQL NULL unless you declare `nullable=False`. Primary
+keys and identities have stronger non-null rules. The annotation controls
+Python values independently:
 
 ```python
-# In a model declaration:
+# Inside a SQLite model:
+name: sqlite.Col[str] = sqlite.Text()
+note: sqlite.Col[str | None] = sqlite.Text(nullable=False)
 nickname: sqlite.Col[str | None] = sqlite.Text(default=None)
 ```
 
-Here the type allows `None`, and the default lets callers omit the field.
-Without the default, callers must pass a value, which can still be `None`.
+All three declarations are intentional. `name` is required; a SQL NULL from
+another writer fails a parsed read. `note` is also required; Python accepts
+`None` but the database can reject the resulting SQL NULL. Only `nickname`
+may be omitted. Passing `None` explicitly never asks for a SQL default.
 
 ## Change rows with SQL, not attribute assignment
 
@@ -101,6 +116,13 @@ This is shallow immutability. A nested JSON dict or list can still be changed
 in Python, but that does not save it to the database.
 
 ## Published declaration metadata
+
+Use `sqlite.describe(User)` to inspect the model without SQL or factory calls.
+For example, `sqlite.describe(User).columns["status"]` has `required=False`,
+`nullable=False`, `default_kind="value"`, `server_default_kind="literal"` and
+`server_default="queued"`. The kind distinguishes an absent SQL default from
+an explicit DEFAULT NULL. This read-only metadata describes the declaration,
+not the live schema or data.
 
 A model's published column mapping is read-only, as is the column mapping used
 by a table alias. snekql builds the mapping during declaration and publishes a

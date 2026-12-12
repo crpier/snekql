@@ -1,6 +1,5 @@
 """Literal server defaults through declarations, writes, and verification."""
 
-from dataclasses import FrozenInstanceError
 from typing import Any, ClassVar
 
 from pydantic import PositiveInt
@@ -12,22 +11,26 @@ from tests.helpers import provide_mariadb_server
 
 @test(mark="fast")
 def literal_default_leaves_pending_value_omitted() -> None:
-    """The marker supplies a database default, not a Python constructor value."""
+    """Explicit pending omission is independent of the SQL fallback."""
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        attempts: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(0))
+        attempts: sqlite.GenCol[int] = sqlite.Integer(
+            nullable=False, default=sqlite.PENDING_GENERATION, server_default=0
+        )
 
     assert_eq(Entry().attempts, sqlite.PENDING_GENERATION)
 
 
 @test(mark="fast")
 def literal_default_scaffolds_integer() -> None:
-    """A literal marker emits SQL DEFAULT without query parameters."""
+    """A server literal emits SQL DEFAULT without query parameters."""
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        attempts: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(0))
+        attempts: sqlite.GenCol[int] = sqlite.Integer(
+            nullable=False, default=sqlite.PENDING_GENERATION, server_default=0
+        )
 
     assert_in('"attempts" INTEGER NOT NULL DEFAULT 0', sqlite.scaffold([Entry]))
 
@@ -39,7 +42,7 @@ async def sqlite_supplies_omitted_text() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         label: sqlite.GenCol[str] = sqlite.Text(
-            default=sqlite.LiteralDefault("quote'\\nul\0; --é")
+            default=sqlite.PENDING_GENERATION, server_default="quote'\\nul\0; --é"
         )
 
     async with await sqlite.Database.initialize(
@@ -62,7 +65,7 @@ async def mariadb_supplies_omitted_text() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         label: mariadb.GenCol[str] = mariadb.Text(
-            default=mariadb.LiteralDefault("quote'\\nul\0; --é")
+            default=mariadb.PENDING_GENERATION, server_default="quote'\\nul\0; --é"
         )
 
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -81,7 +84,9 @@ async def sqlite_verifies_declared_literal() -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        attempts: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+        attempts: sqlite.GenCol[int] = sqlite.Integer(
+            nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+        )
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -111,7 +116,9 @@ async def sqlite_classifies_default_catalog(case: str) -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        attempts: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+        attempts: sqlite.GenCol[int] = sqlite.Integer(
+            nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+        )
 
     clauses = {
         "same": "DEFAULT 7",
@@ -151,7 +158,7 @@ async def sqlite_verifies_nullable_null_default() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         label: sqlite.GenCol[str | None] = sqlite.Text(
-            nullable=True, default=sqlite.LiteralDefault(None)
+            nullable=True, default=sqlite.PENDING_GENERATION, server_default=None
         )
 
     async with await sqlite.Database.initialize(
@@ -174,7 +181,7 @@ async def mariadb_verifies_literal_text() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         label: mariadb.GenCol[str] = mariadb.Text(
-            default=mariadb.LiteralDefault("quote'\\nul\0; --é")
+            default=mariadb.PENDING_GENERATION, server_default="quote'\\nul\0; --é"
         )
 
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -195,7 +202,7 @@ async def mariadb_discloses_null_default_ambiguity() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         label: mariadb.GenCol[str | None] = mariadb.Text(
-            nullable=True, default=mariadb.LiteralDefault(None)
+            nullable=True, default=mariadb.PENDING_GENERATION, server_default=None
         )
 
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -219,62 +226,60 @@ async def mariadb_discloses_null_default_ambiguity() -> None:
     )
 
 
-@test(mark="fast")
-def literal_default_validates_logical_constraints() -> None:
-    """A server-filled value must satisfy the same logical contract as a row."""
-    with assert_raises(sqlite.ModelDeclarationError):
+@test(mark="medium")
+async def sql_literal_need_not_satisfy_logical_constraints() -> None:
+    """The database may supply values that a parsed read cannot accept."""
 
-        class Entry[S = sqlite.Pending](sqlite.Model[S]):
-            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-            attempts: sqlite.GenCol[PositiveInt] = sqlite.Integer(
-                default=sqlite.LiteralDefault(0)
-            )
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        attempts: sqlite.GenCol[PositiveInt] = sqlite.Integer(
+            default=sqlite.PENDING_GENERATION, server_default=0
+        )
+
+    async with await sqlite.Database.initialize(
+        sqlite.Config(database=":memory:")
+    ) as database:
+        await database.migrate({"001": sqlite.scaffold([Entry])})
+        await database.verify([Entry])
+        async with database.transaction() as tx:
+            await tx.execute(sqlite.insert(Entry()))
+            with assert_raises(sqlite.ResultValidationError):
+                await tx.fetch_one(sqlite.select(Entry.attempts))
 
 
 @test(
     [
-        Param(value=case, name=case)
-        for case in (
-            "bool-as-int",
-            "text-as-int",
-            "too-large",
-            "null",
-            "not-generated",
-            "auto-increment",
-            "factory",
-            "raw-sql",
+        Param(value=options, name=name)
+        for name, options in (
+            ("text-as-int", {"server_default": "7"}),
+            ("too-large", {"server_default": 2**63}),
+            ("too-small", {"server_default": -(2**63) - 1}),
+            ("null", {"nullable": False, "server_default": None}),
+            ("pk-null", {"primary_key": True, "server_default": None}),
+            (
+                "auto-increment",
+                {"primary_key": True, "auto_increment": True, "server_default": 7},
+            ),
+            (
+                "both-python-defaults",
+                {"default": 1, "default_factory": int, "server_default": 7},
+            ),
+            ("raw-sql", {"server_default": "abs(-7)"}),
+            ("clock-as-python", {"default": sqlite.CurrentTimestamp}),
+            ("pending-on-col", {"default": sqlite.PENDING_GENERATION}),
+            ("pending-as-sql", {"server_default": sqlite.PENDING_GENERATION}),
+            ("unsupported-clock", {"server_default": sqlite.CurrentTimestamp}),
         )
     ],
     mark="fast",
 )
-def invalid_default_is_rejected_before_io(case: str) -> None:
+def invalid_default_is_rejected_before_io(options: Any) -> None:
     """Bad declaration combinations never reach a driver."""
-    marker: Any = sqlite.LiteralDefault(
-        {
-            "bool-as-int": True,
-            "text-as-int": "7",
-            "too-large": 2**80,
-            "null": None,
-            "raw-sql": "abs(-7)",
-        }.get(case, 7)
-    )
-    options: Any = {"default": marker}
-    if case == "auto-increment":
-        options.update(primary_key=True, auto_increment=True)
-    if case == "factory":
-        options["default_factory"] = lambda: 0
-
     with assert_raises(sqlite.ModelDeclarationError):
-        if case == "not-generated":
 
-            class Entry[S = sqlite.Pending](sqlite.Model[S]):
-                __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-                attempts: sqlite.Col[int] = sqlite.Integer(**options)
-        else:
-
-            class GeneratedEntry[S = sqlite.Pending](sqlite.Model[S]):
-                __row_type__: ClassVar[sqlite.ReadType[GeneratedEntry[sqlite.Row]]]
-                attempts: sqlite.GenCol[int] = sqlite.Integer(**options)
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            attempts: sqlite.Col[int] = sqlite.Integer(**options)
 
 
 @test(mark="fast")
@@ -285,7 +290,7 @@ def mariadb_default_fits_declared_text_length() -> None:
         class Entry[S = mariadb.Pending](mariadb.Model[S]):
             __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
             label: mariadb.GenCol[str] = mariadb.Text(
-                length=3, default=mariadb.LiteralDefault("long")
+                length=3, default=mariadb.PENDING_GENERATION, server_default="long"
             )
 
 
@@ -297,7 +302,7 @@ async def mariadb_long_text_default_is_generated() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         label: mariadb.GenCol[str] = mariadb.LongText(
-            default=mariadb.LiteralDefault("a" * 300)
+            default=mariadb.PENDING_GENERATION, server_default="a" * 300
         )
 
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -320,7 +325,7 @@ async def sqlite_explicit_values_override_server_default(case: str) -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         label: sqlite.GenCol[str | None] = sqlite.Text(
-            nullable=True, default=sqlite.LiteralDefault("pending")
+            nullable=True, default=sqlite.PENDING_GENERATION, server_default="pending"
         )
 
     row = (
@@ -347,7 +352,7 @@ async def sqlite_boolean_default_materializes() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         enabled: sqlite.GenCol[bool] = sqlite.Integer(
-            default=sqlite.LiteralDefault(True)
+            default=sqlite.PENDING_GENERATION, server_default=True
         )
 
     async with await sqlite.Database.initialize(
@@ -373,7 +378,7 @@ async def mariadb_explicit_values_override_server_default(case: str) -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         label: mariadb.GenCol[str | None] = mariadb.Text(
-            nullable=True, default=mariadb.LiteralDefault("pending")
+            nullable=True, default=mariadb.PENDING_GENERATION, server_default="pending"
         )
 
     row = (
@@ -399,7 +404,7 @@ async def mariadb_boolean_default_materializes() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         enabled: mariadb.GenCol[bool] = mariadb.Boolean(
-            default=mariadb.LiteralDefault(True)
+            default=mariadb.PENDING_GENERATION, server_default=True
         )
 
     async with await mariadb.Database.initialize(server.config()) as database:
@@ -423,7 +428,7 @@ def table_foreign_key_can_have_literal_default() -> None:
     class Child[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Child[sqlite.Row]]]
         parent_key: sqlite.GenCol[int] = sqlite.Integer(
-            default=sqlite.LiteralDefault(7)
+            nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
         )
         __foreign_keys__: ClassVar = [
             sqlite.ForeignKeyConstraint(parent_key, references=(Parent.key,))
@@ -441,10 +446,13 @@ def table_foreign_key_can_have_literal_default() -> None:
     ],
     mark="fast",
 )
-def marker_rejects_unsupported_literals(value: object) -> None:
-    """A frozen literal marker cannot carry unsupported or mutable payloads."""
+def reject_unsupported_literals(value: Any) -> None:
+    """Neither mutable payloads nor unsupported scalars are SQL literals."""
     with assert_raises(sqlite.ModelDeclarationError):
-        sqlite.LiteralDefault(value)
+
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            attempts: sqlite.Col[int] = sqlite.Integer(server_default=value)
 
 
 @test(
@@ -461,7 +469,7 @@ async def mariadb_classifies_default_catalog(case: str) -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         attempts: mariadb.GenCol[int | None] = mariadb.Integer(
-            default=mariadb.LiteralDefault(7)
+            default=mariadb.PENDING_GENERATION, server_default=7
         )
 
     clauses = {
@@ -500,7 +508,7 @@ async def sqlite_null_default_materializes() -> None:
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         label: sqlite.GenCol[str | None] = sqlite.Text(
-            default=sqlite.LiteralDefault(None)
+            default=sqlite.PENDING_GENERATION, server_default=None
         )
 
     async with await sqlite.Database.initialize(
@@ -550,7 +558,7 @@ async def sqlite_distinguishes_null_from_text(
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
         label: sqlite.GenCol[str | None] = sqlite.Text(
-            default=sqlite.LiteralDefault(value)
+            default=sqlite.PENDING_GENERATION, server_default=value
         )
 
     async with await sqlite.Database.initialize(
@@ -567,22 +575,15 @@ async def sqlite_distinguishes_null_from_text(
     )
 
 
-@test(mark="fast")
-def marker_is_immutable() -> None:
-    """A declaration marker cannot silently change after model binding."""
-    marker = sqlite.LiteralDefault(7)
-
-    with assert_raises(FrozenInstanceError):
-        marker.value = 8  # ty: ignore[invalid-assignment]
-
-
 @test(mark="medium")
 async def strict_policy_rejects_changed_literal() -> None:
     """Recognized literal drift fails strict verification."""
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        attempts: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+        attempts: sqlite.GenCol[int] = sqlite.Integer(
+            nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+        )
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -602,7 +603,7 @@ async def mariadb_nonnullable_absence_is_not_null_default() -> None:
     class Entry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
         label: mariadb.GenCol[str | None] = mariadb.Text(
-            default=mariadb.LiteralDefault(None)
+            default=mariadb.PENDING_GENERATION, server_default=None
         )
 
     async with await mariadb.Database.initialize(server.config()) as database:

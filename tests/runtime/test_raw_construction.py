@@ -85,20 +85,17 @@ def invalid_validation_contract_fails_at_construction() -> None:
     """Invalid declarations fail before any consumption method can execute SQL."""
 
     with assert_raises(sqlite.QueryConstructionError):
-        dynamic_raw("SELECT 1", validate=object())
+        dynamic_raw("SELECT 1", result=object())
 
 
 @test(
-    [
-        Param(value=name, name=name)
-        for name in ("sql", "backend", "row_mode", "validate")
-    ],
+    [Param(value=name, name=name) for name in ("sql", "backend", "row_mode", "result")],
     mark="fast",
 )
 def statement_fields_cannot_be_reassigned(name: str) -> None:
     """Execution policy and parameter membership are frozen after construction."""
 
-    statement = sqlite.raw("SELECT 1", params={}, validate=dict[str, int])
+    statement = sqlite.raw("SELECT 1", params={}, result=dict[str, int])
 
     with assert_raises(AttributeError):
         setattr(statement, name, "replacement")
@@ -123,5 +120,5 @@ def unresolved_annotation_fails_before_execution() -> None:
 
     with assert_raises(sqlite.QueryConstructionError):
         dynamic_raw(
-            "CREATE TABLE unused (value INT)", validate=ForwardRef("MissingContract")
+            "CREATE TABLE unused (value INT)", result=ForwardRef("MissingContract")
         )

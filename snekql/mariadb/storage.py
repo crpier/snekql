@@ -2,15 +2,16 @@
 
 lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
+lazy from decimal import Decimal as DecimalValue
 lazy from types import EllipsisType
 lazy from typing import TYPE_CHECKING, Any, Literal, Never, cast, overload
 
 lazy from snekql._output_label import _NullExtendedLabel
 lazy from snekql._query_state import require_column_model
-lazy from snekql.defaults import LiteralDefault
 lazy from snekql.errors import ModelDeclarationError, ModelValidationError
 lazy from snekql.expressions import Comparable
 lazy from snekql.storage import (
+    _NO_SERVER_DEFAULT,
     PENDING_GENERATION,
     Attr,
     CurrentTimestamp,
@@ -214,10 +215,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -226,22 +228,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Integer[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -250,10 +241,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -262,10 +254,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -274,10 +267,11 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -286,9 +280,10 @@ def Integer[T, Target = Never](
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: int | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -296,11 +291,12 @@ def Integer(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
     auto_increment: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB integer column declaration for table model fields.
 
@@ -313,6 +309,7 @@ def Integer(  # noqa: N802, PLR0913
     return FKAttr[Any, Any, Any, Any, Any, Any](
         auto_increment=auto_increment,
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -327,10 +324,11 @@ def Integer(  # noqa: N802, PLR0913
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -338,21 +336,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Real[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -360,10 +348,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -371,10 +360,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -382,10 +372,11 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -393,24 +384,27 @@ def Real[T, Target = Never](
 def Real[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 def Real(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB real-number column declaration for float-like model values."""
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -429,10 +423,11 @@ def Text[T, Target = Never](
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -444,25 +439,11 @@ def Text[T, Target = Never](
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Text[T, Target = Never](
-    *,
-    collation: Literal[
-        "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
-    ] = "utf8mb4_bin",
-    length: int = 255,
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -474,10 +455,11 @@ def Text[T, Target = Never](
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -489,10 +471,11 @@ def Text[T, Target = Never](
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -504,10 +487,11 @@ def Text[T, Target = Never](
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -519,9 +503,10 @@ def Text[T, Target = Never](
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -532,11 +517,12 @@ def Text(  # noqa: N802, PLR0913
     ] = "utf8mb4_bin",
     length: int = 255,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """Declare utf8mb4 VARCHAR storage, defaulting to 255 characters.
 
@@ -556,6 +542,7 @@ def Text(  # noqa: N802, PLR0913
         raise ModelDeclarationError(msg)
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -574,8 +561,9 @@ def LongText[T, Target = Never](
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool = ...,
     default: PENDING_GENERATION,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -585,19 +573,9 @@ def LongText[T, Target = Never](
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def LongText[T, Target = Never](
-    *,
-    collation: Literal[
-        "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
-    ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool = ...,
     default: None,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -607,8 +585,9 @@ def LongText[T, Target = Never](
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool = ...,
     default: T,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -618,8 +597,9 @@ def LongText[T, Target = Never](
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool = ...,
     default_factory: Callable[[], None],
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -629,8 +609,9 @@ def LongText[T, Target = Never](
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool = ...,
     default_factory: Callable[[], T],
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -640,7 +621,8 @@ def LongText[T, Target = Never](
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool = ...,
+    server_default: str | type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -649,9 +631,10 @@ def LongText(  # noqa: N802
     collation: Literal[
         "utf8mb4_bin", "utf8mb4_general_ci", "utf8mb4_unicode_ci"
     ] = "utf8mb4_bin",
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """Declare native LONGTEXT with the ordinary Text value codecs.
 
@@ -669,6 +652,7 @@ def LongText(  # noqa: N802
         raise ModelDeclarationError(msg)
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         storage_class="TEXT",
@@ -682,10 +666,11 @@ def LongText(  # noqa: N802
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -693,21 +678,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Blob[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -715,10 +690,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -726,10 +702,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -737,10 +714,11 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -748,24 +726,27 @@ def Blob[T, Target = Never](
 def Blob[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 def Blob(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB blob column declaration for bytes model values."""
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -782,10 +763,11 @@ def Decimal[T, Target = Never](
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: DecimalValue | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -795,10 +777,11 @@ def Decimal[T, Target = Never](
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: DecimalValue | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -808,10 +791,11 @@ def Decimal[T, Target = Never](
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: DecimalValue | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -821,10 +805,11 @@ def Decimal[T, Target = Never](
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: DecimalValue | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -834,10 +819,11 @@ def Decimal[T, Target = Never](
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: DecimalValue | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -847,9 +833,10 @@ def Decimal[T, Target = Never](
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: DecimalValue | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -858,11 +845,12 @@ def Decimal(  # noqa: N802, PLR0913
     scale: int,
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB native fixed-point decimal column declaration.
 
@@ -885,6 +873,7 @@ def Decimal(  # noqa: N802, PLR0913
         decimal_precision=precision,
         decimal_scale=scale,
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,
@@ -898,49 +887,65 @@ def Decimal(  # noqa: N802, PLR0913
 @overload
 def Json[T](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
+    unique: bool = False,
+    index: bool = False,
+    default: PENDING_GENERATION,
+    server_default: str | None = ...,
+) -> JsonAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T]: ...
+
+
+@overload
+def Json[T](
+    *,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: str | None = ...,
 ) -> JsonAttr[Any, Any, _UnboundOwner, T | None, T | None, T | None]: ...
 
 
 @overload
 def Json[T](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: str | None = ...,
 ) -> JsonAttr[Any, Any, _UnboundOwner, T, T]: ...
 
 
 @overload
 def Json[T](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: str | None = ...,
 ) -> JsonAttr[Any, Any, _UnboundOwner, T, T]: ...
 
 
 @overload
 def Json[T](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: str | None = ...,
 ) -> JsonAttr[Any, Any, _UnboundOwner, T, T]: ...
 
 
-def Json(  # noqa: N802
+def Json(  # noqa: N802, PLR0913
     *,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB JSON column declaration for JSON-compatible model values.
 
@@ -950,6 +955,7 @@ def Json(  # noqa: N802
     """
     return JsonAttr[Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         index=index,
@@ -962,83 +968,81 @@ def Json(  # noqa: N802
 @overload
 def Boolean[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: bool | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
 @overload
 def Boolean[T, Target = Never](
     *,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Boolean[T, Target = Never](
-    *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: bool | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
 @overload
 def Boolean[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: bool | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 @overload
 def Boolean[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: bool | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
 @overload
 def Boolean[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: bool | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 @overload
 def Boolean[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: bool | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
-def Boolean(  # noqa: N802
+def Boolean(  # noqa: N802, PLR0913
     *,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB boolean column declaration for bool model values."""
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         index=index,
@@ -1051,83 +1055,81 @@ def Boolean(  # noqa: N802
 @overload
 def Date[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
 @overload
 def Date[T, Target = Never](
     *,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Date[T, Target = Never](
-    *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
 @overload
 def Date[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 @overload
 def Date[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
 @overload
 def Date[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 @overload
 def Date[T, Target = Never](
     *,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
-def Date(  # noqa: N802
+def Date(  # noqa: N802, PLR0913
     *,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB DATE column declaration for calendar dates."""
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         index=index,
@@ -1141,10 +1143,11 @@ def Date(  # noqa: N802
 def DateTime[T, Target = Never](
     *,
     precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -1152,21 +1155,11 @@ def DateTime[T, Target = Never](
 def DateTime[T, Target = Never](
     *,
     precision: int = 6,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def DateTime[T, Target = Never](
-    *,
-    precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -1174,10 +1167,11 @@ def DateTime[T, Target = Never](
 def DateTime[T, Target = Never](
     *,
     precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -1185,10 +1179,11 @@ def DateTime[T, Target = Never](
 def DateTime[T, Target = Never](
     *,
     precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -1196,10 +1191,11 @@ def DateTime[T, Target = Never](
 def DateTime[T, Target = Never](
     *,
     precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -1207,20 +1203,22 @@ def DateTime[T, Target = Never](
 def DateTime[T, Target = Never](
     *,
     precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: type[CurrentTimestamp] | None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 def DateTime(  # noqa: N802, PLR0913
     *,
     precision: int = 6,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """Native DATETIME storage for UTC or local civil values, without rounding."""
     if type(precision) is not int or precision not in range(7):
@@ -1228,6 +1226,7 @@ def DateTime(  # noqa: N802, PLR0913
         raise ModelDeclarationError(msg)
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         index=index,
@@ -1242,10 +1241,11 @@ def DateTime(  # noqa: N802, PLR0913
 def Uuid[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: PENDING_GENERATION,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
 
 
@@ -1253,21 +1253,11 @@ def Uuid[T, Target = Never](
 def Uuid[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
-    unique: bool = False,
-    index: bool = False,
-    default: type[CurrentTimestamp] | LiteralDefault[T],
-) -> FKAttr[Any, Any, _UnboundOwner, T | PENDING_GENERATION, T, Target]: ...
-
-
-@overload
-def Uuid[T, Target = Never](
-    *,
-    primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: None,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -1275,10 +1265,11 @@ def Uuid[T, Target = Never](
 def Uuid[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default: T,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -1286,10 +1277,11 @@ def Uuid[T, Target = Never](
 def Uuid[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], None],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T | None, T | None, Target]: ...
 
 
@@ -1297,10 +1289,11 @@ def Uuid[T, Target = Never](
 def Uuid[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
     default_factory: Callable[[], T],
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
@@ -1308,20 +1301,22 @@ def Uuid[T, Target = Never](
 def Uuid[T, Target = Never](
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool = ...,
     unique: bool = False,
     index: bool = False,
+    server_default: None = ...,
 ) -> FKAttr[Any, Any, _UnboundOwner, T, T, Target]: ...
 
 
 def Uuid(  # noqa: N802, PLR0913
     *,
     primary_key: bool = False,
-    nullable: bool | None = None,
+    nullable: bool | EllipsisType = ...,
     unique: bool = False,
     index: bool = False,
     default: object = ...,
     default_factory: Callable[[], object] | EllipsisType = ...,
+    server_default: object = _NO_SERVER_DEFAULT,
 ) -> Any:
     """MariaDB native ``UUID`` column declaration for ``uuid.UUID`` values.
 
@@ -1340,6 +1335,7 @@ def Uuid(  # noqa: N802, PLR0913
     """
     return FKAttr[Any, Any, Any, Any, Any, Any](
         default=default,
+        server_default=server_default,
         default_factory=default_factory,
         nullable=nullable,
         primary_key=primary_key,

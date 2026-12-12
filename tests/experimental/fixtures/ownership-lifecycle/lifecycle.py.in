@@ -20,7 +20,7 @@ class Directory[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "directory"
     __row_type__: ClassVar[sqlite.ReadType[Directory[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    label: sqlite.Col[str] = sqlite.Text()
+    label: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 class Notes[S = sqlite.Pending](sqlite.Model[S]):
@@ -29,7 +29,7 @@ class Notes[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[sqlite.ReadType[Notes[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    note: sqlite.Col[str] = sqlite.Text()
+    note: sqlite.Col[str] = sqlite.Text(nullable=False)
     upper_note: sqlite.Col[str | None] = sqlite.Text(nullable=True)
 
 

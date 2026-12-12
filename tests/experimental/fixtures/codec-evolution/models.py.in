@@ -13,7 +13,7 @@ class Initial[S = db.Pending](db.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[db.ReadType[Initial[db.Row]]]
     id: db.Col[int] = db.Integer(primary_key=True)
-    is_admin: db.Col[bool] = db.Integer()
+    is_admin: db.Col[bool] = db.Integer(nullable=False)
 
 
 class Expanded[S = db.Pending](db.Model[S]):
@@ -22,7 +22,7 @@ class Expanded[S = db.Pending](db.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[db.ReadType[Expanded[db.Row]]]
     id: db.Col[int] = db.Integer(primary_key=True)
-    is_admin: db.Col[bool] = db.Integer()
+    is_admin: db.Col[bool] = db.Integer(nullable=False)
     role: db.Col[Role | None] = db.Text(nullable=True)
 
 
@@ -32,4 +32,4 @@ class Account[S = db.Pending](db.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[db.ReadType[Account[db.Row]]]
     id: db.Col[int] = db.Integer(primary_key=True)
-    role: db.Col[Role] = db.Text()
+    role: db.Col[Role] = db.Text(nullable=False)

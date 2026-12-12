@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Annotated, ClassVar
 
 from annotated_types import Ge
 from snektest import Param, assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from snekql.mariadb import UtcDatetime
 from tests.helpers import initialized_database, provide_mariadb_server
 
@@ -47,35 +48,34 @@ async def extrema_respect_validation_policy(case: tuple[str, str, str]) -> None:
         async with database.transaction() as tx:
 
             async def read_extremum() -> object:
-                """Exercise the selected public read method with one validation flag."""
+                """Exercise the selected public read method with one parse mode."""
 
-                validate = case[2] == "validated"
+                parse = "default" if case[2] == "validated" else "no"
                 if case[1] == "one":
-                    return await tx.fetch_one(query, validate=validate)
+                    return await tx.fetch_one(query, parse=parse)
                 if case[1] == "all":
-                    return await tx.fetch_all(query, validate=validate)
+                    return await tx.fetch_all(query, parse=parse)
                 if case[1] == "scalar":
                     return await tx.fetch_one(
                         mariadb.select(Reading.score.count(), mariadb.scalar(query)),
-                        validate=validate,
+                        parse=parse,
                     )
                 values: list[object] = []
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     async for batch in chunks:
                         values.extend(batch)
                 return values
 
             if case[2] == "validated":
-                with assert_raises(ModelValidationError):
-                    await read_extremum()
+                with assert_raises(ResultValidationError):
+                    await tx.fetch_one(mariadb.select(Reading.score))
+            value = await read_extremum()
+            if case[1] == "one":
+                assert_eq(value, -1)
+            elif case[1] == "scalar":
+                assert_eq(value, (1, -1))
             else:
-                value = await read_extremum()
-                if case[1] == "one":
-                    assert_eq(value, -1)
-                elif case[1] == "scalar":
-                    assert_eq(value, (1, -1))
-                else:
-                    assert_eq(value, [-1])
+                assert_eq(value, [-1])
 
 
 @test([Param(value=mode, name=mode) for mode in ("raw", "validated")], mark="medium")
@@ -96,15 +96,15 @@ async def empty_aggregates_keep_null_and_count_semantics(mode: str) -> None:
                 Reading.score.sum(),
                 Reading.score.avg(),
             ),
-            validate=mode == "validated",
+            parse="default" if mode == "validated" else "no",
         )
 
     assert_eq(row, (None, None, 0, None, None))
 
 
 @test([Param(value=mode, name=mode) for mode in ("raw", "validated")], mark="medium")
-async def numeric_aggregate_normalization_is_unchanged(mode: str) -> None:
-    """COUNT/SUM/AVG keep their numeric result types even on unchecked reads."""
+async def numeric_aggregate_normalization_depends_on_parse_mode(mode: str) -> None:
+    """Unchecked SUM and AVG retain the native driver decimal types."""
 
     server = await load_fixture(provide_mariadb_server())
 
@@ -120,12 +120,15 @@ async def numeric_aggregate_normalization_is_unchanged(mode: str) -> None:
                 mariadb.select(
                     Reading.score.count(), Reading.score.sum(), Reading.score.avg()
                 ),
-                validate=mode == "validated",
+                parse="default" if mode == "validated" else "no",
             )
 
     assert isinstance(row, tuple)
     assert_eq(row, (2, 6, 3.0))
-    assert_eq(tuple(type(value) for value in row), (int, int, float))
+    assert_eq(
+        tuple(type(value) for value in row),
+        (int, int, float) if mode == "validated" else (int, Decimal, Decimal),
+    )
 
 
 @test(mark="medium")

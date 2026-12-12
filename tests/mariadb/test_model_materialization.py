@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import ClassVar, cast
+from typing import Annotated, ClassVar, cast
 
+from pydantic import AfterValidator, Json
 from snektest import assert_eq, assert_raises, test
 
 from snekql import mariadb
@@ -24,7 +25,7 @@ def mariadb_model_materialization_uses_one_backend_codec_path() -> None:
 
         enabled: Event.Col[bool] = mariadb.Boolean(nullable=False)
         happened_at: Event.Col[UtcDatetime] = mariadb.DateTime(nullable=False)
-        payload: Event.Col[dict[str, object]] = mariadb.Json(nullable=False)
+        payload: Event.Col[Json[dict[str, object]]] = mariadb.Json(nullable=False)
 
     pending_event = Event(
         enabled=True,
@@ -38,8 +39,8 @@ def mariadb_model_materialization_uses_one_backend_codec_path() -> None:
             Event,
             {
                 "enabled": 0,
-                "happened_at": "2026-01-02 03:04:05.678901",
-                "payload": b'{"ok":true}',
+                "happened_at": datetime(2026, 1, 2, 3, 4, 5, 678901),  # noqa: DTZ001
+                "payload": '{"ok":true}',
             },
             backend="mariadb",
         ),
@@ -49,17 +50,42 @@ def mariadb_model_materialization_uses_one_backend_codec_path() -> None:
     assert_eq(
         encoded_row,
         {
-            "enabled": 1,
+            "enabled": True,
             "happened_at": "2026-01-02 03:04:05.678901",
             "payload": '{"ok":true}',
         },
     )
-    assert_eq(fetched_event.enabled, False)
+    assert encoded_row["enabled"] is True
+    assert fetched_event.enabled is False
     assert_eq(
         fetched_event.happened_at,
         UtcDatetime(datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)),
     )
     assert_eq(fetched_event.payload, {"ok": True})
+
+
+@test(mark="fast")
+def mariadb_model_materialization_validates_once_per_direction() -> None:
+    """Binding a parsed field must not apply its input validator again."""
+
+    def increment(value: int) -> int:
+        return value + 1
+
+    class Counter[S = Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Counter[Row]]]
+
+        count: Counter.Col[Annotated[int, AfterValidator(increment)]] = (
+            mariadb.Integer()
+        )
+
+    pending = Counter(count=1)
+    assert_eq(pending.count, 2)
+    _, encoded = encode_model_row(pending, backend="mariadb")
+    assert_eq(encoded, {"count": 2})
+    fetched = cast(
+        "Counter[Row]", decode_model_row(Counter, encoded, backend="mariadb")
+    )
+    assert_eq(fetched.count, 3)
 
 
 @test(mark="fast")
@@ -73,10 +99,10 @@ def mariadb_model_materialization_asserts_database_row_shape() -> None:
 
         enabled: Event.Col[bool] = mariadb.Boolean(nullable=False)
 
-    with assert_raises(AssertionError):
+    with assert_raises(mariadb.QueryCompilationError):
         _ = decode_model_row(Event, {}, backend="mariadb")
 
-    with assert_raises(AssertionError):
+    with assert_raises(mariadb.QueryCompilationError):
         _ = decode_model_row(Event, {"enabled": 1, "extra": 2}, backend="mariadb")
 
 
@@ -93,10 +119,10 @@ def mariadb_select_materialization_asserts_database_row_shape() -> None:
 
     query = select(User.email)
 
-    with assert_raises(AssertionError):
+    with assert_raises(mariadb.QueryCompilationError):
         _ = MARIADB_CODEC.materialize_select_row(query, ())
 
-    with assert_raises(AssertionError):
+    with assert_raises(mariadb.QueryCompilationError):
         _ = MARIADB_CODEC.materialize_select_row(query, ("a@example.com", "extra"))
 
 
@@ -118,9 +144,10 @@ def mariadb_min_max_decode_to_logical_type() -> None:
         happened_at: Event.Col[UtcDatetime] = mariadb.DateTime(nullable=False)
 
     earliest = MARIADB_CODEC.materialize_select_row(
-        select(Event.happened_at.min()), ("2026-01-02 03:04:05.678901",)
+        select(Event.happened_at.min()),
+        (datetime(2026, 1, 2, 3, 4, 5, 678901),),  # noqa: DTZ001
     )
     flag = MARIADB_CODEC.materialize_select_row(select(Event.enabled.max()), (1,))
 
     assert_eq(earliest, UtcDatetime(datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)))
-    assert_eq(flag, True)
+    assert flag is True
