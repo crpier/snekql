@@ -1,7 +1,10 @@
 # Coding-agent benchmark
 
-For the current redesigned API use the [SQLite v2 calibration protocol](sqlite-v2.md).
-It adds typed brownfield joins, both library ports, exact settlement balances,
+For the redesigned API see the [SQLite v2 protocol](sqlite-v2.md) and
+[December 12 calibration results](../results/2026-12-12-agent-sqlite-v2/README.md).
+The Sol sample is incomplete. The frozen port grader rejected legal SQLite
+sequence gaps; the report separates its scores from the corrected replay.
+SQLite v2 adds typed brownfield joins, both library ports, exact settlement balances,
 a fresh-agent maintenance step and matched introductions. Its dedicated
 `calibrate` command defaults to plan-only and shares one spending guard
 across Terra and Sol. The older `pilot run` examples below are **not capped

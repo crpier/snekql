@@ -1,0 +1,697 @@
+{
+  "summary": {
+    "standard": {
+      "by_stack": {
+        "snekql": {
+          "outcomes": {
+            "infrastructure_error": 3,
+            "pass": 1
+          },
+          "contract_passes": 1,
+          "estimated_usd_per_contract_pass": 0.12002399999999999,
+          "median_contract_success_seconds": 83.69828419300029,
+          "attempts": 4,
+          "behavior_passes": 1,
+          "saved_workspace_passes": 1,
+          "timeouts": 0,
+          "infrastructure_errors": 3,
+          "recorded_pi_estimated_usd": 0.12002399999999999,
+          "pi_estimated_usd": 0.12002399999999999,
+          "estimated_usd_per_behavior_pass": 0.12002399999999999,
+          "median_seconds": 30.68306112299979
+        },
+        "sqlalchemy": {
+          "outcomes": {
+            "pass": 2,
+            "budget_stop": 1,
+            "infrastructure_error": 1
+          },
+          "contract_passes": 2,
+          "estimated_usd_per_contract_pass": null,
+          "median_contract_success_seconds": 122.77653692250169,
+          "attempts": 4,
+          "behavior_passes": 2,
+          "saved_workspace_passes": 2,
+          "timeouts": 0,
+          "infrastructure_errors": 1,
+          "recorded_pi_estimated_usd": 0.1623716,
+          "pi_estimated_usd": null,
+          "estimated_usd_per_behavior_pass": null,
+          "median_seconds": 58.986356747500395
+        }
+      },
+      "by_task": {
+        "reconciliation_export": {
+          "snekql": {
+            "outcomes": {
+              "infrastructure_error": 1
+            },
+            "contract_passes": 0,
+            "estimated_usd_per_contract_pass": null,
+            "median_contract_success_seconds": null,
+            "attempts": 1,
+            "behavior_passes": 0,
+            "saved_workspace_passes": 0,
+            "timeouts": 0,
+            "infrastructure_errors": 1,
+            "recorded_pi_estimated_usd": 0.0032779999999999997,
+            "pi_estimated_usd": 0.0032779999999999997,
+            "estimated_usd_per_behavior_pass": null,
+            "median_seconds": 4.6928445149969775
+          },
+          "sqlalchemy": {
+            "outcomes": {
+              "pass": 1
+            },
+            "contract_passes": 1,
+            "estimated_usd_per_contract_pass": 0.038163199999999994,
+            "median_contract_success_seconds": 77.53609660600341,
+            "attempts": 1,
+            "behavior_passes": 1,
+            "saved_workspace_passes": 1,
+            "timeouts": 0,
+            "infrastructure_errors": 0,
+            "recorded_pi_estimated_usd": 0.038163199999999994,
+            "pi_estimated_usd": 0.038163199999999994,
+            "estimated_usd_per_behavior_pass": 0.038163199999999994,
+            "median_seconds": 77.53609660600341
+          }
+        },
+        "library_port": {
+          "snekql": {
+            "outcomes": {
+              "infrastructure_error": 1,
+              "pass": 1
+            },
+            "contract_passes": 1,
+            "estimated_usd_per_contract_pass": 0.0943796,
+            "median_contract_success_seconds": 83.69828419300029,
+            "attempts": 2,
+            "behavior_passes": 1,
+            "saved_workspace_passes": 1,
+            "timeouts": 0,
+            "infrastructure_errors": 1,
+            "recorded_pi_estimated_usd": 0.0943796,
+            "pi_estimated_usd": 0.0943796,
+            "estimated_usd_per_behavior_pass": 0.0943796,
+            "median_seconds": 42.397719603999576
+          },
+          "sqlalchemy": {
+            "outcomes": {
+              "budget_stop": 1,
+              "infrastructure_error": 1
+            },
+            "contract_passes": 0,
+            "estimated_usd_per_contract_pass": null,
+            "median_contract_success_seconds": null,
+            "attempts": 2,
+            "behavior_passes": 0,
+            "saved_workspace_passes": 0,
+            "timeouts": 0,
+            "infrastructure_errors": 1,
+            "recorded_pi_estimated_usd": 0.0165912,
+            "pi_estimated_usd": null,
+            "estimated_usd_per_behavior_pass": null,
+            "median_seconds": 33.738339201496274
+          }
+        },
+        "allocation_skew": {
+          "snekql": {
+            "outcomes": {
+              "infrastructure_error": 1
+            },
+            "contract_passes": 0,
+            "estimated_usd_per_contract_pass": null,
+            "median_contract_success_seconds": null,
+            "attempts": 1,
+            "behavior_passes": 0,
+            "saved_workspace_passes": 0,
+            "timeouts": 0,
+            "infrastructure_errors": 1,
+            "recorded_pi_estimated_usd": 0.0223664,
+            "pi_estimated_usd": 0.0223664,
+            "estimated_usd_per_behavior_pass": null,
+            "median_seconds": 56.6732777310026
+          },
+          "sqlalchemy": {
+            "outcomes": {
+              "pass": 1
+            },
+            "contract_passes": 1,
+            "estimated_usd_per_contract_pass": 0.10761720000000001,
+            "median_contract_success_seconds": 168.01697723899997,
+            "attempts": 1,
+            "behavior_passes": 1,
+            "saved_workspace_passes": 1,
+            "timeouts": 0,
+            "infrastructure_errors": 0,
+            "recorded_pi_estimated_usd": 0.10761720000000001,
+            "pi_estimated_usd": 0.10761720000000001,
+            "estimated_usd_per_behavior_pass": 0.10761720000000001,
+            "median_seconds": 168.01697723899997
+          }
+        }
+      },
+      "calibration_flags": {}
+    }
+  },
+  "trials": [
+    {
+      "task": "reconciliation_export",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 77.53609660600341,
+      "pi_exit": 0,
+      "prompt_sha256": "0da39e8d34b4136256bd773db1aedccc5ef0e5d2bf8006f6a2706b9a5afc3794",
+      "starter_sha256": {
+        "STARTER.md": "4957e7b08d86ec345fb38d6249c1bf510d4d72f396e7de0d969fd7a0ced857c3",
+        "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+        "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+      },
+      "usage": {
+        "tokens": {
+          "input": 6694,
+          "output": 2242,
+          "cacheRead": 23552,
+          "cacheWrite": 0,
+          "reasoning": 278,
+          "totalTokens": 32488
+        },
+        "cost_usd": {
+          "input": 0.013388,
+          "output": 0.02242,
+          "cacheRead": 0.0023552,
+          "cacheWrite": 0.0,
+          "total": 0.038163199999999994
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 7,
+        "bash_calls_completed": 6,
+        "bash_calls_failed": 0,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "binding_and_valid_reads",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "strict_values_and_shape",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_invalid_rows",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "exact_settlement",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "empty_duplicate_aliases",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "streaming_failure_and_cleanup",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "redacted_diagnostics",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true,
+      "static_groups": [
+        {
+          "name": "exact_consumer_types",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_wrong_consumer_types",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "static_workspace_pass": true,
+      "static_on_time_pass": true
+    },
+    {
+      "task": "reconciliation_export",
+      "stack": "snekql",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "infrastructure_error",
+      "seconds": 4.6928445149969775,
+      "pi_exit": 0,
+      "prompt_sha256": "c67211fa94aa96dfbb0f0b7e74f861006f618bf8c887cc352a78da5460365994",
+      "starter_sha256": {
+        "STARTER.md": "1c5f6b46e82e3b8d124d9d189fa6d6290d117af71bb595be45c3d9659b6ffd02",
+        "app.py": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+        "smoke.py": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8"
+      },
+      "usage": {
+        "tokens": {
+          "input": 1429,
+          "output": 42,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 1471
+        },
+        "cost_usd": {
+          "input": 0.002858,
+          "output": 0.00042,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.0032779999999999997
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": true,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 2,
+        "bash_calls_completed": 1,
+        "bash_calls_failed": 0,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [],
+      "saved_workspace_pass": false,
+      "behavior_pass": false,
+      "static_groups": [],
+      "static_workspace_pass": false,
+      "static_on_time_pass": false
+    },
+    {
+      "task": "library_port",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "condition": "standard",
+      "status": "budget_stop",
+      "seconds": 27.04006151399517,
+      "pi_exit": -9,
+      "prompt_sha256": "452bc440cc30e17fdbbbcd1c335eccd13afc0ab5f33eb58158e83a23981bca78",
+      "starter_sha256": {
+        "STARTER.md": "452bc440cc30e17fdbbbcd1c335eccd13afc0ab5f33eb58158e83a23981bca78",
+        "app.py": "8d16656705ed400161b1b779d848334dbeb8c770200a402c3b3e5534c8eea0c1",
+        "deployed.db": "fc75f295167e410c4de8445caf27c5eb3018f7c3dd680334c4f659ff430f2f5b",
+        "schema.sql": "a17797b7aa1f7e7c23aeb84e3e75d31578226e8ec05ec015539a76ea1c826668",
+        "storage.py": "cca2616b628f8abf2887b510fd1b81180e4373a424ebee3d332fe3ec4c45efc5"
+      },
+      "usage": {
+        "tokens": {
+          "input": 4695,
+          "output": 435,
+          "cacheRead": 1792,
+          "cacheWrite": 0,
+          "reasoning": 242,
+          "totalTokens": 6922
+        },
+        "cost_usd": {
+          "input": 0.009389999999999999,
+          "output": 0.00435,
+          "cacheRead": 0.00017920000000000002,
+          "cacheWrite": 0.0,
+          "total": 0.0139192
+        },
+        "complete": false,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": false
+      },
+      "activity": {
+        "assistant_messages": 3,
+        "bash_calls_completed": 3,
+        "bash_calls_failed": 1,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [],
+      "saved_workspace_pass": false,
+      "behavior_pass": false
+    },
+    {
+      "task": "library_port",
+      "stack": "snekql",
+      "replicate": 1,
+      "condition": "standard",
+      "status": "infrastructure_error",
+      "seconds": 1.0971550149988616,
+      "pi_exit": 0,
+      "prompt_sha256": "c7f9d440eff99dfa5db3dc8516e3d82058f45364b2b35cc41a90030d96206c3a",
+      "starter_sha256": {
+        "STARTER.md": "c7f9d440eff99dfa5db3dc8516e3d82058f45364b2b35cc41a90030d96206c3a",
+        "app.py": "8d16656705ed400161b1b779d848334dbeb8c770200a402c3b3e5534c8eea0c1",
+        "deployed.db": "fc75f295167e410c4de8445caf27c5eb3018f7c3dd680334c4f659ff430f2f5b",
+        "schema.sql": "a17797b7aa1f7e7c23aeb84e3e75d31578226e8ec05ec015539a76ea1c826668",
+        "storage.py": "7283fb6dd1330a9d3e3d1a831a5cb8121cbf727f04d1f200b8c48f22b0800855"
+      },
+      "usage": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 0
+        },
+        "cost_usd": {
+          "input": 0.0,
+          "output": 0.0,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.0
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": true,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 1,
+        "bash_calls_completed": 0,
+        "bash_calls_failed": 0,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [],
+      "saved_workspace_pass": false,
+      "behavior_pass": false
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "infrastructure_error",
+      "seconds": 56.6732777310026,
+      "pi_exit": 0,
+      "prompt_sha256": "adb0874df8f71711ed59888c75c407ac4ffb8ca04287c8975c5158cf9e062e60",
+      "starter_sha256": {
+        "STARTER.md": "1c5f6b46e82e3b8d124d9d189fa6d6290d117af71bb595be45c3d9659b6ffd02",
+        "app.py": "88ec0673057f5daa22a23f5e66eabeb0dd5b98c993a6912afd84ba5f56afef59",
+        "smoke.py": "9bfb4debbb50eb231580eb6f9ee114a2a9aebf014f2e6b5e774648b7e0e01277"
+      },
+      "usage": {
+        "tokens": {
+          "input": 9507,
+          "output": 261,
+          "cacheRead": 7424,
+          "cacheWrite": 0,
+          "reasoning": 98,
+          "totalTokens": 17192
+        },
+        "cost_usd": {
+          "input": 0.019014,
+          "output": 0.00261,
+          "cacheRead": 0.0007424,
+          "cacheWrite": 0.0,
+          "total": 0.0223664
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": true,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 4,
+        "bash_calls_completed": 3,
+        "bash_calls_failed": 0,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [],
+      "saved_workspace_pass": false,
+      "behavior_pass": false
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 168.01697723899997,
+      "pi_exit": 0,
+      "prompt_sha256": "414abfa95b184243176417e8e82fa9eab6d62c48796fcbde395b83b957c25602",
+      "starter_sha256": {
+        "STARTER.md": "4957e7b08d86ec345fb38d6249c1bf510d4d72f396e7de0d969fd7a0ced857c3",
+        "app.py": "88ec0673057f5daa22a23f5e66eabeb0dd5b98c993a6912afd84ba5f56afef59",
+        "smoke.py": "9bfb4debbb50eb231580eb6f9ee114a2a9aebf014f2e6b5e774648b7e0e01277"
+      },
+      "usage": {
+        "tokens": {
+          "input": 16594,
+          "output": 7169,
+          "cacheRead": 27392,
+          "cacheWrite": 0,
+          "reasoning": 655,
+          "totalTokens": 51155
+        },
+        "cost_usd": {
+          "input": 0.033187999999999995,
+          "output": 0.07169,
+          "cacheRead": 0.0027392000000000002,
+          "cacheWrite": 0.0,
+          "total": 0.10761720000000001
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 6,
+        "bash_calls_completed": 5,
+        "bash_calls_failed": 1,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "fefo_and_partial_capture",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "clock_expiry_and_durable_replay",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "reject_invalid_and_preserve_first_failure",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "late_storage_failure_is_atomic",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "independent_writers_do_not_double_allocate",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "relational_constraints",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "history_is_replayable_mid_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "frozen_journal_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_mixed_batch",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_history_and_journal",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "bounded_working_set",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true
+    },
+    {
+      "task": "library_port",
+      "stack": "snekql",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "submitted",
+      "seconds": 83.69828419300029,
+      "pi_exit": 0,
+      "prompt_sha256": "c7f9d440eff99dfa5db3dc8516e3d82058f45364b2b35cc41a90030d96206c3a",
+      "starter_sha256": {
+        "STARTER.md": "c7f9d440eff99dfa5db3dc8516e3d82058f45364b2b35cc41a90030d96206c3a",
+        "app.py": "8d16656705ed400161b1b779d848334dbeb8c770200a402c3b3e5534c8eea0c1",
+        "deployed.db": "fc75f295167e410c4de8445caf27c5eb3018f7c3dd680334c4f659ff430f2f5b",
+        "schema.sql": "a17797b7aa1f7e7c23aeb84e3e75d31578226e8ec05ec015539a76ea1c826668",
+        "storage.py": "7283fb6dd1330a9d3e3d1a831a5cb8121cbf727f04d1f200b8c48f22b0800855"
+      },
+      "usage": {
+        "tokens": {
+          "input": 26592,
+          "output": 2773,
+          "cacheRead": 134656,
+          "cacheWrite": 0,
+          "reasoning": 285,
+          "totalTokens": 164021
+        },
+        "cost_usd": {
+          "input": 0.053183999999999995,
+          "output": 0.027729999999999998,
+          "cacheRead": 0.013465600000000001,
+          "cacheWrite": 0.0,
+          "total": 0.0943796
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 10,
+        "bash_calls_completed": 9,
+        "bash_calls_failed": 3,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [
+        {
+          "name": "legacy_cutover",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "durable_retry",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "transactional_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_rollback",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "saved_workspace_pass": true,
+      "behavior_pass": true
+    },
+    {
+      "task": "library_port",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "condition": "standard",
+      "status": "infrastructure_error",
+      "seconds": 40.43661688899738,
+      "pi_exit": 0,
+      "prompt_sha256": "452bc440cc30e17fdbbbcd1c335eccd13afc0ab5f33eb58158e83a23981bca78",
+      "starter_sha256": {
+        "STARTER.md": "452bc440cc30e17fdbbbcd1c335eccd13afc0ab5f33eb58158e83a23981bca78",
+        "app.py": "8d16656705ed400161b1b779d848334dbeb8c770200a402c3b3e5534c8eea0c1",
+        "deployed.db": "fc75f295167e410c4de8445caf27c5eb3018f7c3dd680334c4f659ff430f2f5b",
+        "schema.sql": "a17797b7aa1f7e7c23aeb84e3e75d31578226e8ec05ec015539a76ea1c826668",
+        "storage.py": "cca2616b628f8abf2887b510fd1b81180e4373a424ebee3d332fe3ec4c45efc5"
+      },
+      "usage": {
+        "tokens": {
+          "input": 1101,
+          "output": 47,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 1148
+        },
+        "cost_usd": {
+          "input": 0.002202,
+          "output": 0.00047,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.002672
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-sol"
+        ],
+        "response_models": [],
+        "assistant_error": true,
+        "settled": true
+      },
+      "activity": {
+        "assistant_messages": 2,
+        "bash_calls_completed": 1,
+        "bash_calls_failed": 0,
+        "bash_calls_unfinished": 0,
+        "first_standalone_smoke_success_seconds": null,
+        "stream_parseable": true
+      },
+      "groups": [],
+      "saved_workspace_pass": false,
+      "behavior_pass": false
+    }
+  ]
+}

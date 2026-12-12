@@ -1,0 +1,116 @@
+{
+  "revision": "5d17754f314ff740951bc5e57c9d8965fe384829",
+  "mode": "post-hoc offline replay; not new attempts or replacements for the frozen grades",
+  "groups": {
+    "sol/library_port-2-snekql": [
+      {
+        "name": "legacy_cutover",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "durable_retry",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "transactional_write",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "atomic_rollback",
+        "passed": true,
+        "detail": ""
+      }
+    ],
+    "terra/library_port-1-sqlalchemy": [
+      {
+        "name": "legacy_cutover",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "durable_retry",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "transactional_write",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "atomic_rollback",
+        "passed": true,
+        "detail": ""
+      }
+    ],
+    "terra/library_port-1-snekql": [
+      {
+        "name": "legacy_cutover",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "durable_retry",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "transactional_write",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "atomic_rollback",
+        "passed": true,
+        "detail": ""
+      }
+    ],
+    "terra/library_port-2-snekql": [
+      {
+        "name": "legacy_cutover",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "durable_retry",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "transactional_write",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "atomic_rollback",
+        "passed": true,
+        "detail": ""
+      }
+    ],
+    "terra/library_port-2-sqlalchemy": [
+      {
+        "name": "legacy_cutover",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "durable_retry",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "transactional_write",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "name": "atomic_rollback",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  }
+}

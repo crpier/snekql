@@ -1,0 +1,45 @@
+{
+  "terra": [],
+  "sol": [
+    [
+      "reconciliation_export-1-snekql",
+      "reconciliation_export-1-sqlalchemy"
+    ],
+    [
+      "allocation_skew-1-sqlalchemy",
+      "allocation_skew-1-snekql"
+    ],
+    [
+      "legacy_join-1-sqlalchemy-guided",
+      "legacy_join-1-snekql-guided",
+      "legacy_join-1-snekql",
+      "legacy_join-1-sqlalchemy"
+    ],
+    [
+      "hold_maintenance-2-snekql",
+      "hold_maintenance-2-sqlalchemy",
+      "hold_followup-2-sqlalchemy-chained",
+      "hold_followup-2-snekql-chained"
+    ],
+    [
+      "hold_maintenance-1-sqlalchemy",
+      "hold_maintenance-1-snekql",
+      "hold_followup-1-snekql-chained",
+      "hold_followup-1-sqlalchemy-chained"
+    ],
+    [
+      "hold_followup-1-sqlalchemy",
+      "hold_followup-1-snekql"
+    ],
+    [
+      "legacy_join-2-sqlalchemy",
+      "legacy_join-2-snekql",
+      "legacy_join-2-snekql-guided",
+      "legacy_join-2-sqlalchemy-guided"
+    ],
+    [
+      "hold_followup-2-snekql",
+      "hold_followup-2-sqlalchemy"
+    ]
+  ]
+}

@@ -2,6 +2,11 @@
 
 Question: can a fresh agent deliver correct, typed, maintainable application code against an existing or new SQLite database? This is a task calibration, not a population estimate or a comparison of database throughput. Do not pool these scores with the [December 1 measurements](README.md), which used a different snekql build, and in some cases different SQLAlchemy rules.
 
+The [December 12 run](../results/2026-12-12-agent-sqlite-v2/README.md) used
+`4ed407b`. The current port grader additionally verifies that a fresh write
+succeeds after a retry, without assuming gapless receipt IDs. `--execute`
+starts the full schedule again; it does not resume a partial run.
+
 ## Freeze before spending
 
 Use the locked checkout and SQLAlchemy 2.1.1 docs (`doc/build` from `5b470bec3440c30f7d2d9cc49bcbc844aa304a99`). The first three commands below do not call a model. Choose fresh private paths outside the source tree. Run on a Linux host with bubblewrap, user namespaces, Pi authentication and the listed models available.
