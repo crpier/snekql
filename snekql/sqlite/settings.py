@@ -48,6 +48,14 @@ def _sqlite_synchronous_setting(
     )
 
 
+_QUERY_ONLY_SETTING = ConnectionSetting(
+    name="query_only",
+    apply_statements=("PRAGMA query_only = ON",),
+    probe_sql="PRAGMA query_only",
+    expected_value=1,
+    expectation="1 (ON)",
+)
+
 SQLITE_FILE_CONNECTION_SETTINGS: tuple[ConnectionSetting, ...] = (
     _SQLITE_WAL_SETTING,
     _sqlite_synchronous_setting("normal"),
@@ -118,12 +126,15 @@ async def apply_sqlite_connection_settings(
     connection: Connection,
     *,
     file_backed: bool,
+    read_only: bool = False,
     durability: Literal["normal", "full"] = "normal",
 ) -> None:
     """Apply and verify the required PRAGMAs on one SQLite connection."""
 
     file_settings = SQLITE_FILE_CONNECTION_SETTINGS
-    if durability == "full":
+    if read_only:
+        file_settings = (_QUERY_ONLY_SETTING,)
+    elif durability == "full":
         file_settings = (
             _SQLITE_WAL_SETTING,
             _sqlite_synchronous_setting(durability),

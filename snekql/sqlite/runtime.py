@@ -3,6 +3,7 @@
 lazy import asyncio
 lazy import logging
 lazy from collections.abc import Sequence
+lazy from pathlib import Path
 lazy from sqlite3 import (
     SQLITE_BUSY,
     SQLITE_BUSY_SNAPSHOT,
@@ -33,8 +34,9 @@ lazy from snekql.model import Table
 lazy from snekql.sqlite._buffered_connection import (
     BufferedConnection,
     BufferedExecuteConstraintError,
+    ReadOnlyFile,
 )
-lazy from snekql.sqlite.config import Config
+lazy from snekql.sqlite.config import Config, ReadOnlyConfig
 lazy from snekql.sqlite.migrations import (
     SQLiteMigrationConnectionState,
     apply_sqlite_migrations,
@@ -330,6 +332,11 @@ class SQLiteRuntime:
         )
 
     @property
+    def read_only_file(self) -> bool:
+        """Whether every physical lease uses SQLite's native read-only mode."""
+        return isinstance(self.connection_pool.database_path, ReadOnlyFile)
+
+    @property
     def telemetry(self) -> Telemetry:
         """Share one observer dispatcher across pool and runtime operations."""
         return self.connection_pool.gate.telemetry
@@ -433,6 +440,9 @@ class SQLiteRuntime:
     ) -> MigrationResult:
         """Apply pending migrations on a pooled connection (ADR 0007)."""
 
+        if self.read_only_file:
+            msg = "cannot migrate a read-only SQLite file"
+            raise DatabaseRuntimeError(msg)
         connection = await self.connection_pool.acquire(self.acquire_timeout)
         connection_state = SQLiteMigrationConnectionState()
         try:
@@ -487,7 +497,7 @@ class SQLiteRuntime:
             return result
 
 
-async def initialize_runtime(config: Config) -> SQLiteRuntime:
+async def initialize_runtime(config: Config | ReadOnlyConfig) -> SQLiteRuntime:
     """Open SQLite connectivity and a connection pool; do no schema work.
 
     Initialization is connect-only (ADR 0007): it proves it can open and use a
@@ -495,26 +505,34 @@ async def initialize_runtime(config: Config) -> SQLiteRuntime:
     explicit verbs on the Database.
     """
 
-    database_path = normalize_sqlite_database(config.database)
-    logger.debug("sqlite connection opening: %s", database_path)
-    connection = await open_sqlite_connection(
-        database_path, durability=config.durability
-    )
+    if isinstance(config, ReadOnlyConfig):
+        path = Path(config.database)
+        if not path.is_absolute():
+            path = await asyncio.to_thread(path.absolute)
+        database_path = ReadOnlyFile(path)
+        retry_policy = DEFAULT_BUSY_RETRY_POLICY
+        durability: Literal["normal", "full"] = "normal"  # Unused for readers.
+    else:
+        database_path = normalize_sqlite_database(config.database)
+        retry_policy = BusyRetryPolicy(
+            max_retries=config.busy_max_retries,
+            base_backoff=config.busy_base_backoff,
+            max_backoff=config.busy_max_backoff,
+        )
+        durability = config.durability
+    logger.debug("sqlite connection opening")
+    connection = await open_sqlite_connection(database_path, durability=durability)
     return SQLiteRuntime(
         acquire_timeout=config.acquire_timeout,
         operation_timeout=config.operation_timeout,
         connection_pool=SQLiteConnectionPool(
             database_path=database_path,
             initial_connection=connection,
-            durability=config.durability,
+            durability=durability,
             pool_size=config.pool_size,
         ),
         parameter_visibility=config.parameter_visibility,
-        busy_retry_policy=BusyRetryPolicy(
-            max_retries=config.busy_max_retries,
-            base_backoff=config.busy_base_backoff,
-            max_backoff=config.busy_max_backoff,
-        ),
+        busy_retry_policy=retry_policy,
     )
 
 

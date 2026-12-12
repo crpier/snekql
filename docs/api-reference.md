@@ -13,6 +13,7 @@ MariaDB support.
 
 | Operation | Contract | Details |
 | --- | --- | --- |
+| `sqlite.ReadOnlyConfig(database=path)` | Existing SQLite file, no journal selection or write transactions | [Read-only files](engine-settings.md#read-an-existing-sqlite-file) |
 | `Config(...)` | Backend-owned connection, pool, timeout and durability settings | [Connection lifecycle](connection-lifecycle.md), [engine settings](engine-settings.md) |
 | `await Database.initialize(config, observer=...)` | Connect and establish policy; never create schema | [Service recipes](service-recipes.md) |
 | `async with database` / `await database.close()` | Own and close the pool, including failure cleanup | [Connection lifecycle](connection-lifecycle.md) |
@@ -264,6 +265,7 @@ against both namespaces' `__all__` lists.
 | `RawResultShapeError` | yes | yes |
 | `RawStatement` | yes | yes |
 | `Real` | yes | yes |
+| `ReadOnlyConfig` | yes | no |
 | `ReadQuery` | yes | yes |
 | `ReadType` | yes | yes |
 | `ResultCardinalityError` | yes | yes |

@@ -99,7 +99,7 @@ lazy from snekql.runtime import Unparsed
 lazy from snekql.sqlite._dialect_sql import SQLITE_QUERY_DIALECT
 lazy from snekql.sqlite._raw import RawStatement, raw
 lazy from snekql.sqlite._schema_ddl import scaffold_sqlite_ddl as scaffold
-lazy from snekql.sqlite.config import Config, _build_default_config
+lazy from snekql.sqlite.config import Config, ReadOnlyConfig, _build_default_config
 lazy from snekql.sqlite.functions import case, literal
 lazy from snekql.sqlite.model import Col, FKCol, GenCol, Model, complete
 lazy from snekql.sqlite.recursive import Cte, NamedOperand, recursive_cte
@@ -225,6 +225,7 @@ __all__ = [
     "QueryError",
     "RawResultShapeError",
     "RawStatement",
+    "ReadOnlyConfig",
     "ReadQuery",
     "ReadType",
     "Real",

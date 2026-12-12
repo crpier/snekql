@@ -124,6 +124,8 @@ Use the linked guides for these deliberate choices:
   file-backed policy. Storage hardware still matters.
 - [Isolation and read-only transactions](error-handling.md#transaction-isolation-and-access-mode):
   backend support differs. `read_only=True` is not a substitute for database permissions.
+  To avoid creating a SQLite file or selecting WAL at startup, open it with
+  [`sqlite.ReadOnlyConfig`](engine-settings.md#read-an-existing-sqlite-file).
 - [MariaDB row locks](error-handling.md#locking-selects): `.for_update()` supports
   blocking, nowait, and skip-locked policies for supported SELECTs. Keep the read
   and its write in the same transaction. SQLite has no emulated equivalent.

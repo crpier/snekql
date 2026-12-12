@@ -18,7 +18,7 @@ lazy from snekql.errors import (
     DatabaseRuntimeError,
     PoolTimeoutError,
 )
-lazy from snekql.sqlite._buffered_connection import connect
+lazy from snekql.sqlite._buffered_connection import ReadOnlyFile, connect
 lazy from snekql.sqlite.settings import apply_sqlite_connection_settings
 lazy from snekql.validation import NonNegativeFloat, PositiveInt
 
@@ -74,7 +74,7 @@ async def _close_partial(
 
 
 async def open_sqlite_connection(
-    database_path: str,
+    database_path: str | ReadOnlyFile,
     *,
     durability: Literal["normal", "full"] = "normal",
     quarantine: Callable[[Connection], Awaitable[None]] | None = None,
@@ -90,10 +90,14 @@ async def open_sqlite_connection(
         await apply_sqlite_connection_settings(
             connection,
             file_backed=database_path != ":memory:",
+            read_only=isinstance(database_path, ReadOnlyFile),
             durability=durability,
         )
     except BaseException as error:
         await _close_partial(opening, quarantine)
+        if isinstance(database_path, ReadOnlyFile) and isinstance(error, Error):
+            msg = "could not open existing SQLite file read-only"
+            raise DatabaseRuntimeError(msg) from error
         if connection is not None and isinstance(error, Error):
             msg = "could not initialize SQLite connection"
             raise DatabaseRuntimeError(msg) from error
@@ -127,7 +131,7 @@ class SQLiteConnectionPool:
 
     closed: bool
     closing: bool
-    database_path: str
+    database_path: str | ReadOnlyFile
     gate: FairAdmissionGate
     idle_connections: list[Connection]
     pool_size: PositiveInt
@@ -136,14 +140,14 @@ class SQLiteConnectionPool:
     def __init__(
         self,
         *,
-        database_path: str,
+        database_path: str | ReadOnlyFile,
         initial_connection: Connection,
         durability: Literal["normal", "full"] = "normal",
         pool_size: PositiveInt,
     ) -> None:
         self.closed: bool = False
         self.closing: bool = False
-        self.database_path: str = database_path
+        self.database_path = database_path
         self.durability: Literal["normal", "full"] = durability
         self.idle_connections: list[Connection] = [initial_connection]
         self.pool_size: PositiveInt = pool_size

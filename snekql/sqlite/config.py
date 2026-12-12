@@ -61,8 +61,29 @@ def _validate_sqlite_config(  # noqa: PLR0913
         raise DatabaseRuntimeError(msg)
 
 
+class _SQLiteBackend:
+    @property
+    def backend_family(self) -> Literal["sqlite"]:
+        """Identify the backend family this config initializes."""
+        return "sqlite"
+
+    async def initialize_runtime(self) -> object:
+        """Import the driver only at initialization time."""
+        try:
+            runtime_module = import_module("snekql.sqlite.runtime")
+            return await cast("Any", runtime_module).initialize_runtime(self)
+        except ModuleNotFoundError as error:
+            if error.name == "aiosqlite":
+                msg = (
+                    "SQLite runtime requires the aiosqlite extra; "
+                    "install with snekql[aiosqlite]"
+                )
+                raise DatabaseRuntimeError(msg) from error
+            raise
+
+
 @dataclass(frozen=True, kw_only=True)
-class Config:
+class Config(_SQLiteBackend):
     """SQLite backend configuration for explicit runtime initialization.
 
     >>> from pathlib import Path
@@ -108,26 +129,42 @@ class Config:
         pool_size = _resolve_pool_size(self.database, self.pool_size)
         object.__setattr__(self, "pool_size", pool_size)
 
-    @property
-    def backend_family(self) -> Literal["sqlite"]:
-        """Identify the backend family this config initializes."""
 
-        return "sqlite"
+@validate_boundary(error_type=DatabaseRuntimeError)
+def _validate_reader(
+    database: Path,
+    acquire_timeout: NonNegativeFloat,
+    operation_timeout: NonNegativeFloat,
+    pool_size: PositiveInt,
+    parameter_visibility: ParameterVisibility,
+) -> None:
+    del acquire_timeout, operation_timeout, pool_size, parameter_visibility
+    if str(database) == ":memory:" or "\0" in str(database):
+        msg = "SQLite read-only access requires a file path"
+        raise DatabaseRuntimeError(msg)
 
-    async def initialize_runtime(self) -> object:
-        """Import and initialize the SQLite Backend Runtime Adapter lazily."""
 
-        try:
-            runtime_module = import_module("snekql.sqlite.runtime")
-            return await cast("Any", runtime_module).initialize_runtime(self)
-        except ModuleNotFoundError as error:
-            if error.name == "aiosqlite":
-                msg = (
-                    "SQLite runtime requires the aiosqlite extra; "
-                    "install with snekql[aiosqlite]"
-                )
-                raise DatabaseRuntimeError(msg) from error
-            raise
+@dataclass(frozen=True, kw_only=True)
+class ReadOnlyConfig(_SQLiteBackend):
+    """Open an existing SQLite file read-only, without choosing its journal mode.
+
+    Live WAL access can still create or use auxiliary files in the directory.
+    """
+
+    database: Path
+    acquire_timeout: NonNegativeFloat = 30.0
+    operation_timeout: NonNegativeFloat = 30.0
+    pool_size: PositiveInt = 5
+    parameter_visibility: ParameterVisibility = "redacted"
+
+    def __post_init__(self) -> None:
+        _validate_reader(
+            self.database,
+            self.acquire_timeout,
+            self.operation_timeout,
+            self.pool_size,
+            self.parameter_visibility,
+        )
 
 
 def _build_default_config(

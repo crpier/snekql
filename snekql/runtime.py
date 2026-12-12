@@ -293,6 +293,14 @@ class QueryCodec(Protocol):
 
 
 @runtime_checkable
+class _FileAccessRuntime(Protocol):
+    """Optional native file access restriction, independent of transaction policy."""
+
+    @property
+    def read_only_file(self) -> bool: ...
+
+
+@runtime_checkable
 class _ObservedRuntime(Protocol):
     """Optional observer and pool statistics support, without driver access."""
 
@@ -795,6 +803,14 @@ class Transaction[FamilyT: BackendFamily]:
         if runtime is None:
             msg = "use db.transaction(...) to start a transaction"
             raise DatabaseRuntimeError(msg)
+        self._read_only_file = (
+            isinstance(runtime, _FileAccessRuntime) and runtime.read_only_file
+        )
+        if self._read_only_file:
+            if read_only is False:
+                msg = "read-only file cannot start a read-write transaction"
+                raise DatabaseRuntimeError(msg)
+            read_only = True
         if runtime.backend_family == "sqlite":
             if isolation not in (None, "serializable"):
                 msg = "SQLite supports only serializable isolation"
@@ -1547,6 +1563,9 @@ class Transaction[FamilyT: BackendFamily]:
         async with self._lock:
             self._check_nested_owner()
             connection = self.require_connection()
+            if self._read_only_file:
+                msg = "execute is unavailable on a read-only file; use fetch methods for reads"
+                raise DatabaseRuntimeError(msg)
             if isinstance(query, RawStatement):
                 plan = lower_raw(
                     query,

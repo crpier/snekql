@@ -24,6 +24,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from research.sqlite_open_634.measure import counters, sample, seed
 
+
 async def run(root: Path) -> None:
     source = root / "seed.db"
     seed(source, wal=True)
@@ -34,6 +35,7 @@ async def run(root: Path) -> None:
         if i >= 6:
             samples.append(result)
     print({k: median(s[k] for s in samples) for k in samples[0]})
+
 
 with TemporaryDirectory(dir="/var/tmp") as folder:
     asyncio.run(run(Path(folder)))
