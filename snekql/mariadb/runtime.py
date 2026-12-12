@@ -364,6 +364,11 @@ class MariaDBConnectionPool:
                     await self.gate.release()
                 raise
             else:
+                try:
+                    self.gate.check_deadline(deadline, acquisition_timeout)
+                except PoolTimeoutError:
+                    await self.release(connection)
+                    raise
                 return connection
         except BaseException as error:
             if isinstance(error, anyio.get_cancelled_exc_class()):
@@ -420,6 +425,8 @@ class MariaDBConnectionPool:
             remaining = deadline - anyio.current_time()
             with anyio.fail_after(remaining):
                 while True:
+                    self.check_accepting_work()
+                    self.gate.check_deadline(deadline, acquisition_timeout)
                     connection = await acquire()
                     # aiomysql's connected_time uses the event loop clock. Its
                     # last_usage instead tracks cursor creation, not idle time.
@@ -540,7 +547,7 @@ class MariaDBConnectionPool:
             self.closing = True
             # Wake parked acquirers so they re-check ``check_accepting_work``
             # and fail fast instead of waiting out their own deadline.
-            self.gate.condition.notify_all()
+            self.gate.notify_work_state_changed()
         try:
             pool = cast("Any", self.pool)
             pool.close()
@@ -671,11 +678,20 @@ class MariaDBRuntime:
 
         connection = await self.connection_pool.acquire(self.acquire_timeout)
         try:
-            return await verify_mariadb_migrations(
+            status = await verify_mariadb_migrations(
                 connection, migrations, minimum_applied=minimum_applied
             )
-        finally:
+        except anyio.get_cancelled_exc_class(), _import_aiomysql().Error:
+            with anyio.CancelScope(shield=True):
+                await self.connection_pool.discard(connection)
+            raise
+        except BaseException:
+            with anyio.CancelScope(shield=True):
+                await self.connection_pool.release(connection)
+            raise
+        else:
             await self.connection_pool.release(connection)
+            return status
 
     async def verify_schema(
         self,

@@ -255,7 +255,7 @@ async def work_check_error_while_parked_propagates_and_discards_ticket() -> None
 
         rejecting[0] = True
         async with gate.condition:
-            gate.condition.notify_all()
+            gate.notify_work_state_changed()
         await rejected.wait()
 
     # The rejected acquirer left no dead ticket behind: once the gate accepts

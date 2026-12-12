@@ -2,6 +2,7 @@
 
 New here? Start with [your first query](getting-started.md). It is a complete
 SQLite script you can copy and run without a server.
+For bulk upserts and dynamic filters, run the [SQLite batch writer](sqlite-batch-writer.md).
 
 Using a coding agent? [Install the included skill or add consumer instructions](agent-instructions.md)
 so it reads these guides for snekql tasks.
@@ -31,6 +32,7 @@ does not replace or convert raw-SQL histories; keep deployment targets separate.
 - [Named results and RETURNING](results.md)
 - [CTEs](ctes.md), [UNION](unions.md), and [recursive queries](recursive-ctes.md)
 - [Integer literals](literals.md) for constants in named query results
+- [Validated raw reads](validated-raw-reads.md): run a typed SQLite read and stream chunks.
 - [Raw SQL](raw-sql.md) and [reporting recipes](reporting.md)
 - [Inspect SQL and query plans](inspecting-queries.md)
 

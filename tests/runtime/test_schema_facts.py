@@ -395,6 +395,45 @@ async def missing_indexes_have_no_matched_property_facts() -> None:
     )
 
 
+@test(mark="medium")
+async def sqlite_undeclared_unique_constraints_are_index_drift() -> None:
+    """Inline and composite uniqueness affect writes; a primary key is not extra."""
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        __tablename__ = "fact_entry"
+        id: sqlite.Col[str] = sqlite.Text(primary_key=True)
+        label: sqlite.Col[str] = sqlite.Text()
+        code: sqlite.Col[int] = sqlite.Integer()
+
+    async with await sqlite.Database.initialize(
+        sqlite.Config(database=":memory:")
+    ) as database:
+        await database.migrate(
+            {
+                "001": """
+                CREATE TABLE fact_entry (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    label TEXT NOT NULL UNIQUE,
+                    code INTEGER NOT NULL,
+                    UNIQUE(label, code)
+                ) STRICT
+            """
+            }
+        )
+        with assert_raises(sqlite.SchemaVerificationError) as error:
+            await database.verify([Entry])
+
+    assert_eq(
+        [
+            fact.status
+            for fact in error.exception.result.facts
+            if fact.kind == "index.presence"
+        ],
+        ["drift", "drift"],
+    )
+
+
 @test(mark="fast")
 async def primary_key_membership_does_not_certify_order() -> None:
     """Reordered composite keys retain matched membership but explicit unchecked structure."""

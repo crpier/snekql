@@ -16,7 +16,11 @@ lazy from typing import (
 
 lazy from snekql._output_label import _OutputLabel
 lazy from snekql._query_readiness import _ExecutableQuery
-lazy from snekql.errors import QueryCompilationError, QueryConstructionError
+lazy from snekql.errors import (
+    ModelValidationError,
+    QueryCompilationError,
+    QueryConstructionError,
+)
 
 type AggregateFunction = Literal["AVG", "COUNT", "MAX", "MIN", "SUM"]
 
@@ -277,9 +281,24 @@ class ComparisonPredicate[OwnerT, FamilyT = Any](_PredicateNode[OwnerT, FamilyT]
         rendered, operand_params = compiler.render_operand(self.operand)
         encode = compiler.value_encoder(self.operand)
         operator = _COMPARISON_SQL_OPERATORS[self.operator]
+        try:
+            encoded = encode(self.value)
+        except (ModelValidationError, QueryConstructionError) as error:
+            # Keep the encoder's validation, exception class, and cause intact.
+            if (
+                len(error.args) == 1
+                and isinstance(error.args[0], str)
+                and isinstance(self.value, ColumnRef)
+            ):
+                msg = (
+                    f"{error.args[0]}; {self.operator}() takes a scalar value; "
+                    f"use .{self.operator}_col(other) for a compatible column or expression"
+                )
+                error.args = (msg,)
+            raise
         return (
             f"{rendered} {operator} {compiler.placeholder}",
-            (*operand_params, encode(self.value)),
+            (*operand_params, encoded),
         )
 
 
@@ -317,13 +336,16 @@ class MembershipPredicate[OwnerT, FamilyT = Any](_PredicateNode[OwnerT, FamilyT]
         self,
         compiler: PredicateCompiler,
     ) -> tuple[str, tuple[object, ...]]:
-        if not self.values:
+        if not self.values and self.negated:
             msg = "IN predicates require at least one value"
             raise QueryCompilationError(msg)
         if any(value is None for value in self.values):
             msg = "IN predicate values cannot be None"
             raise QueryCompilationError(msg)
         rendered, operand_params = compiler.render_operand(self.operand)
+        if not self.values:
+            # Keep operand validation, but emit neither its SQL nor its bindings.
+            return "1 = 0", ()
         encode = compiler.value_encoder(self.operand)
         placeholders = ", ".join(compiler.placeholder for _ in self.values)
         operator = "NOT IN" if self.negated else "IN"
@@ -645,6 +667,21 @@ class Comparable[OwnerT, ValueT, ColumnValueT = ValueT, FamilyT = Any]:
             msg = "in_() values cannot be None"
             raise QueryConstructionError(msg)
         return MembershipPredicate(operand=self, values=values, negated=False)
+
+    def in_values(
+        self,
+        values: list[ValueT] | tuple[ValueT, ...] | set[ValueT] | frozenset[ValueT],
+        /,
+    ) -> Predicate[OwnerT, FamilyT]:
+        """Match one of these literal values, or match nothing if empty."""
+        if not isinstance(values, (list, tuple, set, frozenset)):
+            msg = "in_values() requires a list, tuple, set, or frozenset"
+            raise QueryConstructionError(msg)
+        candidates = tuple(values)
+        if any(candidate is None for candidate in candidates):
+            msg = "in_values() values cannot be None"
+            raise QueryConstructionError(msg)
+        return MembershipPredicate(operand=self, values=candidates, negated=False)
 
     @overload
     def not_in(self, value: ValueT, /) -> Predicate[OwnerT, FamilyT]: ...
@@ -973,7 +1010,11 @@ class _OrderBy[OwnerT](OrderBy[OwnerT]):
 
 
 class DoNothing:
-    """Conflict action that discards an insert instead of raising.
+    """Conflict action that skips the insert on a matching unique-key conflict.
+
+    SQLite skips the conflicting row. MariaDB uses a self-assignment in
+    `ON DUPLICATE KEY UPDATE`: the server chooses the conflicting key and
+    UPDATE triggers can run and change the stored row.
 
     Pass the bare marker as an `on_conflict` action:
 

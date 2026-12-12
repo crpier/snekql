@@ -236,11 +236,13 @@ class _FirstColumnQueryCodec:
         *,
         cardinality: SelectCardinality,
         validate: bool = True,
+        allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]:
         return SQLITE_CODEC.compile_select_plan(
             query,
             cardinality=cardinality,
             validate=validate,
+            allow_buffered_limit=allow_buffered_limit,
         )
 
     def compile_write_plan[ResultT](

@@ -216,6 +216,70 @@ async def mariadb_mixed_operations_preserve_grouping(
     )
 
 
+class CandidateRole:
+    """The enclosing row against which each operand is evaluated."""
+
+
+@test(mark="medium")
+async def sqlite_correlated_mixed_union_preserves_scope_and_pagination() -> None:
+    database = await load_fixture(provide_sqlite_events())
+    candidate = sqlite.alias(Event, CandidateRole, name="candidate")
+    token = Event.event_id.label("event_id")
+    exact = (
+        sqlite.select(Event)
+        # The model builder's static owner excludes the enclosing alias.
+        .where(Event.event_id.eq_col(candidate.column(Event.event_id)))  # ty: ignore[invalid-argument-type]
+        .project(Row, event_id=token)
+    )
+    first = exact.where(Event.event_id.eq(1))
+    combined = first.union_all(exact.union(exact))
+    predicate = sqlite.exists(
+        combined.order_by(combined.column(token).asc()).limit(1).offset(1)
+    )
+    async with database.transaction() as tx:
+        rows = await tx.fetch_all(sqlite.select(candidate).where(predicate))
+    assert_eq([row.event_id for row in rows], [1])
+
+
+@test(mark="slow")
+async def mariadb_correlated_union_keeps_outer_alias_and_native_set_operations() -> (
+    None
+):
+    database = await load_fixture(provide_mariadb_events())
+    candidate = mariadb.alias(MariaEvent, CandidateRole, name="candidate")
+    token = MariaEvent.event_id.label("event_id")
+    exact = (
+        mariadb.select(MariaEvent)
+        # The model builder's static owner excludes the enclosing alias.
+        .where(MariaEvent.event_id.eq_col(candidate.column(MariaEvent.event_id)))  # ty: ignore[invalid-argument-type]
+        .project(Row, event_id=token)
+    )
+    first = exact.where(MariaEvent.event_id.eq(1))
+    fixed = (
+        mariadb.select(MariaEvent)
+        .where(MariaEvent.event_id.eq(1))
+        .project(Row, event_id=token)
+    )
+    async with database.transaction() as tx:
+        for combined, expected in (
+            (exact.union_all(first), [1]),
+            (exact.union(first), []),
+            (exact.union_all(fixed.union(fixed)), [1, 2, 3]),
+        ):
+            predicate = mariadb.exists(
+                combined.order_by(combined.column(token).desc()).limit(1).offset(1)
+            )
+            rows = await tx.fetch_all(mariadb.select(candidate).where(predicate))
+            assert_eq([row.event_id for row in rows], expected)
+
+    nested = exact.union(exact).union_all(first)
+    with assert_raises(mariadb.QueryCompilationError) as error:
+        mariadb.select(candidate).where(mariadb.exists(nested)).compile()
+    assert_eq(
+        str(error.exception), "MariaDB cannot compile a correlated nested UNION operand"
+    )
+
+
 @test(mark="medium")
 async def nullable_union_uses_sql_null_equality() -> None:
     """Two NULL rows collapse under UNION without Python set equality."""

@@ -126,8 +126,10 @@ but binary equality predicates will not match it. Follow the
 ## Database defaults
 
 Use a `GenCol` when the database may supply a value. `CurrentTimestamp` asks it
-for the current UTC instant on a `UtcDatetime` column; `LiteralDefault(value)` declares a supported SQL
-literal default. Both are different from Python's `default=value`.
+for the current UTC instant on a non-JSON `UtcDatetime` column;
+`LiteralDefault(value)` declares a supported SQL literal default. Both are
+different from Python's `default=value`. For a timestamp inside JSON, pass a
+Python value so the column codec serializes it as JSON.
 
 Omitted generated values stay `PENDING_GENERATION` in the Pending object. Use
 SELECT or RETURNING to read what the database supplied. You can also pass an

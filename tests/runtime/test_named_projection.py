@@ -41,6 +41,26 @@ async def named_projection_materializes_declared_result() -> None:
     assert_eq(rows, [PersonSummary(id=1, name="Ada")])
 
 
+class NameAsID(BaseModel):
+    id: str
+
+
+@test(mark="medium")
+async def named_projection_orders_before_paging_by_the_source_column() -> None:
+    """An output label cannot change what ordering by a source column means."""
+    database = await load_fixture(provide_people())
+    query = (
+        sqlite.select(Person)
+        .project(NameAsID, id=Person.name)
+        .order_by(Person.id.asc())
+        .limit(1)
+    )
+
+    async with database.transaction() as transaction:
+        await transaction.execute(sqlite.insert(Person(id=0, name="Zoe")))
+        assert_eq(await transaction.fetch_one(query), NameAsID(id="Zoe"))
+
+
 @test(mark="medium")
 async def named_projection_preserves_unmatched_alias_null() -> None:
     """A projected alias column may be absent despite non-null physical storage."""
@@ -132,6 +152,38 @@ async def provide_maria_people() -> AsyncGenerator[mariadb.Database]:
         async with database.transaction() as transaction:
             await transaction.execute(mariadb.insert(MariaPerson(id=1, name="Ada")))
         yield database
+
+
+@test(mark="slow")
+async def mariadb_named_projection_orders_groups_by_the_source_column() -> None:
+    """Source grouping keys keep their meaning when a result label reuses a key name."""
+    database = await load_fixture(provide_maria_people())
+    query = (
+        mariadb.select(MariaPerson)
+        .project(NameAsID, id=MariaPerson.name)
+        .group_by(MariaPerson.id, MariaPerson.name)
+        .order_by(MariaPerson.id.asc())
+        .limit(1)
+    )
+
+    async with database.transaction() as transaction:
+        await transaction.execute(mariadb.insert(MariaPerson(id=2, name="Abby")))
+        assert_eq(await transaction.fetch_one(query), NameAsID(id="Ada"))
+
+
+@test(mark="slow")
+async def mariadb_named_projection_having_retains_source_identity() -> None:
+    """The output label `id` must not compete with the filtered grouping column."""
+    database = await load_fixture(provide_maria_people())
+    query = (
+        mariadb.select(MariaPerson)
+        .project(NameAsID, id=MariaPerson.name)
+        .group_by(MariaPerson.id, MariaPerson.name)
+        .having(MariaPerson.id.gt(1))
+    )
+    async with database.transaction() as transaction:
+        await transaction.execute(mariadb.insert(MariaPerson(id=2, name="Abby")))
+        assert_eq(await transaction.fetch_all(query), [NameAsID(id="Abby")])
 
 
 @test(mark="slow")

@@ -13,12 +13,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from sqlite3 import connect
 from tempfile import TemporaryDirectory
-from typing import Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, cast
 
+from pydantic import PlainSerializer
 from snektest import assert_eq, assert_raises, assert_true, test
 
 from snekql.sqlite import (
     PENDING_GENERATION,
+    Blob,
     Config,
     Database,
     ExecutionError,
@@ -262,6 +264,53 @@ async def parameter_values_require_an_explicit_runtime_opt_in() -> None:
 
     assert_true("visible@example.com" in logs.find(logging.ERROR, "write query failed"))
     assert_true("visible@example.com" in str(raised.exception))
+
+
+@test(mark="medium")
+async def suppressed_debug_does_not_render_successful_query_values() -> None:
+    """Opting in to values does not format them for a disabled log level."""
+    rendered = 0
+
+    class BoundBytes(bytes):
+        def __repr__(self) -> str:
+            nonlocal rendered
+            rendered += 1
+            return super().__repr__()
+
+    def to_bound_bytes(value: bytes) -> bytes:
+        return BoundBytes(value)
+
+    class Payload[S = Pending](Model[S]):
+        __row_type__: ClassVar[ReadType[Payload[Row]]]
+        content: Payload.Col[Annotated[bytes, PlainSerializer(to_bound_bytes)]] = Blob()
+
+    logger = logging.getLogger("snekql")
+    previous_level = logger.level
+    logger.setLevel(logging.WARNING)
+    try:
+        async with (
+            await initialized_database(
+                Config(database=":memory:", parameter_visibility="values"),
+                models=[Payload],
+            ) as database,
+            database.transaction() as tx,
+        ):
+            await tx.execute(insert(Payload(content=b"example")))
+            query = select(Payload.content).where(Payload.content.eq(b"example"))
+            rendered = 0
+            assert_eq(await tx.fetch_all(query), [b"example"])
+            async with tx.fetch_chunks(query, size=1) as stream:
+                assert_eq(
+                    [row async for batch in stream for row in batch], [b"example"]
+                )
+            assert_eq(rendered, 0)
+
+            with _capture_snekql_logs() as logs:
+                assert_eq(await tx.fetch_all(query), [b"example"])
+                assert_true(logs.has(logging.DEBUG, "params=(b'example',)"))
+                assert_eq(rendered, 1)
+    finally:
+        logger.setLevel(previous_level)
 
 
 @test(mark="medium")

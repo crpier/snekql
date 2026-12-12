@@ -56,9 +56,17 @@ Use column methods rather than Python comparison operators:
 | Greater / less than | `.gt(value)` / `.lt(value)` |
 | Inclusive bounds | `.gte(value)` / `.lte(value)` |
 | Within a range | `.between(low, high)` |
-| In a set | `.in_(values)` |
+| In a set (positional values) | `.in_(first, *rest)` |
+| In a set (one collection) | `.in_values(values)` |
 | Text pattern | `.like(pattern)` |
 | SQL NULL | `.is_null()` |
+
+Use `User.id.in_(1, 2)` for one or more positional values, or
+`User.id.in_values(ids)` when you already have a list, tuple, set, or frozenset.
+Both bind each value as a parameter. An empty collection passed to `in_values`
+is false, even on a NULL column: in an OR it leaves the other condition, and in
+an AND it prevents any match. A write filtered only by `in_values([])` changes
+no rows. `not_in(first, *rest)` still requires at least one positional value.
 
 Combine conditions with `&`, `|`, and `~`, not Python's `and`, `or`, or `not`:
 
@@ -94,6 +102,11 @@ Cardinality applies to the result after SQL filtering, limits, and offsets.
 chooses at most one and cannot detect duplicates. A limit does not create a row.
 Use an explicit ordering with a tie-breaker when choosing the first row matters.
 `fetch_all(query.limit(1))` still returns a list.
+
+For typed MariaDB reads with explicitly non-serializable isolation, the runtime
+can stop after two rows when checking cardinality. It does not add that limit to
+locking reads or when isolation is inherited: doing so could leave matching rows
+unlocked. This does not change compiled SQL shown by the query builder.
 
 A nullable scalar can itself be `None`, so it cannot unambiguously mean “no
 row.” Use a model, tuple, or [named result](results.md) when you need to distinguish
@@ -178,6 +191,11 @@ row. `DoUpdate` supports RETURNING for one row or a batch.
 
 SQLite targets the specified unique key. MariaDB checks **all** unique indexes
 and primary keys; passing a target does not narrow its conflict detection.
+`mariadb.DoNothing` uses a self-assignment in `ON DUPLICATE KEY UPDATE`.
+It does not copy values from the attempted insert, but it does run MariaDB's
+UPDATE triggers. A trigger can change the stored row or produce side effects
+even when the conflict matches the specified key. Do not use this action when
+you need a guarantee that no UPDATE triggers run.
 
 ## Build larger queries
 

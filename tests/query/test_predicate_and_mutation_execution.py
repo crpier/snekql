@@ -8,8 +8,9 @@ from sqlite3 import connect
 from tempfile import TemporaryDirectory
 from typing import ClassVar, cast
 
-from snektest import assert_eq, assert_is, assert_ne, assert_raises, test
+from snektest import assert_eq, assert_is, assert_ne, assert_raises, load_fixture, test
 
+from snekql import mariadb
 from snekql.sqlite import (
     PENDING_GENERATION,
     Integer,
@@ -25,7 +26,7 @@ from snekql.sqlite import (
     select,
     update,
 )
-from tests.helpers import SQLITE_CODEC, initialized_database
+from tests.helpers import SQLITE_CODEC, initialized_database, provide_mariadb_server
 
 
 def _fetch_rows(database_path: Path, sql: str) -> list[tuple[object, ...]]:
@@ -39,7 +40,7 @@ def _fetch_rows(database_path: Path, sql: str) -> list[tuple[object, ...]]:
 
 @test(mark="fast")
 def predicates_reject_ambiguous_or_invalid_intent() -> None:
-    """Predicate helpers reject null ambiguity, empty IN, and non-text LIKE."""
+    """Predicate helpers reject null ambiguity and invalid membership inputs."""
 
     class User[S = Pending](Model[S]):
         """Table model used by predicate construction checks."""
@@ -64,6 +65,18 @@ def predicates_reject_ambiguous_or_invalid_intent() -> None:
 
     with assert_raises(QueryConstructionError):
         _ = email_not_in("a@example.com", None)
+
+    with assert_raises(QueryConstructionError):
+        _ = email_not_in()
+
+    with assert_raises(QueryConstructionError):
+        _ = User.email.in_values("")  # ty: ignore[invalid-argument-type]
+
+    with assert_raises(QueryConstructionError):
+        _ = User.id.in_values(1)  # ty: ignore[invalid-argument-type]
+
+    with assert_raises(QueryConstructionError):
+        _ = User.email.in_values([None])  # ty: ignore[invalid-argument-type]
 
     with assert_raises(QueryConstructionError):
         _ = User.id.like("1%")  # ty: ignore[no-matching-overload]
@@ -198,6 +211,57 @@ def delete_compilation_requires_filter_intent() -> None:
     assert_eq(sql, expected_sql)
     assert_eq(params, ("disabled", "%@example.com"))
     assert_eq(SQLITE_CODEC.compile_write_sql(all_query), ('DELETE FROM "user"', ()))
+
+
+@test(mark="medium")
+async def empty_membership_is_false_in_select_filters() -> None:
+    """An empty collection alone or under AND is false, and OR keeps its other arm."""
+
+    class Entry[S = Pending](Model[S]):
+        __row_type__: ClassVar[ReadType[Entry[Row]]]
+        key: Entry.Col[int] = Integer(primary_key=True)
+        status: Entry.Col[str | None] = Text(nullable=True)
+
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as db,
+        db.transaction() as tx,
+    ):
+        await tx.execute(insert(Entry(key=1, status="active")))
+        await tx.execute(insert(Entry(key=2, status=None)))
+
+        query = select(Entry.key).order_by(Entry.key.asc())
+        empty = Entry.status.in_values([])
+        first_entry = Entry.key.eq(1)
+        assert_eq(await tx.fetch_all(query.where(empty)), [])
+        assert_eq(await tx.fetch_all(query.where(empty | first_entry)), [1])
+        assert_eq(await tx.fetch_all(query.where(empty & first_entry)), [])
+        assert_eq(await tx.fetch_all(query.where(~empty)), [1, 2])
+
+
+@test(mark="medium")
+async def empty_membership_deletes_no_rows_in_mariadb() -> None:
+    """The empty collection remains an explicit filter in a guarded delete."""
+
+    class Entry[S = mariadb.Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
+        key: Entry.Col[int] = mariadb.Integer(primary_key=True)
+
+    server = await load_fixture(provide_mariadb_server())
+    async with await initialized_database(server.config(), models=[Entry]) as database:
+        async with database.transaction() as tx:
+            await tx.execute(mariadb.insert(Entry(key=1)))
+            await tx.execute(mariadb.insert(Entry(key=2)))
+            deleted = await tx.execute(
+                mariadb.delete(Entry).where(Entry.key.in_values(()))
+            )
+
+        async with database.transaction() as tx:
+            remaining = await tx.fetch_all(
+                mariadb.select(Entry.key).order_by(Entry.key.asc())
+            )
+
+    assert_eq(deleted, 0)
+    assert_eq(remaining, [1, 2])
 
 
 @test(mark="medium")

@@ -66,7 +66,7 @@ async def conflict_update_replaces_columns_on_existing_row() -> None:
 
 @test(mark="medium")
 async def conflict_do_nothing_preserves_existing_row() -> None:
-    """A conflicting MariaDB insert leaves the stored row unchanged."""
+    """The self-assignment leaves the stored row unchanged without triggers."""
 
     database = await load_fixture(database_session())
     async with database.transaction() as tx:
@@ -90,6 +90,35 @@ async def conflict_do_nothing_preserves_existing_row() -> None:
 
     assert_eq(stored.name, "Original")
     assert_eq(stored.status, "active")
+
+
+@test(mark="medium")
+async def conflict_do_nothing_still_runs_native_update_triggers() -> None:
+    """The update trigger can modify even a row matching the exact named target."""
+    database = await load_fixture(database_session())
+    async with database.transaction() as tx:
+        await tx.execute(
+            mariadb.raw(
+                "CREATE TRIGGER upsert_sets_status BEFORE UPDATE ON issue239_upsert_user "
+                "FOR EACH ROW SET NEW.status = 'updated by trigger'"
+            )
+        )
+        await tx.execute(
+            mariadb.insert(
+                User(email="a@example.com", name="Original", status="active")
+            )
+        )
+        await tx.execute(
+            mariadb.insert(
+                User(email="a@example.com", name="Replacement", status="inactive")
+            ).on_conflict(User.email, action=mariadb.DoNothing)
+        )
+        stored = await tx.fetch_one(
+            mariadb.select(User).where(User.email.eq("a@example.com"))
+        )
+
+    assert_eq(stored.name, "Original")
+    assert_eq(stored.status, "updated by trigger")
 
 
 @test(mark="medium")

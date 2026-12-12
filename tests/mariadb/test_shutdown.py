@@ -108,6 +108,46 @@ async def shutdown_rejects_checkout_already_probing() -> None:
 
 
 @test(mark="slow")
+async def shutdown_rejects_checkout_between_recycling_attempts() -> None:
+    """An expired socket cannot start another driver checkout during close."""
+    server = await load_fixture(provide_mariadb_server())
+    database = await mariadb.Database.initialize(
+        replace(server.config(pool_size=1), max_connection_lifetime=60.0)
+    )
+    native_acquire = Pool._acquire
+    acquired = Event()
+    recycle = Event()
+
+    async def paused_acquire(self: Pool) -> Connection:
+        connection = await native_acquire(self)
+        assert isinstance(connection, Connection)
+        connection.connected_time -= 120
+        acquired.set()
+        await recycle.wait()
+        return connection
+
+    async def enter_transaction() -> None:
+        async with database.transaction():
+            pass
+
+    try:
+        with patch.object(Pool, "_acquire", paused_acquire), fail_after(5):
+            entering = asyncio.create_task(enter_transaction())
+            await acquired.wait()
+            closing = asyncio.create_task(database.close())
+            await wait_all_tasks_blocked()
+            assert_eq(database.pool_stats().state, "closing")
+            recycle.set()
+            with assert_raises(mariadb.DatabaseClosingError):
+                await entering
+            await closing
+        assert_eq(database.pool_stats().occupied, 0)
+    finally:
+        recycle.set()
+        await database.close()
+
+
+@test(mark="slow")
 async def failed_shutdown_can_finish_on_later_close() -> None:
     """Driver cleanup failure remains terminal for new work but cleanup is retryable."""
     server = await load_fixture(provide_mariadb_server())

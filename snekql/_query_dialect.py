@@ -46,6 +46,9 @@ class QueryDialect:
     for_update_sql: Callable[[LockWait], str] | None = None
     supports_delete_returning: bool = False
     supports_update_returning: bool = False
+    buffers_select_on_execute: bool = False
+    supports_correlated_compound_derived_tables: bool = False
+    wrap_paginated_membership: bool = False
 
 
 # Backend-family -> Dialect registry. The core stays dialect-blind (ADR 0004):

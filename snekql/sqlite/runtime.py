@@ -1,7 +1,6 @@
 """SQLite adapter for the backend-neutral query runtime."""
 
 lazy import asyncio
-lazy import contextlib
 lazy import logging
 lazy from collections.abc import Sequence
 lazy from sqlite3 import (
@@ -377,30 +376,30 @@ class SQLiteRuntime:
 
         validate_sqlite_migrations(migrations)
 
-    async def _release_migration_connection(  # noqa: C901 - retain lease ownership across native cancellation
+    async def _settle_schema_connection(  # noqa: C901 - retain lease ownership across native cancellation
         self,
         connection: Connection,
-        connection_state: SQLiteMigrationConnectionState,
+        *,
+        reusable: bool,
+        rollback_pending: bool = False,
     ) -> None:
-        """Return only a transaction-clean migration connection to the pool."""
+        """Return only a transaction-clean schema connection to the pool."""
 
         async def finish() -> BaseException | None:
-            """Settle the migration lease independently of caller cancellation."""
+            """Settle the lease independently of caller cancellation."""
             # Native cancellation bypasses AnyIO shielding. The worker retains
             # the lease until rollback and return/discard have both settled.
             try:
                 discard = False
                 with anyio.CancelScope(shield=True):
-                    if connection.in_transaction:
+                    # A cancelled verification can leave BEGIN queued behind
+                    # worker activity even when the current snapshot says idle.
+                    if rollback_pending or connection.in_transaction:
                         try:
                             await connection.rollback()
                         except Exception:
                             discard = True
-                    if (
-                        discard
-                        or not connection_state.reusable
-                        or connection.in_transaction
-                    ):
+                    if discard or not reusable or connection.in_transaction:
                         await self.connection_pool.discard(connection)
                     else:
                         await self.connection_pool.release(connection)
@@ -445,7 +444,9 @@ class SQLiteRuntime:
                 busy_retry_policy=self.busy_retry_policy,
             )
         finally:
-            await self._release_migration_connection(connection, connection_state)
+            await self._settle_schema_connection(
+                connection, reusable=connection_state.reusable
+            )
 
     async def verify_migrations(
         self, migrations: MigrationPlan, *, minimum_applied: int | None = None
@@ -462,7 +463,9 @@ class SQLiteRuntime:
                 minimum_applied=minimum_applied,
             )
         finally:
-            await self._release_migration_connection(connection, connection_state)
+            await self._settle_schema_connection(
+                connection, reusable=connection_state.reusable
+            )
 
     async def verify_schema(
         self,
@@ -473,16 +476,15 @@ class SQLiteRuntime:
 
         connection = await self.connection_pool.acquire(self.acquire_timeout)
         try:
-            return await verify_sqlite_schema(connection, models, schema_policy)
-        finally:
-            with anyio.CancelScope(shield=True):
-                if connection.in_transaction:
-                    with contextlib.suppress(Error):
-                        await connection.rollback()
-                if connection.in_transaction:
-                    await self.connection_pool.discard(connection)
-                else:
-                    await self.connection_pool.release(connection)
+            result = await verify_sqlite_schema(connection, models, schema_policy)
+        except BaseException:
+            await self._settle_schema_connection(
+                connection, reusable=True, rollback_pending=True
+            )
+            raise
+        else:
+            await self._settle_schema_connection(connection, reusable=True)
+            return result
 
 
 async def initialize_runtime(config: Config) -> SQLiteRuntime:

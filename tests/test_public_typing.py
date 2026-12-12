@@ -661,6 +661,20 @@ if TYPE_CHECKING:
     _ = assert_type(User.email.is_null(), Predicate[User[Pending]])
     _ = assert_type(User.email.is_not_null(), Predicate[User[Pending]])
     _ = assert_type(User.email.in_("a@example.com"), Predicate[User[Pending]])
+    _ = assert_type(User.nickname.in_values(["nick"]), Predicate[User[Pending]])
+    _ = assert_type(User.id.in_values(()), Predicate[User[Pending]])
+    _ = assert_type(User.id.in_values({1, 2}), Predicate[User[Pending]])
+    _ = assert_type(
+        MariadbUser.email.in_values(frozenset({"a@example.com"})),
+        mariadb.Predicate[MariadbUser[Pending]],
+    )
+    _ = User.email.in_values("not a collection of emails")  # ty: ignore[invalid-argument-type]
+    _ = User.id.in_values(1)  # ty: ignore[invalid-argument-type]
+    _ = User.id.in_values(["wrong element type"])  # ty: ignore[invalid-argument-type]
+    _ = User.nickname.in_values([None])  # ty: ignore[invalid-argument-type]
+    _ = delete(User).where(Order.note.in_values([]))  # ty: ignore[invalid-argument-type]
+    _ = User.email.in_(["a@example.com"])  # ty: ignore[invalid-argument-type]
+    _ = User.email.not_in(["a@example.com"])  # ty: ignore[invalid-argument-type]
     _ = assert_type(
         User.email.not_in("a@example.com", "b@example.com"),
         Predicate[User[Pending]],

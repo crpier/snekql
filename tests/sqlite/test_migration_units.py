@@ -10,6 +10,8 @@ from anyio import CancelScope, Event, TemporaryDirectory, fail_after, sleep_fore
 from snektest import Param, assert_eq, assert_raises, fixture, load_fixture, test
 
 from snekql import sqlite
+from snekql._migrations import MigrationRecord, MigrationResult
+from snekql.sqlite import migrations as migration_module
 
 
 @fixture
@@ -39,6 +41,69 @@ async def multiple_statements_share_one_history_identity() -> None:
     async with database.transaction() as transaction:
         rows = await transaction.fetch_all(sqlite.raw("SELECT id FROM entries"))
     assert_eq(rows, [{"id": 1}])
+
+
+@test(mark="medium")
+async def an_uncontended_chain_does_not_reload_its_growing_history() -> None:
+    """Migration History reads on apply grow linearly, not with every local commit."""
+    database = await load_fixture(provide_database())
+    migrations = {f"{index:03}": f"SELECT {index};" for index in range(64)}
+    prefix = dict(list(migrations.items())[:16])
+    await database.migrate(prefix)
+    read_sizes: list[int] = []
+    read_history = migration_module._fetch_history
+
+    async def record_history_read(
+        connection: Connection,
+    ) -> tuple[MigrationRecord, ...]:
+        rows = await read_history(connection)
+        read_sizes.append(len(rows))
+        return rows
+
+    with patch.object(migration_module, "_fetch_history", record_history_read):
+        result = await database.migrate(migrations)
+    assert_eq(result.applied, tuple(migrations)[16:])
+    assert_eq(result.already_applied, tuple(prefix))
+    assert_eq(read_sizes, [16])
+    await database.verify_migrations(migrations)
+
+
+@test(mark="medium")
+async def a_competing_migrator_invalidates_the_cached_history() -> None:
+    """The next unit revalidates the prefix if a different connection commits."""
+    migrations = {
+        "001": "CREATE TABLE entries (id INTEGER PRIMARY KEY)",
+        "002": "INSERT INTO entries VALUES (2)",
+    }
+    first_commit = Event()
+    resume_first = Event()
+    first: asyncio.Task[MigrationResult] | None = None
+    native_commit = Connection.commit
+
+    async def pause_first_commit(connection: Connection) -> None:
+        await native_commit(connection)
+        if asyncio.current_task() is first and not first_commit.is_set():
+            first_commit.set()
+            await resume_first.wait()
+
+    async with TemporaryDirectory() as directory:
+        config = sqlite.Config(database=Path(directory) / "shared.db")
+        async with (
+            await sqlite.Database.initialize(config) as first_database,
+            await sqlite.Database.initialize(config) as second_database,
+        ):
+            with patch.object(Connection, "commit", pause_first_commit), fail_after(5):
+                first = asyncio.create_task(first_database.migrate(migrations))
+                try:
+                    await first_commit.wait()
+                    result = await second_database.migrate(migrations)
+                    assert_eq(result.applied, ("002",))
+                finally:
+                    resume_first.set()
+                    first_result = await first
+                assert_eq(first_result.applied, ("001",))
+                assert_eq(first_result.already_applied, ("002",))
+            await first_database.verify_migrations(migrations)
 
 
 @test(mark="medium")
@@ -86,7 +151,8 @@ async def trigger_body_preserves_internal_semicolons() -> None:
             UPDATE entries SET body = CASE WHEN NEW.body = 'a;b'
                 THEN 'quoted;''value' ELSE NEW.body END WHERE id = NEW.id;
             INSERT INTO audit VALUES ('END; -- not a comment');
-        END;
+        /* before the closing token ; */ eNd -- after the closing token ;
+        ;
         INSERT INTO entries VALUES (1, 'a;b');
         -- final comment without a following statement
     """
@@ -99,6 +165,26 @@ async def trigger_body_preserves_internal_semicolons() -> None:
             )
         )
     assert_eq(rows, [{"body": "quoted;'value", "audit": "END; -- not a comment"}])
+
+
+@test(mark="medium")
+async def quoted_sql_does_not_cut_migration_statements_short() -> None:
+    """All SQLite quote styles can contain a literal statement delimiter."""
+    database = await load_fixture(provide_database())
+    body = """
+        CREATE TABLE [entries; log] ("double;""quote" TEXT, `back;``tick` TEXT);
+        INSERT INTO [entries; log] VALUES ('a;/* not a comment */', 'b'';--still text')
+        -- The last statement need not end in a semicolon.
+    """
+
+    await database.migrate({"unit": body})
+    async with database.transaction() as transaction:
+        row = await transaction.fetch_one(
+            sqlite.raw(
+                'SELECT "double;""quote" AS first, `back;``tick` AS second FROM [entries; log]'
+            )
+        )
+    assert_eq(row, {"first": "a;/* not a comment */", "second": "b';--still text"})
 
 
 @test(

@@ -17,6 +17,28 @@ class LateInstantRow[S = sqlite.Pending](sqlite.Model[S]):
 LaterInstant = sqlite.UtcDatetime
 
 
+type NamedLateInstant = LaterMeaning
+
+
+class LateAliasRow[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[LateAliasRow[sqlite.Row]]]
+    at: sqlite.Col[NamedLateInstant] = sqlite.Text(nullable=False)
+
+
+LaterMeaning = sqlite.UtcDatetime
+
+
+@test(mark="fast")
+def native_alias_keeps_resolving_after_model_declaration() -> None:
+    """An unresolved alias target must not cache an ordinary text codec."""
+    query = (
+        sqlite.update(LateAliasRow)
+        .set(LateAliasRow.at.to(sqlite.CurrentTimestamp))
+        .all()
+    )
+    assert_in("strftime", query.compile().sql)
+
+
 @test(mark="fast")
 def later_temporal_annotation_can_receive_the_server_clock() -> None:
     """An unresolved annotation must not become a permanent non-temporal decision."""

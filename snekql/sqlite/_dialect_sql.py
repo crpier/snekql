@@ -69,6 +69,7 @@ def _explain_sql(
 
 
 SQLITE_QUERY_DIALECT = QueryDialect(
+    supports_correlated_compound_derived_tables=True,
     char_length_function="LENGTH",
     conflict_do_nothing_sql=_conflict_do_nothing_sql,
     conflict_update_sql=_conflict_update_sql,

@@ -20,6 +20,7 @@ lazy from typing import (
     TypeAliasType,
     TypeForm,
     TypeVar,
+    Union,
     cast,
     evaluate_forward_ref,
     get_args,
@@ -44,6 +45,7 @@ lazy from pydantic_core import (
 )
 
 lazy from snekql._declaration_binding import _OnceBinding
+lazy from snekql._json_wire import JsonWireCodec
 lazy from snekql._output_label import _NullExtendedLabel
 lazy from snekql._temporal import LocalDatetime, UtcDatetime, ZonedDatetime
 lazy from snekql._value_expression import ExpressionMethods, ValueExpression
@@ -125,28 +127,161 @@ def _metadata_item_carries_marker(item: object, marker: type[Canonical]) -> bool
     return isinstance(item, type) and issubclass(item, marker)
 
 
-def _carries_canonical_marker(annotation: object) -> bool:
-    """Whether an annotation self-certifies canonical text storage."""
+def _alias_origin(annotation: object) -> TypeAliasType | None:
+    if isinstance(annotation, TypeAliasType):
+        return annotation
+    origin = get_origin(annotation)
+    return origin if isinstance(origin, TypeAliasType) else None
 
+
+def _substitute_type_parameters(
+    value: object, bindings: dict[TypeVar, object]
+) -> object:
+    if isinstance(value, TypeVar):
+        return bindings.get(value, value)
+    if parameters := getattr(value, "__parameters__", ()):
+        return cast("Any", value)[
+            tuple(bindings.get(item, item) for item in parameters)
+        ]
+    return value
+
+
+def _alias_bindings(
+    alias: TypeAliasType, arguments: tuple[object, ...]
+) -> dict[TypeVar, object] | None:
+    parameters = alias.__type_params__
+    if len(arguments) > len(parameters):
+        return None
+    bindings: dict[TypeVar, object] = {}
+    for index, parameter in enumerate(parameters):
+        if not isinstance(parameter, TypeVar):
+            return None
+        if index < len(arguments):
+            bindings[parameter] = arguments[index]
+        elif parameter.has_default():
+            bindings[parameter] = _substitute_type_parameters(
+                parameter.__default__, bindings
+            )
+        else:
+            return None
+    return bindings
+
+
+def _scalar_alias_value(annotation: object, active: frozenset[int]) -> object:
+    """Expand simple and fixed-arity aliases without erasing their metadata."""
+    alias = _alias_origin(annotation)
+    if alias is None or id(annotation) in active:
+        return annotation
+    try:
+        bindings = _alias_bindings(alias, get_args(annotation))
+        if bindings is None:
+            return annotation
+        value = alias.__value__
+        if bindings:
+            value = _substitute_type_parameters(value, bindings)
+    except NameError, TypeError, RecursionError:
+        return annotation
+    else:
+        return value
+
+
+type _AliasApplication = tuple[int, tuple[int, ...]]
+
+
+def _complete_alias_defaults(
+    annotation: object,
+    remaining: int = 64,
+    active: frozenset[_AliasApplication] = frozenset(),
+) -> object:
+    """Normalize defaults through the field's scalar aliases and wrappers."""
+    if remaining <= 0:
+        return annotation
+    origin = get_origin(annotation)
+    if origin is Annotated:
+        payload, *metadata = get_args(annotation)
+        resolved = _complete_alias_defaults(payload, remaining - 1, active)
+        return annotation if payload is resolved else Annotated[(resolved, *metadata)]
+    if origin is UnionType:
+        alternatives = get_args(annotation)
+        resolved = tuple(
+            _complete_alias_defaults(item, remaining - 1, active)
+            for item in alternatives
+        )
+        if any(
+            before is not after
+            for before, after in zip(alternatives, resolved, strict=True)
+        ):
+            return Union[resolved]  # noqa: UP007 - union of a runtime tuple of types
+        return annotation
+    return _complete_named_alias(annotation, remaining, active)
+
+
+def _complete_named_alias(
+    annotation: object, remaining: int, active: frozenset[_AliasApplication]
+) -> object:
+    alias = _alias_origin(annotation)
+    if alias is None:
+        return annotation
+    specialized = _specialize_defaulted_alias(annotation, alias)
+    # Distinct applications of the same generic can legitimately nest. Use
+    # identity for arguments because Annotated metadata need not be hashable.
+    application = (id(alias), tuple(map(id, get_args(specialized))))
+    if application in active:
+        return specialized
+    body = _scalar_alias_value(specialized, frozenset())
+    if body is specialized:
+        return specialized
+    complete = _complete_alias_defaults(body, remaining - 1, active | {application})
+    # Keep the alias identity unless Pydantic needs a rewritten body. In
+    # particular, do not inline an unrelated recursive alias into its caller.
+    return specialized if complete is body else complete
+
+
+def _specialize_defaulted_alias(annotation: object, alias: TypeAliasType) -> object:
+    arguments = get_args(annotation)
+    if len(arguments) >= len(alias.__type_params__):
+        return annotation
+    try:
+        bindings = _alias_bindings(alias, arguments)
+        specialized = alias[tuple(bindings.values())] if bindings else annotation
+    except NameError, TypeError, RecursionError:
+        return annotation
+    else:
+        return specialized
+
+
+def _carries_text_marker(
+    annotation: object,
+    marker: type[Canonical],
+    remaining: int = 64,
+    active: frozenset[int] = frozenset(),
+) -> bool:
+    if remaining <= 0:
+        return False
     metadata = getattr(annotation, "__metadata__", None)
     if metadata and any(
-        _metadata_item_carries_marker(item, Canonical) for item in metadata
+        _metadata_item_carries_marker(item, marker) for item in metadata
     ):
         return True
-    return any(_carries_canonical_marker(argument) for argument in get_args(annotation))
+    target = _scalar_alias_value(annotation, active)
+    if target is not annotation:
+        return _carries_text_marker(
+            target, marker, remaining - 1, active | {id(annotation)}
+        )
+    return any(
+        _carries_text_marker(argument, marker, remaining - 1, active)
+        for argument in get_args(annotation)
+    )
+
+
+def _carries_canonical_marker(annotation: object) -> bool:
+    """Whether an annotation self-certifies canonical text storage."""
+    return _carries_text_marker(annotation, Canonical)
 
 
 def _carries_order_preserving_marker(annotation: object) -> bool:
     """Whether an annotation self-certifies order-preserving text storage."""
-
-    metadata = getattr(annotation, "__metadata__", None)
-    if metadata and any(
-        _metadata_item_carries_marker(item, OrderPreserving) for item in metadata
-    ):
-        return True
-    return any(
-        _carries_order_preserving_marker(argument) for argument in get_args(annotation)
-    )
+    return _carries_text_marker(annotation, OrderPreserving)
 
 
 def _text_column_logical(column: Attr[Any, Any, Any, Any, Any]) -> object | None:
@@ -1133,13 +1268,26 @@ def _annotation_admits_none(
     return False
 
 
-def _annotation_core_types(annotation: object) -> list[object]:
-    """The non-``None`` member types of a (possibly union/Annotated) annotation."""
-
+def _annotation_core_types(
+    annotation: object,
+    remaining: int = 64,
+    active: frozenset[int] = frozenset(),
+) -> list[object]:
+    """Non-null field types, not arguments of a container or unknown alias."""
     annotation = _unwrap_annotated(annotation)
-    arguments = get_args(annotation)
-    members = list(arguments) if arguments else [annotation]
-    return [_unwrap_annotated(member) for member in members if member is not type(None)]
+    if remaining <= 0:
+        return [annotation]
+    target = _scalar_alias_value(annotation, active)
+    if target is not annotation:
+        return _annotation_core_types(target, remaining - 1, active | {id(annotation)})
+    if get_origin(annotation) is UnionType:
+        types: list[object] = []
+        for member in get_args(annotation):
+            for kind in _annotation_core_types(member, remaining - 1, active):
+                if kind not in types:
+                    types.append(kind)
+        return types
+    return [] if annotation is None or annotation is type(None) else [annotation]
 
 
 class Attr[
@@ -1242,6 +1390,7 @@ class Attr[
             self.storage_type_name: str = storage_type_name
         self.unique: bool = unique
         self._logical_adapter_cache: TypeAdapter[Any] | None = None
+        self._json_wire_codec_cache: JsonWireCodec | None = None
         self._is_json_cache: bool | None = None
         self._resolved_logical_type_cache: tuple[object, bool | None] | None = None
         self._temporal_type_cache: (
@@ -1460,6 +1609,7 @@ class Attr[
         frozen = getattr(self, "_snekql_metadata_frozen", False)
         if not frozen or name in (
             "_logical_adapter_cache",
+            "_json_wire_codec_cache",
             "_is_json_cache",
             "_resolved_logical_type_cache",
             "_temporal_type_cache",
@@ -1496,7 +1646,9 @@ class Attr[
         # The pydantic ``Json`` marker only selects the JSON wire codec; the
         # adapter validates and serializes the inner payload type, the same way
         # the MariaDB native ``Json`` column (a plain ``Col[T]`` annotation) does.
-        validated_type = _strip_json_marker(_extract_logical_type(annotation, name))
+        validated_type = _complete_alias_defaults(
+            _strip_json_marker(_extract_logical_type(annotation, name))
+        )
         adapter: TypeAdapter[Any] = TypeAdapter(cast("TypeForm[Any]", validated_type))
         self._logical_adapter_cache = adapter
         return adapter
@@ -1565,7 +1717,7 @@ class Attr[
                 msg = f"{self._require_name()!r} database value is not valid JSON"
                 raise ModelValidationError(msg) from error
         try:
-            return self._logical_adapter().validate_json(text)
+            return self._json_wire_codec().decode(text)
         except ValidationError:
             msg = f"{self._require_name()!r} failed type validation"
             raise ModelValidationError(msg) from None
@@ -1638,7 +1790,10 @@ class Attr[
         )
         # A module-level forward reference can resolve after declaration.
         # Unknown is not a negative classification; retry it on the next use.
-        if not _contains_forward_ref(logical):
+        if not _contains_forward_ref(logical) and not any(
+            _alias_origin(kind) is not None or isinstance(kind, ForwardRef | str)
+            for kind in types
+        ):
             self._temporal_type_cache = (result,)
         return result
 
@@ -1653,8 +1808,14 @@ class Attr[
         ):
             msg = "native temporal storage requires MariaDB and a non-JSON logical type"
             raise ModelDeclarationError(msg)
-        if is_json:
-            return
+        if self.server_default is CurrentTimestamp and (
+            error := self._timestamp_declaration_error()
+        ):
+            raise ModelDeclarationError(error)
+        if not is_json:
+            self._validate_scalar_temporal_declaration(logical)
+
+    def _validate_scalar_temporal_declaration(self, logical: object) -> None:
         types = _annotation_core_types(logical)
         temporal = self._temporal_type()
         if temporal is not None and types != [temporal]:
@@ -1683,15 +1844,18 @@ class Attr[
         ):
             msg = "datetime values require canonical text or compatible native DateTime storage"
             raise ModelDeclarationError(msg)
-        if self.server_default is CurrentTimestamp and temporal is not UtcDatetime:
-            msg = "CurrentTimestamp requires a UtcDatetime column"
-            raise ModelDeclarationError(msg)
+
+    def _timestamp_declaration_error(self) -> str | None:
+        if self._is_json_column():
+            return "CurrentTimestamp cannot generate a JSON column value"
+        if self._temporal_type() is not UtcDatetime:
+            return "CurrentTimestamp requires a UtcDatetime column"
+        return None
 
     def require_current_timestamp(self) -> None:
         """A server clock supplies an instant, never civil fields or a timezone identity."""
-        if self._temporal_type() is not UtcDatetime:
-            msg = "CurrentTimestamp requires a UtcDatetime column"
-            raise QueryConstructionError(msg)
+        if error := self._timestamp_declaration_error():
+            raise QueryConstructionError(error)
 
     def _decode_native_datetime(self, value: object, codec: _BackendCodec) -> object:
         """A native DATETIME carries fields; the annotation supplies their meaning."""
@@ -1880,14 +2044,23 @@ class Attr[
         symmetric: any annotation pydantic can validate it can also serialize
         (``datetime``, pydantic models, ``list[Model]``, ...), and native
         ``dict``/``list``/primitive payloads still emit the compact, byte-stable
-        text the stdlib ``json`` writer produced before.
+        text the stdlib ``json`` writer produced before. Use round-trip mode
+        only for nested ``Json``; it otherwise changes persisted payloads by
+        omitting computed fields and altering custom serializer behavior.
         """
 
         try:
-            return self._logical_adapter().dump_json(value, warnings="error").decode()
+            return self._json_wire_codec().encode(value)
         except PydanticSerializationError:
             msg = f"{self._require_name()!r} is not JSON serializable"
             raise ModelValidationError(msg) from None
+
+    def _json_wire_codec(self) -> JsonWireCodec:
+        codec = self._json_wire_codec_cache
+        if codec is None:
+            codec = JsonWireCodec.from_adapter(self._logical_adapter())
+            self._json_wire_codec_cache = codec
+        return codec
 
     @overload
     def like(
