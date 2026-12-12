@@ -1,0 +1,42 @@
+from typing import Annotated, TypedDict, assert_type
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from snekql import sqlite
+from snekql.sqlite.operation import query
+
+
+class Line(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    amount: int
+    label: str
+
+
+class Total(TypedDict):
+    amount: int
+
+
+async def consume(db: sqlite.Database, lower: int, label: str) -> None:
+    report = query(
+        "SELECT :lower AS amount, :label AS label",
+        result=Line,
+        params={"lower": lower, "label": label},
+    )
+    async with db.transaction() as tx:
+        lines = await report.all(tx)
+        assert_type(lines, list[Line])
+        assert_type(lines[0].label, str)
+        assert_type(await report.one(tx, parse="strict"), Line)
+        async with report.batches(tx, size=20) as batches:
+            async for batch in batches:
+                assert_type(batch, list[Line])
+                assert_type(batch[0].amount, int)
+        total = query("SELECT 4 AS amount", result=Total)
+        assert_type(await total.all(tx), list[Total])
+        partial = query(
+            "SELECT ?, NULL",
+            result=Annotated[tuple[int, str | None], Field(min_length=2)],
+            params=(lower,),
+            row_mode="tuple",
+        )
+        assert_type(await partial.one(tx), tuple[int, str | None])

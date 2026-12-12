@@ -3,6 +3,7 @@
 lazy from collections.abc import Mapping
 lazy from typing import Any, ClassVar, Literal, Self, TypeVar, dataclass_transform
 
+lazy from snekql.errors import ModelValidationError
 lazy from snekql.expressions import Aggregate, _Aggregate
 lazy from snekql.indexes import NormalizedIndex
 lazy from snekql.model import (
@@ -108,6 +109,21 @@ type FKCol[Target: Model[Any], T] = _FKAttr[
 ]
 
 
+class Record(Model[Row]):
+    """A complete row mapping. Use Model when you need pending inserts."""
+
+    __snekql_framework_base__: ClassVar[object] = _MODEL_BASE_MARKER
+    __snekql_record__: ClassVar[object] = _MODEL_BASE_MARKER
+
+    @classmethod
+    def __row_type__(cls) -> type[Self]:
+        return cls
+
+    def __init__(self, **_values: object) -> None:
+        msg = "Record is a result; use complete for a snapshot or Model for inserts"
+        raise ModelValidationError(msg)
+
+
 def complete[Result: Table[Row]](
     model: _RowDeclaration[Literal["sqlite"], Result], /, **values: object
 ) -> Result:
@@ -120,4 +136,4 @@ def complete[Result: Table[Row]](
     return _complete_model(model, values, backend="sqlite")
 
 
-__all__ = ["Col", "FKCol", "GenCol", "Model", "ModelMeta", "complete"]
+__all__ = ["Col", "FKCol", "GenCol", "Model", "ModelMeta", "Record", "complete"]

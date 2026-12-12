@@ -280,6 +280,18 @@ class ModelMeta(type):
     def _bind_row_type(model_class: type[object], backend: BackendFamily) -> None:
         """Require the class-body declaration to name this model's Row state."""
         name = model_class.__name__
+        if any(
+            vars(base).get("__snekql_record__") is _MODEL_BASE_MARKER
+            for base in model_class.__bases__
+        ):
+            if "__row_type__" in vars(
+                model_class
+            ) or "__row_type__" in annotationlib.get_annotations(
+                model_class, format=annotationlib.Format.STRING
+            ):
+                msg = "Record already describes its own concrete result type"
+                raise ModelDeclarationError(msg)
+            return
         guidance = (
             f"declare __row_type__: ClassVar[{backend}.ReadType[{name}[{backend}.Row]]] "
             f"in the {name} class body (import {backend} from snekql and ClassVar from typing)"

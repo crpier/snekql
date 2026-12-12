@@ -1,0 +1,18 @@
+from pydantic import BaseModel
+
+from snekql import mariadb, sqlite
+from snekql.sqlite.operation import query
+
+
+class Line(BaseModel):
+    amount: int
+
+
+async def misuse(tx: sqlite.Transaction, other_tx: mariadb.Transaction) -> None:
+    report = query("SELECT 1 AS amount", result=Line)
+    query("SELECT 1", result=42)  # rejects: invalid-type-form
+    query("SELECT ?", result=Line, params={1: "value"})  # rejects: invalid-argument-type
+    await report.all(other_tx)  # rejects: invalid-argument-type
+    await report.one(tx, parse="no")  # rejects: invalid-argument-type
+    report.batches(tx, size="5")  # rejects: invalid-argument-type
+    (await report.one(tx)).price  # rejects: unresolved-attribute

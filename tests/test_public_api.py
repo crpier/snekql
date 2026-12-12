@@ -175,7 +175,12 @@ _MARIADB_ONLY_NAMES = frozenset(
     },
 )
 _SHARED_EXPECTED = _NEUTRAL_NAMES | _WRITE_VERB_NAMES | _DIALECT_NAMES
-_SQLITE_EXPECTED = _SHARED_EXPECTED | {"SQLitePlanStep", "SQLiteQueryPlan"}
+_SQLITE_EXPECTED = _SHARED_EXPECTED | {
+    "Record",
+    "SQLitePlanStep",
+    "SQLiteQueryPlan",
+    "transaction",
+}
 _MARIADB_EXPECTED = _SHARED_EXPECTED | _MARIADB_ONLY_NAMES
 
 

@@ -1,0 +1,20 @@
+from typing import assert_type
+from snekql import sqlite as db, mariadb as maria
+
+class Book(db.Record):
+    id: db.Col[int] = db.Integer(primary_key=True)
+    title: db.Col[str] = db.Text()
+
+async def caller(tx: db.Transaction, other: maria.Transaction) -> None:
+    rows = await tx.fetch_all(db.select(Book))
+    assert_type(rows, list[Book])
+    assert_type(rows[0].id, int)
+    assert_type(await tx.fetch_one(db.select(Book.title)), str)
+    assert_type(await tx.fetch_one_or_none(db.select(Book)), Book | None)
+    assert_type(await tx.fetch_one(db.select(Book), parse='no'), db.Unparsed[Book])
+    Book(id=1, title='Hi')  # error: invalid-argument-type
+    db.insert(rows[0])  # error: invalid-argument-type
+    Book.id.eq('1')  # error: invalid-argument-type
+    await other.fetch_all(db.select(Book))  # error: no-matching-overload
+    await tx.execute(db.update(Book).set(Book.title.to('new')))  # error: no-matching-overload
+    x: Book = await tx.fetch_one(db.select(Book), parse='no')  # error: invalid-assignment
