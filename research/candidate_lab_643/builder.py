@@ -1,4 +1,4 @@
-"""Predictable relational operations over the declared visit mapping."""
+"""Predictable relational operations over an application-provided mapping."""
 
 from dataclasses import dataclass, replace
 from typing import Self
@@ -11,137 +11,146 @@ from research.candidate_lab_643.core import (
     Read,
     Write,
 )
-from research.candidate_lab_643.filters import (
-    Priorities,
-    Sort,
-    order_by,
-    priority_clause,
-    split_priorities,
-)
-from research.candidate_lab_643.schema import (
-    REVIEWER_JOIN,
-    Column,
-    require_integer,
-    require_output,
-)
-from research.candidate_lab_643.visits import (
-    PriorityChange,
-    QueueFilter,
-    VisitSummary,
-    decode_summary,
+from research.candidate_lab_643.filters import Members, Sort, membership, split_members
+from research.candidate_lab_643.mapping import (
+    ColumnRef,
+    Output,
+    QueryMapping,
+    ResultContract,
+    Table,
 )
 
 
 @dataclass(frozen=True)
-class VisitSelect:
-    visit_id: Column
-    reviewer: Column
+class Select:
+    mapping: QueryMapping
+    outputs: tuple[tuple[str, ColumnRef], ...]
     joined: bool = False
-    site_id: int | None = None
-    status: str | None = None
-    priorities: Priorities | None = None
-    sort: Sort = Sort.ASC
+    equalities: tuple[tuple[ColumnRef, Binding], ...] = ()
+    memberships: tuple[tuple[ColumnRef, Members], ...] = ()
+    order: tuple[ColumnRef, Sort] | None = None
 
-    def left_join_reviewer(self) -> Self:
+    def left_join(self) -> Self:
+        self.mapping.require_join()
         return replace(self, joined=True)
 
-    def for_site(self, site_id: int) -> Self:
-        return replace(self, site_id=require_integer(site_id, "site_id"))
+    def where_eq(self, column: ColumnRef, value: Binding) -> Self:
+        return replace(self, equalities=(*self.equalities, (column, value)))
 
-    def where_status(self, status: str) -> Self:
-        return replace(self, status=status)
+    def where_in(self, column: ColumnRef, values: Members) -> Self:
+        return replace(self, memberships=(*self.memberships, (column, values)))
 
-    def where_priorities(self, priorities: Priorities) -> Self:
-        return replace(self, priorities=priorities)
-
-    def order_by(self, sort: Sort) -> Self:
-        return replace(self, sort=sort)
-
-    def compile(self, dialect: Dialect) -> Read[VisitSummary]:
-        require_output(self.visit_id, "visit_id", joined=self.joined)
-        require_output(self.reviewer, "reviewer", joined=self.joined)
-        site_id = require_integer(self.site_id, "site_id")
-        join = REVIEWER_JOIN if self.joined else ""
-        marker = dialect.marker
-        # Only declared columns, dialect markers and fixed syntax.
-        sql = (
-            f"SELECT {self.visit_id.sql} AS visit_id, {self.reviewer.sql} AS reviewer FROM visit v"  # noqa: S608
-            f"{join} WHERE v.site_id = {marker}"
-        )
-        params: tuple[Binding, ...] = (site_id,)
-        if self.status is not None:
-            if type(self.status) is not str:
-                raise QueryContractError(
-                    IssueKind.INVALID, "status", "a text binding", "Pass a string."
-                )
-            sql += f" AND v.status = {marker}"
-            params += (self.status,)
-        if self.priorities is not None:
-            values, include_null = split_priorities(self.priorities)
-            clause, more_params = priority_clause(
-                dialect, values, include_null=include_null
+    def order_by(self, column: ColumnRef, sort: Sort) -> Self:
+        if not isinstance(sort, Sort):
+            raise QueryContractError(
+                IssueKind.INVALID,
+                "sort",
+                "a Sort member",
+                "Choose Sort.ASC or Sort.DESC.",
             )
-            sql += clause
-            params += more_params
-        return Read(dialect, sql + order_by(self.sort), params, decode_summary)
+        return replace(self, order=(column, sort))
+
+    def _from(self) -> str:
+        root = self.mapping.root
+        source = f" FROM {root.name} {root.alias}"
+        if not self.joined:
+            return source
+        join = self.mapping.require_join()
+        pairs = " AND ".join(
+            f"{root.alias}.{left} = {join.right.alias}.{right}"
+            for left, right in join.pairs
+        )
+        return f"{source} LEFT JOIN {join.right.name} {join.right.alias} ON {pairs}"
+
+    def _where(self, dialect: Dialect) -> tuple[str, tuple[Binding, ...]]:
+        root = self.mapping.root
+        root_guards = tuple(
+            column.name for column, _ in self.equalities if column.alias == root.alias
+        )
+        root.require_scope(root_guards, write=False)
+        conditions: list[str] = []
+        params: list[Binding] = []
+        for column, value in self.equalities:
+            field = self.mapping.resolve(column, "WHERE column", joined=self.joined)
+            params.append(field.bind(value, field.name))
+            conditions.append(f"{column.sql} = {dialect.marker}")
+        for column, items in self.memberships:
+            field = self.mapping.resolve(column, "membership", joined=self.joined)
+            if field.scalar != "integer":
+                raise QueryContractError(
+                    IssueKind.INVALID,
+                    "membership",
+                    "a declared integer field",
+                    "Choose an integer column.",
+                )
+            values, include_null = split_members(items)
+            conditions.append(
+                membership(dialect, column.sql, values, include_null=include_null)
+            )
+            params.extend(values)
+        return (" WHERE " + " AND ".join(conditions) if conditions else ""), tuple(
+            params
+        )
+
+    def compile[T](self, dialect: Dialect, result: ResultContract[T]) -> Read[T]:
+        root = self.mapping.root
+        result.verify(
+            tuple(
+                Output(
+                    label,
+                    self.mapping.resolve(ref, label, joined=self.joined),
+                    ref.alias != root.alias,
+                )
+                for label, ref in self.outputs
+            )
+        )
+        order = ""
+        if self.order is not None:
+            column, direction = self.order
+            self.mapping.resolve(column, "ORDER BY", joined=self.joined)
+            order = f" ORDER BY {column.sql} {direction.value}"
+        projection = ", ".join(
+            f"{column.sql} AS {label}" for label, column in self.outputs
+        )
+        where, params = self._where(dialect)
+        sql = f"SELECT {projection}{self._from()}{where}{order}"
+        return Read(dialect, sql, params, result.decode)
 
 
-def select_visit(*, visit_id: Column, reviewer: Column) -> VisitSelect:
-    return VisitSelect(visit_id, reviewer)
+def select(mapping: QueryMapping, /, **outputs: ColumnRef) -> Select:
+    if not outputs:
+        raise QueryContractError(
+            IssueKind.UNSUPPORTED,
+            "projection",
+            "at least one named output",
+            "Select a column with a label.",
+        )
+    return Select(mapping, tuple(outputs.items()))
 
 
 @dataclass(frozen=True)
-class VisitUpdate:
-    priority: int
-    site_id: int | None = None
-    visit_id: int | None = None
+class Update:
+    table: Table
+    target: str
+    value: Binding
+    guards: tuple[tuple[str, Binding], ...] = ()
 
-    def for_site(self, site_id: int) -> Self:
-        return replace(self, site_id=require_integer(site_id, "write.site_id"))
-
-    def for_visit(self, visit_id: int) -> Self:
-        return replace(self, visit_id=require_integer(visit_id, "write.visit_id"))
+    def where_eq(self, field: str, value: Binding) -> Self:
+        return replace(self, guards=(*self.guards, (field, value)))
 
     def compile(self, dialect: Dialect) -> Write:
-        if self.site_id is None or self.visit_id is None:
-            raise QueryContractError(
-                IssueKind.INVALID,
-                "write.scope",
-                "both site_id and visit_id",
-                "Call for_site and for_visit.",
-            )
         marker = dialect.marker
-        params = (
-            require_integer(self.priority, "write.priority"),
-            require_integer(self.site_id, "write.site_id"),
-            require_integer(self.visit_id, "write.visit_id"),
+        field = self.table.writable_field(self.target)
+        self.table.require_scope(tuple(name for name, _ in self.guards), write=True)
+        assignment = field.bind(self.value, "write.target", allow_null=True)
+        guards = " AND ".join(f"{name} = {marker}" for name, _ in self.guards)
+        params = tuple(
+            self.table.field(name, "write.scope").bind(value, name)
+            for name, value in self.guards
         )
-        sql = f"UPDATE visit SET priority = {marker} WHERE site_id = {marker} AND visit_id = {marker}"  # noqa: S608 - fixed dialect markers
-        return Write(dialect, sql, params)
+        sql = f"UPDATE {self.table.name} SET {field.name} = {marker} WHERE {guards}"  # noqa: S608 - declared identifiers
+        return Write(dialect, sql, (assignment, *params))
 
 
-def update_priority(priority: int) -> VisitUpdate:
-    return VisitUpdate(priority)
-
-
-def _narrow(query: VisitSelect, options: QueueFilter) -> VisitSelect:
-    if options.status is not None:
-        query = query.where_status(options.status)
-    if options.priorities is not None:
-        query = query.where_priorities(options.priorities)
-    return query.order_by(options.sort)
-
-
-def queue(dialect: Dialect, options: QueueFilter) -> Read[VisitSummary]:
-    select = select_visit(visit_id=Column.VISIT_ID, reviewer=Column.REVIEWER_NAME)
-    base = select.left_join_reviewer().for_site(options.site_id)
-    return _narrow(base, options).compile(dialect)
-
-
-def change_priority(dialect: Dialect, change: PriorityChange) -> Write:
-    return (
-        update_priority(change.priority)
-        .for_site(change.site_id)
-        .for_visit(change.visit_id)
-        .compile(dialect)
-    )
+def update(table: Table, target: str, value: Binding) -> Update:
+    return Update(table, target, value)

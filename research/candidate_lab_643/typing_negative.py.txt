@@ -1,6 +1,6 @@
 """Expected ty errors: wrong filter, wrong result, wrong backend, lost null branch."""
 
-from research.candidate_lab_643 import builder, template_sql
+from research.candidate_lab_643 import visits
 from research.candidate_lab_643.core import Dialect
 from research.candidate_lab_643.runner import fetch_sqlite
 from research.candidate_lab_643.visits import QueueFilter, VisitSummary
@@ -8,12 +8,12 @@ from snekql import mariadb, sqlite
 
 
 async def structural_is_not_a_summary(tx: sqlite.Transaction) -> list[VisitSummary]:
-    query = template_sql.checked_queue(Dialect.SQLITE, QueueFilter(8)).structural
+    query = visits.checked_queue(Dialect.SQLITE, QueueFilter(8)).structural
     return await fetch_sqlite(tx, query)  # EXPECT: invalid-return-type
 
 
 async def backend_is_not_interchangeable(tx: mariadb.Transaction) -> None:
-    query = builder.queue(Dialect.SQLITE, QueueFilter(8))
+    query = visits.build_queue(Dialect.SQLITE, QueueFilter(8))
     await fetch_sqlite(tx, query)  # EXPECT: invalid-argument-type
 
 

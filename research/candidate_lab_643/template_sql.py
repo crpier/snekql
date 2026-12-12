@@ -1,4 +1,4 @@
-"""Check a finite grammar of actual PEP 750 templates, not arbitrary SQL or Python branches."""
+"""One finite, schema-parameterized grammar for realized PEP 750 templates."""
 
 import re
 from dataclasses import dataclass
@@ -14,33 +14,41 @@ from research.candidate_lab_643.core import (
     Row,
     Write,
 )
-from research.candidate_lab_643.filters import Sort, priority_clause, split_priorities
-from research.candidate_lab_643.schema import (
-    REVIEWER_JOIN,
-    Column,
-    Span,
-    require_output,
-)
-from research.candidate_lab_643.visits import (
-    PriorityChange,
-    QueueFilter,
-    VisitSummary,
-    decode_summary,
+from research.candidate_lab_643.filters import membership
+from research.candidate_lab_643.mapping import (
+    NAME,
+    ColumnRef,
+    Output,
+    QueryMapping,
+    ResultContract,
+    Table,
+    require_unique_outputs,
 )
 
 _HOLE: Final = "\0"
-_COLUMNS = {column.sql: column for column in Column}
+_REF = rf"{NAME}\.{NAME}"
+_PROJECT = rf"{_REF} AS {NAME}"
+_PAIR = rf"{_REF} = {_REF}"
+_EQ = rf"{_REF} = \x00"
+_IN = rf"\({_REF} IN \(\x00\)(?: OR {_REF} IS NULL)?\)"
+_PREDICATE = rf"(?:{_EQ}|{_IN})"
 _SELECT = re.compile(
-    r"[ \t\r\n]*SELECT (?P<visit_id>\w+\.\w+) AS visit_id, (?P<reviewer>\w+\.\w+) AS reviewer FROM visit v"  # noqa: S608 - grammar, not SQL
-    rf"(?P<join>{re.escape(REVIEWER_JOIN)})? WHERE v\.site_id = (?P<site>\x00)"
-    r"(?: AND v\.status = (?P<status>\x00))?"
-    r"(?P<membership> AND \(v\.priority IN \((?P<priorities>\x00)\)(?P<nulls> OR v\.priority IS NULL)?\))?"
-    r" ORDER BY v\.visit_id (?:ASC|DESC)[ \t\r\n]*"
+    rf"[ \t\r\n]*SELECT (?P<projection>{_PROJECT}(?:, {_PROJECT})*) FROM (?P<table>{NAME}) (?P<alias>{NAME})"  # noqa: S608 - grammar only
+    rf"(?: LEFT JOIN (?P<right>{NAME}) (?P<right_alias>{NAME}) ON (?P<on>{_PAIR}(?: AND {_PAIR})*))?"
+    rf"(?: WHERE (?P<where>{_PREDICATE}(?: AND {_PREDICATE})*))?"
+    rf"(?: ORDER BY (?P<order>{_REF}) (?:ASC|DESC))?[ \t\r\n]*"
 )
+_PROJECTIONS = re.compile(rf"(?P<column>{_REF}) AS (?P<label>{NAME})")
+_PREDICATES = re.compile(
+    rf"(?P<eq_column>{_REF}) = (?P<eq>\x00)"
+    rf"|\((?P<in_column>{_REF}) IN \((?P<members>\x00)\)(?: OR (?P<null_column>{_REF}) IS NULL)?\)"
+)
+_GUARD = rf"{NAME} = \x00"
 _UPDATE = re.compile(
-    r"[ \t\r\n]*UPDATE visit SET priority = (?P<priority>\x00) "
-    r"(?P<scope>WHERE (?:site_id = (?P<site>\x00) AND )?visit_id = (?P<visit>\x00))[ \t\r\n]*"
+    rf"[ \t\r\n]*UPDATE (?P<target>{NAME}) SET (?P<field>{NAME}) = (?P<assignment>\x00)"  # noqa: S608 - grammar only
+    rf"(?: (?P<scope>WHERE (?P<guards>{_GUARD}(?: AND {_GUARD})*)))?[ \t\r\n]*"
 )
+_GUARDS = re.compile(rf"(?P<field>{NAME}) = (?P<hole>\x00)")
 
 
 @dataclass(frozen=True)
@@ -78,191 +86,220 @@ class _Skeleton:
                 end += 1
         return cls("".join(parts), holes)
 
-    def binding(self, start: int, expected: type[int | str], location: str) -> Binding:
-        value = self.holes[start]
-        if expected is int and type(value) is int:
-            return value
-        if expected is str and type(value) is str:
-            return value
+    def match(self, grammar: re.Pattern[str], form: str) -> re.Match[str]:
+        match = grammar.fullmatch(self.source)
+        if match is None:
+            raise QueryContractError(
+                IssueKind.UNSUPPORTED,
+                f"{form} skeleton",
+                f"a supported {form} form",
+                "Use the documented subset or author trusted native SQL explicitly.",
+                span=(0, len(self.source)),
+            )
+        return match
+
+    def members(self, start: int) -> tuple[int, ...]:
+        source = self.holes[start]
+        if type(source) is tuple:
+            result: list[int] = []
+            for item in source:
+                if type(item) is not int:
+                    break
+                result.append(item)
+            else:
+                return tuple(result)
         raise QueryContractError(
             IssueKind.INVALID,
-            location,
-            expected.__name__,
-            "Pass an unformatted value of the expected type.",
+            "membership",
+            "a tuple of non-null integers",
+            "Use the explicit IS NULL clause for NULL.",
             span=(start, start + 1),
         )
 
 
-def _lower_membership(
-    dialect: Dialect, skeleton: _Skeleton, match: re.Match[str]
-) -> tuple[str, tuple[int, ...]]:
-    if match["membership"] is None:
-        return skeleton.source, ()
-    span = match.span("priorities")
-    values = skeleton.holes[span[0]]
-    params: list[int] = []
-    if type(values) is tuple:
-        for value in values:
-            if type(value) is not int:
-                break
-            params.append(value)
-        else:
-            clause, bound = priority_clause(
-                dialect,
-                tuple(params),
-                include_null=match["nulls"] is not None,
-                span=span,
-            )
-            start, end = match.span("membership")
-            return skeleton.source[:start] + clause + skeleton.source[end:], bound
-    raise QueryContractError(
-        IssueKind.INVALID,
-        "priorities",
-        "a tuple of non-null integers",
-        "Use the explicit IS NULL clause for NULL.",
-        span=span,
-    )
+def _reference(text: str) -> ColumnRef:
+    alias, _, name = text.partition(".")
+    return ColumnRef(alias, name)
 
 
-def _project(match: re.Match[str], label: str) -> Column:
-    column = _COLUMNS.get(match[label])
-    if column is None or (column.from_reviewer and match["join"] is None):
+def _check_sources(mapping: QueryMapping, match: re.Match[str]) -> bool:
+    root = mapping.root
+    if (match["table"], match["alias"]) != (root.name, root.alias):
         raise QueryContractError(
             IssueKind.INVALID,
-            label,
-            "a declared visible column",
-            "Correct the column or add the reviewer join.",
-            span=match.span(label),
+            "FROM",
+            "the declared table and alias",
+            "Correct the table or use its query mapping.",
+            span=(match.start("table"), match.end("alias")),
         )
-    return column
+    if match["right"] is None:
+        return False
+    span = match.start("right"), match.end("on")
+    relationship = mapping.require_join(span=span)
+    right = relationship.right
+    expected = tuple(
+        f"{root.alias}.{left} = {right.alias}.{key}" for left, key in relationship.pairs
+    )
+    if (match["right"], match["right_alias"]) != (right.name, right.alias) or tuple(
+        match["on"].split(" AND ")
+    ) != expected:
+        raise QueryContractError(
+            IssueKind.INVALID,
+            "JOIN",
+            "the complete declared relationship",
+            "Use the declared aliases and all ON equalities in declaration order.",
+            span=span,
+        )
+    return True
+
+
+def _projections(
+    mapping: QueryMapping, match: re.Match[str], *, joined: bool
+) -> tuple[Output, ...]:
+    outputs: list[Output] = []
+    offset = match.start("projection")
+    for term in _PROJECTIONS.finditer(match["projection"]):
+        ref = _reference(term["column"])
+        span = offset + term.start("column"), offset + term.end("column")
+        field = mapping.resolve(ref, "projection", joined=joined, span=span)
+        outputs.append(
+            Output(term["label"], field, ref.alias != mapping.root.alias, span)
+        )
+    result = tuple(outputs)
+    require_unique_outputs(result)
+    return result
+
+
+def _membership(
+    dialect: Dialect, skeleton: _Skeleton, term: re.Match[str], offset: int, scalar: str
+) -> tuple[str, tuple[int, ...]]:
+    span = offset + term.start("in_column"), offset + term.end("in_column")
+    if scalar != "integer" or term["null_column"] not in (None, term["in_column"]):
+        raise QueryContractError(
+            IssueKind.INVALID,
+            "membership",
+            "one declared integer field",
+            "Use the same integer column for IN and IS NULL.",
+            span=span,
+        )
+    position = offset + term.start("members")
+    values = skeleton.members(position)
+    sql = membership(
+        dialect,
+        term["in_column"],
+        values,
+        include_null=term["null_column"] is not None,
+        span=(position, position + 1),
+    )
+    return sql, values
+
+
+def _lower_where(
+    dialect: Dialect,
+    mapping: QueryMapping,
+    skeleton: _Skeleton,
+    match: re.Match[str],
+    *,
+    joined: bool,
+) -> tuple[str, tuple[Binding, ...]]:
+    guards: list[str] = []
+    params: list[Binding] = []
+    parts: list[str] = []
+    offset = match.start("where")
+    cursor = 0
+    for term in _PREDICATES.finditer(match["where"] or ""):
+        name = "eq_column" if term["eq_column"] is not None else "in_column"
+        ref = _reference(term[name])
+        span = offset + term.start(name), offset + term.end(name)
+        field = mapping.resolve(ref, "WHERE column", joined=joined, span=span)
+        if term["eq"] is not None:
+            position = offset + term.start("eq")
+            params.append(
+                field.bind(
+                    skeleton.holes[position], field.name, span=(position, position + 1)
+                )
+            )
+            if ref.alias == mapping.root.alias:
+                guards.append(ref.name)
+        else:
+            lowered, values = _membership(dialect, skeleton, term, offset, field.scalar)
+            parts.extend((skeleton.source[cursor : offset + term.start()], lowered))
+            cursor = offset + term.end()
+            params.extend(values)
+    after_root = match.end("alias")
+    scope_span = match.span("where") if offset >= 0 else (after_root, after_root)
+    mapping.root.require_scope(guards, write=False, span=scope_span)
+    parts.append(skeleton.source[cursor:])
+    return "".join(parts).replace(_HOLE, dialect.marker), tuple(params)
 
 
 @dataclass(frozen=True)
 class CheckedSelect:
     structural: Read[Row]
-    visit_id: Column
-    reviewer: Column
-    joined: bool
-    visit_span: Span
-    reviewer_span: Span
+    outputs: tuple[Output, ...]
 
-    def into_summary(self) -> Read[VisitSummary]:
-        require_output(
-            self.visit_id, "visit_id", joined=self.joined, span=self.visit_span
-        )
-        require_output(
-            self.reviewer, "reviewer", joined=self.joined, span=self.reviewer_span
-        )
-        return Read(
-            self.structural.dialect,
-            self.structural.sql,
-            self.structural.params,
-            decode_summary,
-        )
+    def into[T](self, result: ResultContract[T]) -> Read[T]:
+        result.verify(self.outputs)
+        query = self.structural
+        return Read(query.dialect, query.sql, query.params, result.decode)
 
 
-def check_select(dialect: Dialect, template: Template) -> CheckedSelect:
+def check_select(
+    dialect: Dialect, mapping: QueryMapping, template: Template
+) -> CheckedSelect:
     skeleton = _Skeleton.from_template(template)
-    match = _SELECT.fullmatch(skeleton.source)
-    if match is None:
-        raise QueryContractError(
-            IssueKind.UNSUPPORTED,
-            "SELECT skeleton",
-            "a supported site-scoped visit SELECT",
-            "Use the documented skeleton or the explicitly unchecked SQL runner.",
-            span=(0, len(skeleton.source)),
+    match = skeleton.match(_SELECT, "SELECT")
+    joined = _check_sources(mapping, match)
+    outputs = _projections(mapping, match, joined=joined)
+    if match["order"] is not None:
+        mapping.resolve(
+            _reference(match["order"]),
+            "ORDER BY",
+            joined=joined,
+            span=match.span("order"),
         )
-    visit, reviewer = _project(match, "visit_id"), _project(match, "reviewer")
-    params = (skeleton.binding(match.start("site"), int, "site_id"),)
-    if match["status"] is not None:
-        params += (skeleton.binding(match.start("status"), str, "status"),)
-    source, priorities = _lower_membership(dialect, skeleton, match)
-    read: Read[Row] = Read(
-        dialect,
-        source.replace(_HOLE, dialect.marker),
-        params + priorities,
-        lambda row: row,
-    )
-    return CheckedSelect(
-        read,
-        visit,
-        reviewer,
-        match["join"] is not None,
-        match.span("visit_id"),
-        match.span("reviewer"),
-    )
+    sql, params = _lower_where(dialect, mapping, skeleton, match, joined=joined)
+    read: Read[Row] = Read(dialect, sql, params, lambda row: row)
+    return CheckedSelect(read, outputs)
 
 
-def check_update(dialect: Dialect, template: Template) -> Write:
+def check_update(dialect: Dialect, table: Table, template: Template) -> Write:
     skeleton = _Skeleton.from_template(template)
-    match = _UPDATE.fullmatch(skeleton.source)
-    if match is None:
-        raise QueryContractError(
-            IssueKind.UNSUPPORTED,
-            "UPDATE skeleton",
-            "a supported priority UPDATE",
-            "Use the documented two-key UPDATE.",
-            span=(0, len(skeleton.source)),
-        )
-    if match["site"] is None:
+    match = skeleton.match(_UPDATE, "UPDATE")
+    if match["target"] != table.name:
         raise QueryContractError(
             IssueKind.INVALID,
-            "write.scope",
-            "both site_id and visit_id",
-            "Add a bound site_id guard.",
-            span=match.span("scope"),
+            "UPDATE",
+            "the declared target table",
+            "Correct the target or use its declaration.",
+            span=match.span("target"),
         )
-    params = tuple(
-        skeleton.binding(match.start(group), int, f"write.{label}")
-        for group, label in (
-            ("priority", "priority"),
-            ("site", "site_id"),
-            ("visit", "visit_id"),
+    field = table.writable_field(match["field"], span=match.span("field"))
+    guards = tuple(_GUARDS.finditer(match["guards"] or ""))
+    position = match.start("assignment")
+    scope = (
+        match.span("scope")
+        if match["scope"] is not None
+        else (position + 1, position + 1)
+    )
+    table.require_scope(
+        tuple(guard["field"] for guard in guards), write=True, span=scope
+    )
+    params = [
+        field.bind(
+            skeleton.holes[position],
+            "write.target",
+            allow_null=True,
+            span=(position, position + 1),
         )
-    )
-    return Write(dialect, skeleton.source.replace(_HOLE, dialect.marker), params)
-
-
-def _filters(options: QueueFilter) -> Template:
-    result = t""
-    if options.status is not None:
-        result += t" AND v.status = {options.status}"
-    if options.priorities is not None:
-        values, include_null = split_priorities(options.priorities)
-        if include_null:
-            result += t" AND (v.priority IN ({values}) OR v.priority IS NULL)"
-        else:
-            result += t" AND (v.priority IN ({values}))"
-    return result
-
-
-def checked_queue(dialect: Dialect, options: QueueFilter) -> CheckedSelect:
-    base = (
-        t"SELECT v.visit_id AS visit_id, r.display_name AS reviewer FROM visit v "
-        t"LEFT JOIN reviewer r ON r.site_id = v.site_id AND r.reviewer_id = v.reviewer_id "
-        t"WHERE v.site_id = {options.site_id}"
-    )
-    match options.sort:
-        case Sort.ASC:
-            order = t" ORDER BY v.visit_id ASC"
-        case Sort.DESC:
-            order = t" ORDER BY v.visit_id DESC"
-        case _:
-            raise QueryContractError(
-                IssueKind.INVALID,
-                "sort",
-                "a Sort member",
-                "Choose Sort.ASC or Sort.DESC.",
+    ]
+    offset = match.start("guards")
+    for guard in guards:
+        position = offset + guard.start("hole")
+        field = table.field(guard["field"], "write.scope")
+        params.append(
+            field.bind(
+                skeleton.holes[position], field.name, span=(position, position + 1)
             )
-    return check_select(dialect, base + _filters(options) + order)
-
-
-def queue(dialect: Dialect, options: QueueFilter) -> Read[VisitSummary]:
-    return checked_queue(dialect, options).into_summary()
-
-
-def change_priority(dialect: Dialect, change: PriorityChange) -> Write:
-    return check_update(
-        dialect,
-        t"UPDATE visit SET priority = {change.priority} WHERE site_id = {change.site_id} AND visit_id = {change.visit_id}",
-    )
+        )
+    return Write(dialect, skeleton.source.replace(_HOLE, dialect.marker), tuple(params))

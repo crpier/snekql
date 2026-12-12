@@ -53,6 +53,17 @@ class Dialect(Enum):
             )
 
 
+def require_integer(value: object, location: str) -> int:
+    if type(value) is not int:
+        raise QueryContractError(
+            IssueKind.INVALID,
+            location,
+            "an integer binding",
+            "Pass an integer, not NULL or bool.",
+        )
+    return value
+
+
 @dataclass(frozen=True)
 class Read[T]:
     dialect: Dialect

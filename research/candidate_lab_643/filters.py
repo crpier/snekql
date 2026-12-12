@@ -1,13 +1,18 @@
 """Finite list-filter semantics, not an authoring IR."""
 
 from enum import Enum
-from typing import Final, LiteralString
+from typing import Final, LiteralString, overload
 
-from research.candidate_lab_643.core import Dialect, IssueKind, QueryContractError
-from research.candidate_lab_643.schema import Span, require_integer
+from research.candidate_lab_643.core import (
+    Dialect,
+    IssueKind,
+    QueryContractError,
+    require_integer,
+)
+from research.candidate_lab_643.mapping import Span
 
-MAX_PRIORITIES: Final = 16
-type Priorities = tuple[int | None, ...]
+MAX_MEMBERS: Final = 16
+type Members = tuple[int | None, ...]
 
 
 class Sort(Enum):
@@ -15,44 +20,53 @@ class Sort(Enum):
     DESC = "DESC"
 
 
-def order_by(sort: Sort) -> LiteralString:
-    match sort:
-        case Sort.ASC:
-            return " ORDER BY v.visit_id ASC"
-        case Sort.DESC:
-            return " ORDER BY v.visit_id DESC"
-        case _:
-            raise QueryContractError(
-                IssueKind.INVALID,
-                "sort",
-                "a Sort member",
-                "Choose Sort.ASC or Sort.DESC.",
-            )
-
-
-def split_priorities(values: Priorities) -> tuple[tuple[int, ...], bool]:
+def split_members(values: Members) -> tuple[tuple[int, ...], bool]:
     return tuple(
-        require_integer(value, "priorities") for value in values if value is not None
+        require_integer(value, "membership") for value in values if value is not None
     ), None in values
 
 
-def priority_clause(
+@overload
+def membership(
     dialect: Dialect,
+    column: LiteralString,
     values: tuple[int, ...],
     *,
     include_null: bool,
     span: Span | None = None,
-) -> tuple[LiteralString, tuple[int, ...]]:
-    if len(values) > MAX_PRIORITIES:
+) -> LiteralString: ...
+
+
+@overload
+def membership(
+    dialect: Dialect,
+    column: str,
+    values: tuple[int, ...],
+    *,
+    include_null: bool,
+    span: Span | None = None,
+) -> str: ...
+
+
+def membership(
+    dialect: Dialect,
+    column: str,
+    values: tuple[int, ...],
+    *,
+    include_null: bool,
+    span: Span | None = None,
+) -> str:
+    """Lower a resolved identifier (or a trusted literal); this does not validate names."""
+    if len(values) > MAX_MEMBERS:
         raise QueryContractError(
             IssueKind.UNSUPPORTED,
-            "priorities",
+            "membership",
             "at most 16 numeric bindings",
             "Reduce the list.",
             span=span,
         )
-    predicate: LiteralString = "1 = 0"
+    predicate = "1 = 0"
     if values:
-        predicate = "v.priority IN (" + ", ".join(dialect.marker for _ in values) + ")"
-    null_clause = " OR v.priority IS NULL" if include_null else ""
-    return " AND (" + predicate + null_clause + ")", values
+        predicate = column + " IN (" + ", ".join(dialect.marker for _ in values) + ")"
+    null_clause = " OR " + column + " IS NULL" if include_null else ""
+    return "(" + predicate + null_clause + ")"

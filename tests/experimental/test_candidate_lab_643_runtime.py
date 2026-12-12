@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 from snektest import assert_eq, assert_raises, test
 
-from research.candidate_lab_643 import builder, explicit_sql, template_sql
+from research.candidate_lab_643 import explicit_sql, visits
 from research.candidate_lab_643.core import Dialect, QueryContractError, Read, Write
 from research.candidate_lab_643.filters import Sort
 from research.candidate_lab_643.runner import (
@@ -51,8 +51,8 @@ async def _exercise[Tx](
     execute: Callable[[Tx, Write], Awaitable[int]],
 ) -> None:
     authors: tuple[tuple[Queue, Change], ...] = (
-        (builder.queue, builder.change_priority),
-        (template_sql.queue, template_sql.change_priority),
+        (visits.build_queue, visits.build_change),
+        (visits.check_queue, visits.check_change),
         (explicit_sql.queue, explicit_sql.change_priority),
     )
     assigned, unassigned, other_site = (
@@ -140,15 +140,15 @@ async def checked_projection_still_decodes_actual_legacy_storage() -> None:
     async with await sqlite.Database.initialize(database=":memory:", pool_size=1) as db:
         await db.migrate(migration)
         options = QueueFilter(8, priorities=(1,))
-        statement = template_sql.checked_queue(Dialect.SQLITE, options)
+        statement = visits.checked_queue(Dialect.SQLITE, options)
         async with db.transaction() as tx:
             assert_eq(
                 await fetch_sqlite(tx, statement.structural),
                 [{"visit_id": 1, "reviewer": b"alarm"}],
             )
             typed = (
-                statement.into_summary(),
-                builder.queue(Dialect.SQLITE, options),
+                statement.into(visits.SUMMARY),
+                visits.build_queue(Dialect.SQLITE, options),
                 explicit_sql.queue(Dialect.SQLITE, options),
             )
             for query in typed:

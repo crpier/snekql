@@ -2,13 +2,17 @@
 
 from typing import Final, LiteralString
 
-from research.candidate_lab_643.core import Binding, Dialect, Read, Write, raw_read
-from research.candidate_lab_643.filters import (
-    order_by,
-    priority_clause,
-    split_priorities,
+from research.candidate_lab_643.core import (
+    Binding,
+    Dialect,
+    IssueKind,
+    QueryContractError,
+    Read,
+    Write,
+    raw_read,
+    require_integer,
 )
-from research.candidate_lab_643.schema import require_integer
+from research.candidate_lab_643.filters import Sort, membership, split_members
 from research.candidate_lab_643.visits import (
     PriorityChange,
     QueueFilter,
@@ -31,11 +35,23 @@ def _filters(
         suffix = " AND v.status = " + dialect.marker
         params += (options.status,)
     if options.priorities is not None:
-        numeric, include_null = split_priorities(options.priorities)
-        clause, values = priority_clause(dialect, numeric, include_null=include_null)
-        suffix += clause
+        values, include_null = split_members(options.priorities)
+        suffix += " AND " + membership(
+            dialect, "v.priority", values, include_null=include_null
+        )
         params += values
-    return suffix + order_by(options.sort), params
+    match options.sort:
+        case Sort.ASC:
+            return suffix + " ORDER BY v.visit_id ASC", params
+        case Sort.DESC:
+            return suffix + " ORDER BY v.visit_id DESC", params
+        case _:
+            raise QueryContractError(
+                IssueKind.INVALID,
+                "sort",
+                "a Sort member",
+                "Choose Sort.ASC or Sort.DESC.",
+            )
 
 
 def queue(dialect: Dialect, options: QueueFilter) -> Read[VisitSummary]:
