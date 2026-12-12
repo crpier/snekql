@@ -2,10 +2,30 @@
 
 import sqlite3
 from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from snektest import assert_eq, test
 
+from research.interface_629.audit import seed_readings
 from research.interface_629.trace import Timeline
+
+
+@test(mark="medium")
+def longer_history_does_not_change_selected_rows() -> None:
+    with TemporaryDirectory() as tmp:
+        for depth in (1, 128):
+            path = Path(tmp) / f"{depth}.db"
+            expected = seed_readings(path, depth)
+            with closing(sqlite3.connect(path)) as db:
+                db.row_factory = sqlite3.Row
+                rows = db.execute(
+                    "SELECT channel, max(tick) AS tick, state FROM readings WHERE site='S' GROUP BY channel ORDER BY channel"
+                ).fetchall()
+                assert_eq(
+                    db.execute("SELECT count(*) FROM readings").fetchone()[0], depth * 8
+                )
+                assert_eq([dict(row) for row in rows], expected)
 
 
 @test(mark="fast")

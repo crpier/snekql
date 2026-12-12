@@ -1,0 +1,281 @@
+{
+  "baseline": {
+    "inputs": {
+      "checker_sha256": "16f565f7578d58c017bf00caf2f41db3e6cc5e7469e5fe439a5fc322b159d69a",
+      "driver_sha256": "7a80c93544dee38c57374f27ec2ad259e19f6ea961e8fd953fe8509273302176",
+      "evaluator_sha256": {
+        "__init__.py": "74d7b4b1741738aac0eafd8c444d710bd43e9262cf3e3b07cdfff41e48f4c005",
+        "activity.py": "31f1b53c4d2e0eaa8525b9acebef9d5f7a7a3fdaf2701620d559e9bb6220090d",
+        "allocation_ledger.py": "281e1b2a0861fbe98559f749f873d60e9dc96a636ce52e17dad82d0f65db40b6",
+        "assets/allocation_ledger.md": "06aedce01d60406b4da3a37d32b21de4fc3af84bd9e0d5afcae3455f1e440f9e",
+        "assets/allocation_ledger.py.txt": "88ec0673057f5daa22a23f5e66eabeb0dd5b98c993a6912afd84ba5f56afef59",
+        "assets/allocation_scale.md": "26b632a40969bdb7d69a4164bea3df3b76093d4f9435256e7588c2d75e751258",
+        "assets/allocation_skew.md": "2136fc6c6e97d029b8f6a5e6a168d16a5393c4c484ff5b418d58d2066f652636",
+        "assets/code-grade.md": "a29204a80b659583b5119a3661e42b0797d0909f37a31c416ca219029b98ff89",
+        "assets/connect-snekql.txt": "62d299dc6e4ac39572ea6af06d1371c1dff074e3fc0cab4ef369012a0a88b544",
+        "assets/connect-sqlalchemy.txt": "33385996d9521862544ffa3f8bd30537dd011a655867ac972bc43626d5b1c2f1",
+        "assets/driver.py.txt": "7a80c93544dee38c57374f27ec2ad259e19f6ea961e8fd953fe8509273302176",
+        "assets/export-ty.toml": "435fc833eec42c8d32bbfde44634771060266a083fae77cad4fb1debc7646cfd",
+        "assets/export-validation.md": "a9010d2ad89ab85199fc77167070a6b4d8ce422ef4aabb251ca3de5395b40b55",
+        "assets/export_contract.py.txt": "6d5dc4dd280364518d3118da6445929bcae2f7f583434cbf65f74f4daa25957e",
+        "assets/guide-snekql.md": "3eb126f209fb04b0c6a348bc39aecf7dacf2a61f9a2c35fd918a255bffe436e2",
+        "assets/guide-sqlalchemy.md": "bad82cf5cbdd50d6fe7efcd81679a4b04e1620eab57a39ddba80c3a38a25fe8c",
+        "assets/hold_maintenance-followup.md": "bba5f776c1bb93ef9688613f995d7c7ede8ff9793b66a154d23b8bc4219122e1",
+        "assets/hold_maintenance-snekql.py.txt": "419612b4491b6730f2547dca18198412f0e3f8a3e6818c9b2723fd1de21727e5",
+        "assets/hold_maintenance-sqlalchemy.py.txt": "c4af3f4ea3936aac30c6535d98615b25490c5abb331e3ccf59690f1e75cdee14",
+        "assets/hold_maintenance.md": "9dd61012841340708deae97080a8ae49a9b33e6a3a7ae77794df679bb5faa0d6",
+        "assets/hold_maintenance_schema.sql": "168b8207aac1c082e87fed8708d33b31b898f789480a25530bbed6470272833a",
+        "assets/legacy_join.md": "7b985596b1dd79a19305a4aa1f0f2151f3e7de731f78ac5087abccf874ce7c2a",
+        "assets/legacy_join.py.txt": "3c9ffdd62629ed0deaa4b03fac7516a3a1f5d1ff6a33ea665b1e0b844202da03",
+        "assets/legacy_join_negative.py.txt": "76784bab0a4a2e5404adeb4e363ecd39f5680c97ea8cb428771d7c616d50f1c3",
+        "assets/legacy_join_positive.py.txt": "54ef6df18dab250f2824351211b88266c68b12a5aec598753f41e9fecb3d6e4d",
+        "assets/legacy_join_schema.sql": "1b3576e96d741a087bfb912ffab41150293d140f0771a8afc0f5dd0991d955ab",
+        "assets/library_port-snekql.py.txt": "cca2616b628f8abf2887b510fd1b81180e4373a424ebee3d332fe3ec4c45efc5",
+        "assets/library_port-sqlalchemy.py.txt": "7283fb6dd1330a9d3e3d1a831a5cb8121cbf727f04d1f200b8c48f22b0800855",
+        "assets/library_port.md": "3f3803f1c84335513431ae4fd879d0999aa6a1f78df0e59f7a31a29f7f4105a8",
+        "assets/library_port_app.py.txt": "8d16656705ed400161b1b779d848334dbeb8c770200a402c3b3e5534c8eea0c1",
+        "assets/library_port_schema.sql": "a17797b7aa1f7e7c23aeb84e3e75d31578226e8ec05ec015539a76ea1c826668",
+        "assets/order_feed-snekql.py.txt": "bac8ef0fb41606c8d66cbf553d71a5cbdb42281b0c6559316a755629e1478ba9",
+        "assets/order_feed-sqlalchemy.py.txt": "780cd0db93b949b8b47df897e3c15779f673002ed9ba2419408e99cec9a1468b",
+        "assets/order_feed.md": "10d32b4f228c60ea27ea215c214310de3a4939542454184ca45073ce190a6488",
+        "assets/receiving_manifest.md": "62af35dad1db7cb12ac532f511d75d6df2de79deb1520d07aaabf48ea93e711d",
+        "assets/receiving_manifest.py.txt": "31f6359f64ae7c9f8bad85ce02c485da40b85c24bae83837744b8bc5af987d37",
+        "assets/reconciliation_export.md": "5d795fb1780911b2b40b67ed03c9ff59498ea46f6f6e21235c669e34455bf2e9",
+        "assets/reconciliation_export.py.txt": "8e16bdefd7fe48efb69348055b3199403699712d720bd080afe1454199e60c1c",
+        "assets/reference-allocation-common.py.txt": "eb8d52f036ad1d9e51f3bfbd34b24b49a851657158950eeeebb8806437e4cb72",
+        "assets/reference-allocation-scale-common.py.txt": "f3872cd984d74f586fa20734e640fac027a4998bd10031ec6aee8c0bd0490507",
+        "assets/reference-allocation-scale-snekql.py.txt": "50a5a5c1ff8b4a73530721680c5476e266e1973ba9f9475cf39947105808b540",
+        "assets/reference-allocation-scale-sqlalchemy.py.txt": "81ae263b1f4d7deb8784f002abdccba7319dc66ec87d33ab2e3d1c8c99ccb1a8",
+        "assets/reference-allocation-skew-common.py.txt": "25d5a7a0eb6e325b3411ba7b364c4510a9db9297c95bc0ccc2fca1aae56dfab9",
+        "assets/reference-allocation-skew-snekql.py.txt": "0796a397b5685689f97d9306130252b24b95f7724a2a4301351527d675ce9db3",
+        "assets/reference-allocation-skew-sqlalchemy.py.txt": "f3c2f09c1eb75cd39dbbcba50cd967e2fdf4afbbe2659368250fc53457613e4a",
+        "assets/reference-allocation-snekql.py.txt": "5bb4a758e548e2569e42d0a352d807548cc65161488e650e4e0f97ea2da8c0d5",
+        "assets/reference-allocation-sqlalchemy.py.txt": "47606a01cd705d89b8538244b37d129e725d19beaff6ecd3ebf5f77ed1d38cdd",
+        "assets/reference-hold_maintenance-followup-snekql.py.txt": "57e72417ec7470b5b3df139fbba0944742660d1a1db10630439205c3f1cf9fb2",
+        "assets/reference-hold_maintenance-followup-sqlalchemy.py.txt": "5892a0172fb1c6c34bacf7932e59744846334c49cac3f4498c644195b67c84b1",
+        "assets/reference-hold_maintenance-snekql.py.txt": "a679fb8640463aaea8efd032644cd566038dc2f98704d8f6f22238397db9f322",
+        "assets/reference-hold_maintenance-sqlalchemy.py.txt": "68e01981a00576dd675ea1e35b221dde3c9f6bba1ff375dc02feca691957a756",
+        "assets/reference-legacy_join-common.py.txt": "67e8949debb45839de1712d0ad524c2e5dddab58122d0788f393290d13746b64",
+        "assets/reference-legacy_join-snekql.py.txt": "0ea5ad131729ceae0721e12d08401b90680e3955eae4728405c74c904c6360d8",
+        "assets/reference-legacy_join-sqlalchemy.py.txt": "b6624d55d11a8004fc2128b0aa40e0c60ef94e334f303487a703a82797d422ac",
+        "assets/reference-order_feed-snekql.py.txt": "9885b2f23e547dfb9e260bed2e970c02bcade368eef6de981719180b6312e50b",
+        "assets/reference-order_feed-sqlalchemy.py.txt": "e6ef754e197782488065b0811d8f50d9b6f6a1d3d1e0cc0325e2b646b5e4bd49",
+        "assets/reference-receiving_manifest-common.py.txt": "0aa51c6887f29b3582564b8c4f495b3ba1e622c6ee2ce4ba877ff464444b0729",
+        "assets/reference-receiving_manifest-snekql.py.txt": "8d6eb0bfcad686153ea8f576fe86df92146a644dd275610aee0f761d97919b63",
+        "assets/reference-receiving_manifest-sqlalchemy.py.txt": "e066348e3b9316f12bebff5fe4515580575b7e7c5b19937b481ced0c815837bf",
+        "assets/reference-reconciliation_export-common.py.txt": "2136f20878c2886290800321d0d56b41ef9fcb116f89308f852fc2cbdafdcbd6",
+        "assets/reference-reconciliation_export-snekql.py.txt": "38ed228b1f68ce741cbf1995dfc4b833e99461bfd86486cbc5a15f1928e2a51b",
+        "assets/reference-reconciliation_export-sqlalchemy.py.txt": "3c3f4dcd2c3cba6f1ed2078889b9a57fd658540e8922cb1717d6820d0a06e947",
+        "assets/reference-reservations-snekql.py.txt": "16692e2b10dc61fcbbd6e737c8a10a9c5e491513d6f1928bef3eaa3c1566b729",
+        "assets/reference-reservations-sqlalchemy.py.txt": "e944884e2935ac34d194873dbe4453135da0156b8c0a2b233665e15ba12fcd94",
+        "assets/reference-session_report-common.py.txt": "80987f973a3b0d355183bdf7a48ea1e8d5544c9ef1e10f584bd8ee9b373c6075",
+        "assets/reference-session_report-snekql.py.txt": "05322bde868a27f4cf36c50e1c2396f05db69b946cf76a353ab5563640fd1fe3",
+        "assets/reference-session_report-sqlalchemy.py.txt": "9553198547c94fc9f3be0fc92f217aa1677c4905d7ad6bb00a6a8fcb1a4ac440",
+        "assets/reference-status-common.py.txt": "a522903755c491b80f7a6d7b8130e5ecf6349e7f665990fa8cb53c72a78cdb4d",
+        "assets/reference-status-snekql.py.txt": "5b69171e7d3bbf4add5526ca58b96101e4ead64dd2360790f5c858e628f2a3d9",
+        "assets/reference-status-sqlalchemy.py.txt": "50d56fa17292420d0b69591ad416789a553226dd6f3f3af0aa3502503f5f2b0f",
+        "assets/reservations.md": "06ea3c7df4ed9d6f581a38e12b32e5e7b911b4ae6ebcce205f4e0be1068ac44b",
+        "assets/reservations.py.txt": "d245027486b9f0208a53418a922e0b212ab4001c718c240853cecfb3b5b552a9",
+        "assets/schema.sql": "a81d4d1216d07dca92e1037559676bb1c4ba4bbcce7afc9e700d2ff9ead1b6f1",
+        "assets/session_report.md": "20deaff4f3686e65335c0996e31b1b32c86aa558c8227419e349d1585b76bb22",
+        "assets/session_report.py.txt": "c01ffdd7dddc46270cae477fb74f4d822b7a06b1f032c2f6f9578233ee6c6397",
+        "assets/session_report_scale.md": "6bde72f8d4aaee100bbfa5fdf1f4616e754a87de5ed5ed9b13b13a1111ecefeb",
+        "assets/smoke-allocation_ledger.py.txt": "9bfb4debbb50eb231580eb6f9ee114a2a9aebf014f2e6b5e774648b7e0e01277",
+        "assets/smoke-hold_maintenance.py.txt": "f934dcd511508c7bf72778494ff7d82f834e0e8da803fb6969e1d21df3a67497",
+        "assets/smoke-legacy_join.py.txt": "af95ab61b6b8602f60205a7090e4db8bd6ffa3d210aabf5e6f3e40eba1937b3f",
+        "assets/smoke-order_feed.py.txt": "40850fa5bd70ef5434d40993414813b7ba2eee65521d6a4545a64525ef29cb33",
+        "assets/smoke-receiving_manifest.py.txt": "e1913697f2daff867f5b21f401def598b729f56abae5adc43f1dd04d025332ad",
+        "assets/smoke-reconciliation_export.py.txt": "89af8dc44711a410e2f9a44aa02f65b8b8ec0011a5ec0667daed37e8e3b9adf8",
+        "assets/smoke-reservations.py.txt": "85a9de514a59c18dc3a0b4ef65b4c75644a9e9930fed4f47b5311ff55650307d",
+        "assets/smoke-session_report.py.txt": "102c42a0a5f70a1c02af91243f1a1acd8f20da28ffd66d85d6a50d6dc399bc42",
+        "assets/smoke-status_upgrade.py.txt": "753b2ea952a8a1b4e7cc88f1bc9f921a4975d26e1f5d1d097335f2904b59f0bb",
+        "assets/status_stubs.py.txt": "0f52357c7274fec5dc260066c6bdd2ab387a7308a756758f9c3f46bb81f567fe",
+        "assets/status_upgrade.md": "f385cf700d339524d777ae8b89fc2d96a534518b05345d8962838a9698e333dc",
+        "assets/status_v1.sql": "1a1379578012e7cb1f625932ff9763a52e72637a0177c72f62ea8c59c80f91e3",
+        "calibrate.py": "f1288b0d5af35a498b59ab3a512d8de5f1de0afad2f7d20da93f66eef6daa765",
+        "code_grade.py": "8fe5c3ea6ae144f4e8ab3935046ac64f4190a1a889dd164328f2b7dedf05a315",
+        "environment.py": "1af4a2d3f6edcbeeb60e6e1d0d1efa9776b35dfec8582ebcbc09acc1b9627e9d",
+        "export_reconciliation.py": "422bffc13973e36f80696b6a59a776f0568446116548a4841db6a39495fa2613",
+        "grade.py": "67033cd1836872946db67f52976d27d7f955deae39cc92d07a46bc09726553da",
+        "hold_maintenance.py": "c035614ecf254c97289d4cdacf75a8830e5e16fed3d38f0358948102f1bf9545",
+        "legacy_join.py": "3ecf5a48f81119312a017a70d3296bc17c20fa76d70e4e6cc9e5c8887070b0f4",
+        "library_port.py": "7ddf8be778630d30af3068871a158cd76bc39dd51fc7e0cac1697f52bc57293e",
+        "manifest.py": "27dac9d0ff1d244388c385423493c6161a0a035e8023a267c9feb6e538cd2550",
+        "pilot.py": "b16ae7e6b936d7ca5cd3d95e7faba42813da970a560cb7172dc84260dde9ee77",
+        "session_report.py": "335ae075eacd894731d0ccd979219adc507fe59626e284dda2e8297515e65424",
+        "status_upgrade.py": "5ee023ff6b5d1fa30261f626bfdf0a628116085e9f67d7196fca737c10835517",
+        "usage.py": "38e2080a9e6af90ebc6ed6a7dfb66af1acea2c730eb7027176a659870744873b"
+      },
+      "installed_distributions": {
+        "snekql": [
+          "aiosqlite-0.22.1",
+          "annotated_types-0.8.0",
+          "anyio-4.15.1",
+          "idna-3.20",
+          "pydantic-2.14.0",
+          "pydantic_core-2.50.0",
+          "snekql-0.9.0",
+          "typing_extensions-4.16.0",
+          "typing_inspection-0.4.4"
+        ],
+        "sqlalchemy": [
+          "aiosqlite-0.22.1",
+          "annotated_types-0.8.0",
+          "greenlet-3.5.6",
+          "pydantic-2.14.0",
+          "pydantic_core-2.50.0",
+          "sqlalchemy-2.1.1",
+          "typing_extensions-4.16.0",
+          "typing_inspection-0.4.4"
+        ]
+      },
+      "offline_docs_sha256": {
+        "snekql": "7cfacd5fadf755299f864c02b6577ae052388957616b20eaaeeb9c9e49bc228a",
+        "sqlalchemy": "f57d99b8338f908c119763f292359154c8bb78cf0cc39c60d6be6c23161a45b6"
+      },
+      "wheel_sha256": {
+        "snekql-0.9.0-py3-none-any.whl": "48e3a8bbea334000a41910b224b78d8168649b68f655df2b0aa050bfb5488b53"
+      }
+    }
+  },
+  "candidate": {
+    "driver_sha256": "7a80c93544dee38c57374f27ec2ad259e19f6ea961e8fd953fe8509273302176",
+    "installed_distributions": {
+      "snekql": [
+        "aiosqlite-0.22.1",
+        "annotated_types-0.8.0",
+        "anyio-4.15.1",
+        "idna-3.20",
+        "pydantic-2.14.0",
+        "pydantic_core-2.50.0",
+        "snekql-0.9.0",
+        "typing_extensions-4.16.0",
+        "typing_inspection-0.4.4"
+      ],
+      "sqlalchemy": [
+        "aiosqlite-0.22.1",
+        "annotated_types-0.8.0",
+        "greenlet-3.5.6",
+        "pydantic-2.14.0",
+        "pydantic_core-2.50.0",
+        "sqlalchemy-2.1.1",
+        "typing_extensions-4.16.0",
+        "typing_inspection-0.4.4"
+      ]
+    },
+    "offline_docs_sha256": {
+      "snekql": "7cfacd5fadf755299f864c02b6577ae052388957616b20eaaeeb9c9e49bc228a",
+      "sqlalchemy": "f57d99b8338f908c119763f292359154c8bb78cf0cc39c60d6be6c23161a45b6"
+    },
+    "wheel_sha256": {
+      "snekql-0.9.0-py3-none-any.whl": "3e41d8770c3c9d46289f01f1f27c1f4fb3d0fe79f07e9144c46bb5b09708cb17"
+    }
+  },
+  "files": {
+    "README.md": "3fec07e08480a0855fad67b0d856b33ba42858eb76a96a563b9a2df48d2145fc",
+    "__init__.py": "c46753167b2835edbcb9a822cd813dca66b2616352ac48c5afbc9fd774b773dc",
+    "audit.py": "ef6a1c5d570407011934c140775a4143486d99fa46a90e78ff33b71786242058",
+    "candidate.md": "ac9594e51ee110350e0b34b71e489ac97e15efe6cdeb03fa3916fa2c2a46f5bd",
+    "constructor.py.txt": "c189cff153fa4f3b2276c845995cd05215d6de0abc5d0967e3e825b2dfb4e1a2",
+    "constructor_escape.py.txt": "85b59716f25d08e118ad77e8835ff24672723c8333f83a4bba5ce4d96d22dff9",
+    "current.md": "af1034075fdb6c8c3ca39feaffbbd86349efd6d0851a0b120f7a449194efe4a0",
+    "evidence.py": "425e2bc3e7b2b87f3b5d596c27fbd1cf291c72aa7b7f74333fcb2b9d09e8c5d3",
+    "maintenance.py.txt": "91d9aca609ebc7f26ab7136cdfecf7c4c1e5ae7d52bd10e1e2887a5f1e7ca784",
+    "record_probe.py.txt": "ef78e868a59ac6cc1798523c15af7eed5d351ecc02dcd9e97fe02ee7e9fed3be",
+    "search.py": "aad70f7c03eab402ba6d44ff2a2468997a36bc8e75df66311920b54a08e3d3f8",
+    "selection.md": "53743b9a06f69b44b81e9f8a5b5e00e44ebe8aa555b8c757c581ad5307424dd1",
+    "sqlalchemy.md": "7ea125238878397c5cf7a9ed5846134437de66d84b548e2647da369e79e4fb21",
+    "trace.py": "7e736d1fd4889c542e90cf4f15104bb6eb6c9425553393acd5c5cf49afe63e0a",
+    "v2-candidate.md": "361afa86e24c6adcfed98c9bf35864d40344d6a7c484faaa05b73c1372381ac8",
+    "v2-current.md": "f80465ca866622758e1efdc9097592f816d4eef4c8eea8f1a470c50d3213f18d",
+    "v2-sqlalchemy.md": "26e9fcf6ac85400d47ab9497aa1d285c98d76ae4c333dd767da9357ab0829ee5",
+    "v3-candidate.md": "e934149ea570c731d263a3ddc738f82296209b229d94e5b937c68a9ca5899345",
+    "v3-current.md": "be1c1a888cbf88353dd05fc8e5a8ad1ba20ff39813365bed4dd359946c2e2694",
+    "v3-sqlalchemy.md": "36c1fe8d86da078866305b9bc883181fad9c59f0ae250f86c2431a5a8b319042"
+  },
+  "holdout_sha256": {
+    "README.md": "d9e190e9163ed282cf5f258f21bf149aaba65ccc84d5c132ff6b512679afa233",
+    "__init__.py": "1385687d2a0702f17bd1277ea9a9b6772f6e3b537a275cdd4f3efc4c0d09808d",
+    "blind_a.app.py.txt": "b521383ef81c44443236b85a5bed1a19e30955507611841329143dd7df10dab0",
+    "blind_a.negative.py.txt": "0e9c6426109b7e7cdde2332159e177ddd27d7045acd22298a4fbecc643e6ca83",
+    "blind_a.positive.py.txt": "1f0103bd90746fac98247a157428dc40a5c549c18890ab688fd6b3e22434c613",
+    "blind_a.prompt.txt": "eedeeb164523e9133b3a9d9b29620fafc59b345190cb9e1776a385afaa38d7d3",
+    "blind_a.reference-common.py.txt": "aec52e1268a6b9a19847b6c8cd21e4e347c84f0201fe8d8254452f5c496631a5",
+    "blind_a.reference-snekql.py.txt": "4baf7c5c93ff328ae6dfb56ba17ca523df147a3e3759c2bdc288951a0c12854d",
+    "blind_a.reference-sqlalchemy.py.txt": "cdc40f3a4eadc70634aaec84cf40bd3adc525f9e5e39e840fa9bc7421f2033e5",
+    "blind_a.schema.sql.txt": "73d73b57ce50e222dbe51807a056603054b7c225ad8dd317f2a22094e0366cf9",
+    "blind_b.app.py.txt": "fb48ebdd24c51865c2343f179dd4fb12d8ea8d75e1eed8b6bdee5a8c06b0153a",
+    "blind_b.prompt.txt": "8f6074dcdd19b73930c2bd07b437e643bc3177bb3746c93bfd8d7dc7aa7e3ec3",
+    "blind_b.reference-snekql.py.txt": "1e34ab42a7a0db33c8bd12a2e491b8a33213e6fdff71fee135619fe51f3e3d7a",
+    "blind_b.reference-sqlalchemy.py.txt": "71dee36ab9177bfde3e0b170a5bf5461dcf060004b0f5e7db01739dae53fca44",
+    "blind_b.schema.sql.txt": "e7ec21b7316a6aa012fe3588a1e4ed79c2a466c540d448d5f150ee561d108868"
+  },
+  "jobs": 3,
+  "limit": 240,
+  "model": "openai/gpt-6.2-sol",
+  "remaining": 49.12484259999997,
+  "revision": "0acd0ac91a187927790e35156c40b1dbb6318965",
+  "slots": [
+    [
+      "blind_a",
+      1,
+      "current"
+    ],
+    [
+      "blind_a",
+      1,
+      "candidate"
+    ],
+    [
+      "blind_a",
+      1,
+      "sqlalchemy"
+    ],
+    [
+      "blind_b",
+      1,
+      "candidate"
+    ],
+    [
+      "blind_b",
+      1,
+      "sqlalchemy"
+    ],
+    [
+      "blind_b",
+      1,
+      "current"
+    ],
+    [
+      "blind_a",
+      2,
+      "candidate"
+    ],
+    [
+      "blind_a",
+      2,
+      "sqlalchemy"
+    ],
+    [
+      "blind_a",
+      2,
+      "current"
+    ],
+    [
+      "blind_b",
+      2,
+      "sqlalchemy"
+    ],
+    [
+      "blind_b",
+      2,
+      "current"
+    ],
+    [
+      "blind_b",
+      2,
+      "candidate"
+    ]
+  ],
+  "thinking": "low"
+}

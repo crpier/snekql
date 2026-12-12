@@ -1,0 +1,55 @@
+from typing import ClassVar, TypedDict
+
+from snekql import sqlite as q
+
+
+class RosterChange(TypedDict):
+    added: int
+    removed: int
+
+
+class IneligibleMember(ValueError):
+    pass
+
+
+class RosterWriteFailed(RuntimeError):
+    pass
+
+
+class Staff(q.Record):
+    __tablename__ = 'staff'
+    site = q.text()
+    code = q.text()
+    active = q.integer()
+
+
+class Membership[State = q.Pending](q.Model[State]):
+    __row_type__: ClassVar[q.ReadType[Membership[q.Row]]]
+    __tablename__ = 'crew_members'
+    site: q.Col[str] = q.Text(nullable=False)
+    crew: q.Col[str] = q.Text(nullable=False)
+    code: q.Col[str] = q.Text(nullable=False)
+    note: q.Col[str] = q.Text(nullable=False)
+
+
+async def replace_roster(
+    db: str, site: str, crew: str, members: list[str]
+) -> RosterChange:
+    requested = set(members)
+    try:
+        async with q.transaction(db, mode='immediate') as tx:
+            staff = await tx.fetch_all(q.select(Staff).where(Staff.site.eq(site), Staff.active.eq(1)))
+            eligible = {row.code for row in staff}
+            if not requested <= eligible:
+                raise IneligibleMember('Roster contains an ineligible member')
+            rows = await tx.fetch_all(q.select(Membership).where(Membership.site.eq(site), Membership.crew.eq(crew)))
+            existing = {row.code for row in rows}
+            removed = existing - requested
+            added = requested - existing
+            for code in removed:
+                await tx.execute(q.delete(Membership).where(Membership.site.eq(site), Membership.crew.eq(crew), Membership.code.eq(code)))
+            for code in added:
+                await tx.execute(q.insert(Membership(site=site, crew=crew, code=code, note='')))
+        return {'added': len(added), 'removed': len(removed)}
+    except q.ExecutionError as exc:
+        raise RosterWriteFailed('Roster write failed') from exc

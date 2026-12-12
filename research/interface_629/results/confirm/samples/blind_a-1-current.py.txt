@@ -1,0 +1,49 @@
+from pathlib import Path
+from typing import ClassVar, Literal, TypedDict
+
+from snekql import sqlite as q
+
+
+class Reading(TypedDict):
+    channel: str
+    tick: int
+    state: Literal["stable", "alarm"] | None
+
+
+class InvalidReading(ValueError):
+    pass
+
+
+class _ReadingRow[S = q.Pending](q.Model[S]):
+    __row_type__: ClassVar[q.ReadType[_ReadingRow[q.Row]]]
+    __tablename__ = "readings"
+
+    channel: q.Col[str] = q.Text()
+    tick: q.Col[int] = q.Integer()
+    state: q.Col[str | None] = q.Text()
+    site: q.Col[str] = q.Text()
+
+
+async def latest_readings(db: str, site: str, start: int, stop: int) -> list[Reading]:
+    if start >= stop:
+        raise ValueError("start must be less than stop")
+
+    query = (
+        q.select(_ReadingRow)
+        .where(_ReadingRow.site.eq(site) & _ReadingRow.tick.gte(start) & _ReadingRow.tick.lt(stop))
+        .order_by(_ReadingRow.channel.asc(), _ReadingRow.tick.desc())
+    )
+    async with await q.Database.initialize(database=Path(db)) as database, database.transaction() as tx:
+        rows = await tx.fetch_all(query)
+
+    readings: list[Reading] = []
+    previous: str | None = None
+    for row in rows:
+        if row.channel == previous:
+            continue
+        previous = row.channel
+        state = row.state
+        if state is not None and state != "stable" and state != "alarm":
+            raise InvalidReading(f"invalid state for channel {row.channel!r}: {state!r}")
+        readings.append({"channel": row.channel, "tick": row.tick, "state": state})
+    return readings

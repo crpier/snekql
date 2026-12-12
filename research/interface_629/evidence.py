@@ -19,7 +19,9 @@ def summarize(rows: list[Report]) -> Report:
     passed = [r for r in rows if r["outcome"] == "pass"]
     clean = [r for r in passed if r["implementation_clean"]]
     prices = [r["usage"]["cost_usd"]["total"] for r in rows]
-    complete = all(r["usage"]["complete"] for r in rows) and None not in prices
+    complete = all(r["usage"]["complete"] for r in rows) and all(
+        p is not None and p > 0 for p in prices
+    )
     observed = sum(p for p in prices if p is not None)
     return {
         "attempted": len(rows),
@@ -47,6 +49,10 @@ def sanitized(path: Path) -> Report:
     row["outcome"] = pilot.outcome(row)
     for key in ("groups", "static_groups"):
         row[key] = {check["name"]: check["passed"] for check in row[key]}
+    if (folder / "history.json").exists():
+        row["history_replay"] = json.loads((folder / "history.json").read_text())
+    if (folder / "trace.json").exists():
+        row["transaction_replay"] = json.loads((folder / "trace.json").read_text())
     row["implementation_clean"] = None
     if row["status"] == "submitted":
         diagnostics = json.loads((folder / "diagnostics.json").read_text())

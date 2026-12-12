@@ -34,3 +34,10 @@ def failed_and_interrupted_attempts_are_visible_in_the_denominator() -> None:
         }
     )
     assert_eq(summarize(rows)["cost_per_pass"], None)
+    rows[-1] = {
+        "outcome": "infrastructure_error",
+        "seconds": 2,
+        "implementation_clean": None,
+        "usage": {"cost_usd": {"total": 0}, "complete": True},
+    }
+    assert_eq(summarize(rows)["cost_per_pass"], None)

@@ -91,7 +91,7 @@ def prepare(workspace: Path, slot: Slot) -> str:
         app.write_text(
             prefix + (HERE / "maintenance.py.txt").read_text() + "\n\n" + suffix
         )
-    note = (HERE / f"{version}{arm}.md").read_text()
+    note = (HERE / f"{version}{arm}.md.txt").read_text()
     if version:
         prompt += (
             "\nCheck your implementation as well as the public interface; avoid Any, casts or typing suppressions. "
@@ -233,7 +233,8 @@ def run() -> None:
             if any(
                 manifest[key] != frozen[key] for key in ("baseline", "candidate")
             ) or any(
-                pilot._sha256(HERE / f"v3-{arm}.md") != frozen["files"][f"v3-{arm}.md"]
+                pilot._sha256(HERE / f"v3-{arm}.md.txt")
+                != frozen["files"][f"v3-{arm}.md"]
                 for arm in ARMS
             ):
                 msg = "assessment stage or card changed since selection"

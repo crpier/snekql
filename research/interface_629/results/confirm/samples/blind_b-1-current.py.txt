@@ -1,0 +1,69 @@
+from pathlib import Path
+from typing import ClassVar, TypedDict
+
+from snekql import sqlite as q
+
+
+class Staff[S = q.Pending](q.Model[S]):
+    __row_type__: ClassVar[q.ReadType[Staff[q.Row]]]
+    __tablename__ = 'staff'
+    site: q.Col[str] = q.Text()
+    code: q.Col[str] = q.Text()
+    active: q.Col[int] = q.Integer()
+
+
+class CrewMember[S = q.Pending](q.Model[S]):
+    __row_type__: ClassVar[q.ReadType[CrewMember[q.Row]]]
+    __tablename__ = 'crew_members'
+    site: q.Col[str] = q.Text()
+    crew: q.Col[str] = q.Text()
+    code: q.Col[str] = q.Text()
+    note: q.Col[str] = q.Text()
+
+
+class RosterChange(TypedDict):
+    added: int
+    removed: int
+
+
+class IneligibleMember(ValueError):
+    pass
+
+
+class RosterWriteFailed(RuntimeError):
+    pass
+
+
+async def replace_roster(
+    db: str, site: str, crew: str, members: list[str]
+) -> RosterChange:
+    requested = set(members)
+    async with await q.Database.initialize(database=Path(db)) as database:
+        transaction = database.transaction(mode='immediate')
+        try:
+            async with transaction as tx:
+                staff = await tx.fetch_all(
+                    q.select(Staff).where(Staff.site.eq(site), Staff.active.eq(1))
+                )
+                if not requested.issubset({row.code for row in staff}):
+                    raise IneligibleMember('One or more members are ineligible')
+                roster = await tx.fetch_all(
+                    q.select(CrewMember).where(
+                        CrewMember.site.eq(site), CrewMember.crew.eq(crew)
+                    )
+                )
+                existing = {row.code for row in roster}
+                removed = existing - requested
+                added = requested - existing
+                for code in removed:
+                    await tx.execute(q.delete(CrewMember).where(
+                        CrewMember.site.eq(site), CrewMember.crew.eq(crew),
+                        CrewMember.code.eq(code),
+                    ))
+                for code in added:
+                    await tx.execute(q.insert(CrewMember(
+                        site=site, crew=crew, code=code, note=''
+                    )))
+        except q.ExecutionError as exc:
+            raise RosterWriteFailed('Roster write rejected') from exc
+        return {'added': len(added), 'removed': len(removed)}

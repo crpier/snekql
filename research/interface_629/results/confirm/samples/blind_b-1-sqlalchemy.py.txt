@@ -1,0 +1,92 @@
+from typing import TypedDict
+
+import sqlalchemy as q
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import create_async_engine
+
+
+class RosterChange(TypedDict):
+    added: int
+    removed: int
+
+
+class IneligibleMember(ValueError):
+    pass
+
+
+class RosterWriteFailed(RuntimeError):
+    pass
+
+
+_metadata = q.MetaData()
+_staff = q.Table(
+    "staff", _metadata,
+    q.Column("site", q.Text, primary_key=True),
+    q.Column("code", q.Text, primary_key=True),
+    q.Column("active", q.Integer, nullable=False),
+)
+_crew_members = q.Table(
+    "crew_members", _metadata,
+    q.Column("site", q.Text, primary_key=True),
+    q.Column("crew", q.Text, primary_key=True),
+    q.Column("code", q.Text, primary_key=True),
+    q.Column("note", q.Text, nullable=False),
+)
+
+
+async def replace_roster(
+    db: str, site: str, crew: str, members: list[str]
+) -> RosterChange:
+    requested = set(members)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    writing = False
+    try:
+        try:
+            async with engine.begin() as tx:
+                # SQLite's legacy transaction mode does not start a database
+                # transaction for SELECT. A zero-row DML statement acquires the
+                # write transaction before eligibility and roster are read.
+                writing = True
+                await tx.execute(
+                    q.update(_crew_members).where(q.false()).values(note=_crew_members.c.note)
+                )
+                # Query the site's active staff once, avoiding SQLite's bind limit
+                # for large requests.
+                active_rows = await tx.execute(
+                    q.select(_staff.c.code).where(
+                        _staff.c.site == site, _staff.c.active == 1
+                    )
+                )
+                active = set(active_rows.scalars())
+                if not requested <= active:
+                    raise IneligibleMember("One or more members are not active at this site")
+
+                existing_rows = await tx.execute(
+                    q.select(_crew_members.c.code).where(
+                        _crew_members.c.site == site, _crew_members.c.crew == crew
+                    )
+                )
+                existing = set(existing_rows.scalars())
+                removed = existing - requested
+                added = requested - existing
+                for code in removed:
+                    await tx.execute(
+                        q.delete(_crew_members).where(
+                            _crew_members.c.site == site,
+                            _crew_members.c.crew == crew,
+                            _crew_members.c.code == code,
+                        )
+                    )
+                for code in added:
+                    await tx.execute(
+                        q.insert(_crew_members).values(
+                            site=site, crew=crew, code=code, note=""
+                        )
+                    )
+            return {"added": len(added), "removed": len(removed)}
+        except SQLAlchemyError as exc:
+            if writing:
+                raise RosterWriteFailed("Could not replace roster") from exc
+            raise
+    finally:
+        await engine.dispose()

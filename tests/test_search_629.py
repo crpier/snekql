@@ -44,7 +44,7 @@ def assessment_exposes_only_the_starter_and_frozen_fields_guide() -> None:
             sorted(p.name for p in workspace.iterdir()),
             ["STARTER.md", "app.py", "schema.sql"],
         )
-        card = (search.HERE / "v3-candidate.md").read_text()
+        card = (search.HERE / "v3-candidate.md.txt").read_text()
         assert_eq((workspace / "STARTER.md").read_text(), card)
         assert prompt.endswith(card)
         assert "Your assigned stack is snekql" in prompt

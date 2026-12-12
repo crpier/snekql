@@ -1,0 +1,51 @@
+from typing import Literal, TypedDict
+
+import sqlalchemy as q
+from sqlalchemy.ext.asyncio import create_async_engine
+
+
+class Reading(TypedDict):
+    channel: str
+    tick: int
+    state: Literal["stable", "alarm"] | None
+
+
+class InvalidReading(ValueError):
+    pass
+
+
+async def latest_readings(db: str, site: str, start: int, stop: int) -> list[Reading]:
+    if start >= stop:
+        raise ValueError("start must be less than stop")
+
+    readings = q.Table(
+        "readings", q.MetaData(),
+        q.Column("site", q.Text),
+        q.Column("channel", q.Text),
+        q.Column("tick", q.Integer),
+        q.Column("state", q.Text),
+    )
+    latest = (
+        q.select(readings.c.channel, q.func.max(readings.c.tick).label("tick"))
+        .where(readings.c.site == site, readings.c.tick >= start, readings.c.tick < stop)
+        .group_by(readings.c.channel)
+        .subquery()
+    )
+    stmt = (
+        q.select(readings.c.channel, readings.c.tick, readings.c.state)
+        .join(latest, (readings.c.channel == latest.c.channel) & (readings.c.tick == latest.c.tick))
+        .where(readings.c.site == site)
+        .order_by(readings.c.channel)
+    )
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+        result: list[Reading] = []
+        for channel, tick, state in rows:
+            if state is not None and state != "stable" and state != "alarm":
+                raise InvalidReading(f"invalid state for channel {channel!r}: {state!r}")
+            result.append(Reading(channel=channel, tick=tick, state=state))
+        return result
+    finally:
+        await engine.dispose()

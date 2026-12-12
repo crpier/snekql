@@ -1,5 +1,7 @@
 # Interface search · #629
 
+**[Results and recommendation](report.md): keep the current interface.** [Frozen selection](selection.md) · [independent tasks](holdout/README.md) · [measurements](results). The experiments below are not proposed production APIs.
+
 Research only. Base `0bb4e5c`, including #628. No migration of released users or merge into main is proposed. A candidate is a new way to use the real package, not a simulator or withheld feature list.
 
 ## What an interface must preserve
