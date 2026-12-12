@@ -8,10 +8,55 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import assert_type
 
-from pydantic import Json
+from pydantic import BaseModel, Json
 from snektest import assert_eq, assert_raises, test
 
 from snekql import sqlite as db
+
+
+class Cost(BaseModel):
+    amount: int
+
+
+@test(mark="medium")
+async def one_shot_reads_share_validation_and_withhold_bad_batches() -> None:
+    class Entry(db.Record):
+        __tablename__ = "entry"
+        amount: db.Col[int] = db.Integer()
+
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "demo.db"
+        with closing(sqlite3.connect(path)) as conn:
+            conn.executescript(
+                "CREATE TABLE entry(amount INTEGER); INSERT INTO entry VALUES(1),(2),(3),('bad');"
+            )
+        stmt = db.raw("SELECT amount FROM entry ORDER BY rowid", result=Cost)
+        query = db.select(Entry).where(Entry.amount.eq(1))
+        rows = await db.read(path, query)
+        assert_type(rows, list[Entry])
+        assert_eq(rows[0].amount, 1)
+        assert_type(
+            await db.read(path, db.raw("SELECT 4 AS amount", result=Cost)), list[Cost]
+        )
+        with assert_raises(db.ResultValidationError) as failure:
+            async with db.stream(path, stmt, size=2, parse="strict") as batches:
+                batch = await anext(batches)
+                assert_type(batch, list[Cost])
+                assert_eq(batch, [Cost(amount=1), Cost(amount=2)])
+                await anext(batches)
+        assert_eq(failure.exception.row_index, 3)
+        async with db.stream(path, query, size=1) as stream:
+            assert_type(await anext(stream), list[Entry])
+        with closing(sqlite3.connect(path, timeout=0)) as conn:
+            assert_eq(conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0], 0)
+        with assert_raises(db.RawResultShapeError):
+            await db.read(path, db.raw("SELECT 1 AS x, 2 AS x WHERE 0", result=Cost))
+        with assert_raises(db.ExecutionError):
+            await db.read(
+                path, db.raw("DELETE FROM entry RETURNING amount", result=Cost)
+            )
+        with closing(sqlite3.connect(path)) as conn:
+            assert_eq(conn.execute("SELECT count(*) FROM entry").fetchone(), (4,))
 
 
 @test(mark="slow")

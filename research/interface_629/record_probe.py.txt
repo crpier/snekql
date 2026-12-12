@@ -12,6 +12,10 @@ async def caller(tx: db.Transaction, other: maria.Transaction) -> None:
     assert_type(await tx.fetch_one(db.select(Book.title)), str)
     assert_type(await tx.fetch_one_or_none(db.select(Book)), Book | None)
     assert_type(await tx.fetch_one(db.select(Book), parse='no'), db.Unparsed[Book])
+    assert_type(await db.read('book.db', db.select(Book.title)), list[str])
+    await db.read('book.db', db.select(Book), parse='no')  # error: invalid-argument-type
+    await db.read('book.db', maria.raw('SELECT id', result=int))  # error: invalid-argument-type
+    await db.read('book.db', db.delete(Book).all())  # error: invalid-argument-type
     Book(id=1, title='Hi')  # error: invalid-argument-type
     db.insert(rows[0])  # error: invalid-argument-type
     Book.id.eq('1')  # error: invalid-argument-type

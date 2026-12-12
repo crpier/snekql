@@ -70,7 +70,13 @@ def prepare(workspace: Path, slot: Slot) -> str:
     stack = "sqlalchemy" if arm == "sqlalchemy" else "snekql"
     trial = pilot.Trial(task, stack, rep)
     prompt = pilot.prepare_trial(workspace.parent, workspace, trial)
-    note = (HERE / f"{arm}.md").read_text()
+    version = "" if workspace.parents[1].name == "screen" else "v2-"
+    note = (HERE / f"{version}{arm}.md").read_text()
+    if version:
+        prompt += (
+            "\nCheck your implementation as well as the public interface; avoid Any, casts or typing suppressions. "
+            "Run `ty check --extra-search-path /packages --extra-search-path /export-contract app.py`.\n"
+        )
     (workspace / "STARTER.md").write_text(note)
     return prompt + "\nLibrary quick reference (also in STARTER.md):\n" + note
 
@@ -156,13 +162,13 @@ def attempt(
 
 def run() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["screen"])
+    parser.add_argument("phase", choices=["screen", "scope"])
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
     model = MODELS["terra"]
     jobs = JOBS
-    slots = schedule(DEV, 2)
-    candidate = ROOT / ".git" / "629-stage"
+    slots = schedule(DEV, 2 if args.phase == "screen" else 3)
+    candidate = ROOT / ".git" / ("629-stage" if args.phase == "screen" else "629-scope")
     STORE.mkdir(exist_ok=True, mode=0o700)
     with (STORE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
