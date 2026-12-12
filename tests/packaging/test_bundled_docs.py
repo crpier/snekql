@@ -120,6 +120,8 @@ docs = package.joinpath("docs")
 assert "Getting started" in docs.joinpath("README.md").read_text()
 assert "SQLite" in docs.joinpath("getting-started.md").read_text()
 assert "sqlite-workflow.md" in docs.joinpath("README.md").read_text()
+assert "engine-settings.md#read-an-existing-sqlite-file" in docs.joinpath("README.md").read_text()
+assert "ReadOnlyConfig" in docs.joinpath("agent-instructions.md").read_text()
 assert "snekql --example sqlite_workflow" in docs.joinpath("sqlite-workflow.md").read_text()
 assert "repository-only" in docs.joinpath("typing.md").read_text()
 for guide in docs.iterdir():
@@ -329,6 +331,8 @@ async def release_wheel_includes_official_skill() -> None:
 
     assert_true(skill.startswith("---\nname: snekql\n"))
     assert_in("description:", skill)
+    assert_in("ReadOnlyConfig", skill)
+    assert_in("engine-settings.md", skill)
     assert_in('files("snekql").joinpath("docs", "README.md")', skill)
 
 

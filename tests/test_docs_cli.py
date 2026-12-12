@@ -42,6 +42,9 @@ def docs_cli_prints_agent_docs() -> None:
     assert_eq(result.returncode, 0)
     assert_in("snekql agent guide", result.stdout)
     assert_in("from snekql import sqlite", result.stdout)
+    assert_in("sqlite.ReadOnlyConfig", result.stdout)
+    assert_in("transaction(read_only=True)", result.stdout)
+    assert_in("engine-settings.md", result.stdout)
 
 
 @test(mark="slow")

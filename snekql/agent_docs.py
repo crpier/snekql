@@ -71,6 +71,10 @@ asyncio.run(main())
 
 - Import a backend namespace: `from snekql import sqlite` or `from snekql import mariadb`.
 - Import model bases, storage constructors, verbs, and runtime classes from that backend namespace.
+- To read an existing SQLite file, pass `sqlite.ReadOnlyConfig(database=path)`
+  to `sqlite.Database.initialize`. Ordinary setup can create the file or switch
+  it to WAL before `transaction(read_only=True)` starts. See `engine-settings.md`
+  for the example and WAL sidecar requirements.
 - Declare `class User[State = sqlite.Pending](sqlite.Model[State])` with
   `__row_type__: ClassVar[sqlite.ReadType[User[sqlite.Row]]]` in its body.
 - Construction is Pending-only. SELECT/RETURNING and validated `complete` snapshots

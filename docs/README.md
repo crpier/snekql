@@ -2,6 +2,8 @@
 
 New here? Start with [your first query](getting-started.md). It is a complete
 SQLite script you can copy and run without a server.
+To query an existing SQLite file without creating it or changing its journal mode,
+see [read-only access and WAL sidecars](engine-settings.md#read-an-existing-sqlite-file).
 For generated IDs, rollback, pagination and grouped reports, run the
 [SQLite workflow](sqlite-workflow.md).
 For bulk upserts and dynamic filters, run the [SQLite batch writer](sqlite-batch-writer.md).
