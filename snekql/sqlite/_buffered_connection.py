@@ -8,6 +8,8 @@ classes globally: all other driver methods retain their original implementation.
 
 lazy import sqlite3
 lazy from collections.abc import Callable
+lazy from dataclasses import dataclass
+lazy from pathlib import Path
 lazy from typing import Any
 
 lazy import aiosqlite
@@ -40,13 +42,26 @@ class BufferedConnection(Connection):
             cursor.close()
 
 
-def connect(database: str) -> Connection:
+@dataclass(frozen=True)
+class ReadOnlyFile:
+    """Keep the absolute path and native open policy together across leases."""
+
+    path: Path
+
+
+def connect(database: str | ReadOnlyFile) -> Connection:
     """Use the driver's worker/start/close lifecycle with our local subclass."""
+    if isinstance(database, ReadOnlyFile):
+        target = database.path.as_uri() + "?mode=ro"
+        uri = True
+    else:
+        target = database
+        uri = False
     # Future releases must not silently bypass our worker cleanup callback.
     # Keep their supported cursor lifecycle until compatibility is reviewed.
     if aiosqlite.__version__ != "0.22.1":
-        return aiosqlite.connect(database, isolation_level=None)
+        return aiosqlite.connect(target, isolation_level=None, uri=uri)
     return BufferedConnection(
-        lambda: sqlite3.connect(database, isolation_level=None),
+        lambda: sqlite3.connect(target, isolation_level=None, uri=uri),
         iter_chunk_size=64,
     )

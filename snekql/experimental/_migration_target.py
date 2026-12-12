@@ -1771,6 +1771,9 @@ async def _connect(
     authorization stable through preparation/recovery. This is not
     an audit of every DDL/DML privilege or a database-readiness certificate.
     """
+    if not isinstance(config, (SQLiteConfig, MariaDBConfig)):
+        msg = "a migration target requires a writable backend Config"
+        raise PackageError(msg)
     if isinstance(config, SQLiteConfig):
         connection = await _open_sqlite(config, lifetime)
     else:

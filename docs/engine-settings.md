@@ -10,7 +10,8 @@ MariaDB TLS.
 
 ## SQLite (per connection)
 
-Applied or checked on each SQLite connection:
+Ordinary `sqlite.Config` and `Database.initialize(database=...)` use the following
+settings. For existing files you don't own, see [read-only access](#read-an-existing-sqlite-file).
 
 | Setting | Value | Why |
 | --- | --- | --- |
@@ -19,6 +20,56 @@ Applied or checked on each SQLite connection:
 | `PRAGMA foreign_keys` | `ON` | SQLite does not enforce `FOREIGN KEY` constraints unless this is on. Without it the emitted constraints are inert. |
 | `PRAGMA busy_timeout` | `5000` ms | The pool opens several connections to one database file; a busy timeout lets writers serialize instead of failing immediately with "database is locked". |
 | `PRAGMA encoding` | `UTF-8` | Verified (not set): snekql stores and compares text as UTF-8. |
+
+### Read an existing SQLite file
+
+Use `sqlite.ReadOnlyConfig` **when opening the Database**. On an ordinary
+Database, `transaction(read_only=True)` applies only after opening the file,
+which can already have created it or switched its journal to WAL.
+
+```python
+from pathlib import Path
+from pydantic import BaseModel
+from snekql import sqlite
+
+
+class Count(BaseModel):
+    n: int
+
+
+async def book_count(path: Path) -> int:
+    config = sqlite.ReadOnlyConfig(database=path, pool_size=2)
+    async with await sqlite.Database.initialize(config) as db:
+        async with db.transaction() as tx:
+            query = sqlite.raw("SELECT count(*) AS n FROM book", result=Count)
+            return (await tx.fetch_one(query)).n
+```
+
+Pass a `Path`, not a SQLite URI or `:memory:`. A relative path is made absolute
+at initialization. Every connection, including expansion and replacement, uses
+an escaped SQLite file URI with `mode=ro`. A missing file fails rather than
+being created. The reader does not set journal mode or synchronous level. It
+sets and verifies `query_only=ON` and keeps the foreign key, busy timeout and
+UTF-8 checks above. Pool size, timeouts and `parameter_visibility` are available;
+writer retries and `durability` are not.
+
+Transactions default to read-only. You can fetch, stream, inspect plans, verify
+schema and check migration history. `read_only=False`, `mode="immediate"`,
+`tx.execute(...)` (including raw commands), and `db.migrate(...)` raise
+`DatabaseRuntimeError`. A recorded migration target requires a writable Config.
+Raw SQL remains trusted code, not a sandbox: setting `query_only` alone is not
+a file permission. Native read-only access protects the opened main database,
+not arbitrary attachments, temporary files, or substitution of the path between
+opens. Keep control of paths and statements.
+
+**A read-only main file does not mean an untouched directory.** A live WAL
+reader sees committed WAL data using ordinary SQLite snapshots. SQLite can
+create or use `-wal` and `-shm` files; without usable sidecars or directory
+permissions the open or read can fail. There is no writable retry and no
+`immutable=1` fallback, which can miss live changes. If no filesystem effects
+are acceptable, have the owner supply an isolated consistent snapshot. Don't
+copy just the main file of a live WAL database. See SQLite's [read-only WAL
+requirements](https://sqlite.org/wal.html#readonly) and [URI options](https://sqlite.org/uri.html#uriimmutable).
 
 ### Write contention and `mode="immediate"`
 

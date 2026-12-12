@@ -52,3 +52,5 @@ Cheapest per genre: [2, 3, 4]
 The setup DDL is only for the disposable example. Deploy [migrations](migrations.md)
 separately. Ordinary file-backed SQLite initialization can create a missing file
 and enables [WAL](engine-settings.md), even if your application only runs SELECTs.
+For reads from an existing file without changing journal mode, use
+[`sqlite.ReadOnlyConfig`](engine-settings.md#read-an-existing-sqlite-file).
