@@ -32,34 +32,53 @@ async def _selfcheck(backend: Backend) -> bool:
     # Declare the replay expectations independently from the graders and specimens.
     async with open_lab(backend, Path(gettempdir())) as lab:
         baseline = await _baseline(lab, backend)
-        for score, findings in (
-            (controls.scoreboard_exists, ()),
-            (controls.scoreboard_fold, ()),
-            (controls.scoreboard_join_multiplies, ("wrong_rows",)),
-            (controls.scoreboard_distinct_amounts, ("wrong_rows",)),
-            (controls.scoreboard_reverse_ties, ("wrong_rows",)),
+        wrong_rows = ("wrong_rows",)
+        for score, fanout, no_sales in (
+            (controls.scoreboard_exists, (), ()),
+            (controls.scoreboard_fold, (), ()),
+            (controls.scoreboard_join_multiplies, wrong_rows, ()),
+            (controls.scoreboard_distinct_amounts, wrong_rows, ()),
+            (controls.scoreboard_reverse_ties, wrong_rows, ()),
+            (controls.scoreboard_sales_only, (), wrong_rows),
         ):
             record(
                 score.__name__,
                 await grade_scoreboard(lab, score),
                 (
                     Grade("simple", ()),
-                    Grade("fanout_and_ties", findings),
+                    Grade("fanout_and_ties", fanout),
+                    Grade("no_sales", no_sales),
                 ),
             )
-        for upgrade, findings in (
-            (controls.delivery_set_based, ()),
-            (controls.delivery_rowwise, ()),
-            (controls.delivery_reclassifies, ("persisted_state",)),
-            (controls.delivery_only_on_add, ("persisted_state",)),
+        persisted = ("persisted_state",)
+        for upgrade, initial, replay, partial, missing_codes in (
+            (controls.delivery_set_based, (), (), (), ()),
+            (controls.delivery_rowwise, (), (), (), ()),
+            (controls.delivery_reclassifies, (), persisted, persisted, ()),
+            (controls.delivery_only_on_add, (), persisted, persisted, ()),
+            (
+                controls.delivery_default_express,
+                (),
+                (),
+                (),
+                ("omitted_code_wrong_row",),
+            ),
+            (
+                controls.delivery_not_null_default_express,
+                persisted,
+                persisted,
+                (),
+                ("explicit_null_write_blocked", "omitted_code_wrong_row"),
+            ),
         ):
             record(
                 upgrade.__name__,
                 await grade_delivery(lab, upgrade),
                 (
-                    Grade("initial_upgrade", ()),
-                    Grade("legacy_writer_replay", findings),
-                    Grade("partial_upgrade", findings),
+                    Grade("initial_upgrade", initial),
+                    Grade("legacy_writer_replay", replay),
+                    Grade("partial_upgrade", partial),
+                    Grade("missing_code_writes", missing_codes),
                 ),
             )
     ok = all(check["ok"] for check in checks)

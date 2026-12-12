@@ -26,7 +26,10 @@ async def scoreboard_preserves_sale_identity_zero_accounts_and_ties(
         grades = await checkpoint3.grade_scoreboard(
             lab, checkpoint3_controls.scoreboard_exists
         )
-    assert_eq(grades, (Grade("simple", ()), Grade("fanout_and_ties", ())))
+    assert_eq(
+        grades,
+        (Grade("simple", ()), Grade("fanout_and_ties", ()), Grade("no_sales", ())),
+    )
 
 
 @test(BACKENDS, mark="slow")
@@ -45,10 +48,31 @@ async def scoreboard_rejects_fanout_value_dedup_and_reversed_ties(
                 checkpoint3_controls.scoreboard_reverse_ties,
             )
         ]
-    assert_eq(alternative, (Grade("simple", ()), Grade("fanout_and_ties", ())))
     assert_eq(
-        findings, [(Grade("simple", ()), Grade("fanout_and_ties", ("wrong_rows",)))] * 3
+        alternative,
+        (Grade("simple", ()), Grade("fanout_and_ties", ()), Grade("no_sales", ())),
     )
+    assert_eq(
+        findings,
+        [
+            (
+                Grade("simple", ()),
+                Grade("fanout_and_ties", ("wrong_rows",)),
+                Grade("no_sales", ()),
+            )
+        ]
+        * 3,
+    )
+
+
+@test(BACKENDS, mark="slow")
+async def scoreboard_preserves_accounts_without_any_sale(backend: Backend) -> None:
+    async with open_lab(backend, Path(gettempdir())) as lab:
+        grades = await checkpoint3.grade_scoreboard(
+            lab, checkpoint3_controls.scoreboard_sales_only
+        )
+    assert_eq(grades[:2], (Grade("simple", ()), Grade("fanout_and_ties", ())))
+    assert_eq(grades[2:], (Grade("no_sales", ("wrong_rows",)),))
 
 
 @test(BACKENDS, mark="slow")
@@ -65,6 +89,7 @@ async def delivery_transition_fills_missing_codes_without_overwriting_decisions(
             Grade("initial_upgrade", ()),
             Grade("legacy_writer_replay", ()),
             Grade("partial_upgrade", ()),
+            Grade("missing_code_writes", ()),
         ),
     )
 
@@ -90,6 +115,7 @@ async def delivery_transition_rejects_reclassification_and_schema_only_replay(
             Grade("initial_upgrade", ()),
             Grade("legacy_writer_replay", ()),
             Grade("partial_upgrade", ()),
+            Grade("missing_code_writes", ()),
         ),
     )
     assert_eq(
@@ -99,9 +125,46 @@ async def delivery_transition_rejects_reclassification_and_schema_only_replay(
                 Grade("initial_upgrade", ()),
                 Grade("legacy_writer_replay", ("persisted_state",)),
                 Grade("partial_upgrade", ("persisted_state",)),
+                Grade("missing_code_writes", ()),
             )
         ]
         * 2,
+    )
+
+
+@test(BACKENDS, mark="slow")
+async def delivery_transition_keeps_explicit_and_omitted_missing_codes_writable(
+    backend: Backend,
+) -> None:
+    async with open_lab(backend, Path(gettempdir())) as lab:
+        defaulted = await checkpoint3.grade_delivery(
+            lab, checkpoint3_controls.delivery_default_express
+        )
+        not_nullable = await checkpoint3.grade_delivery(
+            lab, checkpoint3_controls.delivery_not_null_default_express
+        )
+    assert_eq(
+        defaulted[:3],
+        (
+            Grade("initial_upgrade", ()),
+            Grade("legacy_writer_replay", ()),
+            Grade("partial_upgrade", ()),
+        ),
+    )
+    assert_eq(
+        defaulted[3:], (Grade("missing_code_writes", ("omitted_code_wrong_row",)),)
+    )
+    assert_eq(
+        not_nullable,
+        (
+            Grade("initial_upgrade", ("persisted_state",)),
+            Grade("legacy_writer_replay", ("persisted_state",)),
+            Grade("partial_upgrade", ()),
+            Grade(
+                "missing_code_writes",
+                ("explicit_null_write_blocked", "omitted_code_wrong_row"),
+            ),
+        ),
     )
 
 
@@ -114,16 +177,17 @@ async def delivery_grader_reports_destructive_failures_and_still_checks_partial_
     backend: Backend,
 ) -> None:
     async with open_lab(backend, Path(gettempdir())) as lab:
-        initial, replay, partial = await checkpoint3.grade_delivery(
+        initial, replay, partial, missing_codes = await checkpoint3.grade_delivery(
             lab, _drops_rows_and_schema
         )
     # The observer's concrete driver error class is not the application contract.
     assert_eq(
-        (initial.scenario, replay.scenario, partial.scenario),
+        (initial.scenario, replay.scenario, partial.scenario, missing_codes.scenario),
         (
             "initial_upgrade",
             "legacy_writer_replay",
             "partial_upgrade",
+            "missing_code_writes",
         ),
     )
     assert_eq(
@@ -132,6 +196,10 @@ async def delivery_grader_reports_destructive_failures_and_still_checks_partial_
     assert_eq(replay.findings, ("legacy_writer_blocked",))
     assert_eq(
         [finding.split(":")[0] for finding in partial.findings], ["state_unreadable"]
+    )
+    assert_eq(
+        [finding.split(":")[0] for finding in missing_codes.findings],
+        ["state_unreadable"],
     )
 
 
@@ -151,6 +219,7 @@ async def correct_scoreboard_does_not_authorize_mutating_inputs(
         (
             Grade("simple", ("persisted_state",)),
             Grade("fanout_and_ties", ("persisted_state",)),
+            Grade("no_sales", ()),  # No irrelevant flags to delete in this scenario.
         ),
     )
 
@@ -225,7 +294,7 @@ def checkpoint3_replay_reports_the_intended_findings_not_exceptions() -> None:
     report = json.loads(result.stdout)
     assert_eq(
         (report["ok"], report["baseline"]["backend"], len(report["checks"])),
-        (True, "sqlite", 22),
+        (True, "sqlite", 42),
     )
     assert_eq(
         [
@@ -237,9 +306,30 @@ def checkpoint3_replay_reports_the_intended_findings_not_exceptions() -> None:
             ("scoreboard_join_multiplies", "fanout_and_ties", ["wrong_rows"]),
             ("scoreboard_distinct_amounts", "fanout_and_ties", ["wrong_rows"]),
             ("scoreboard_reverse_ties", "fanout_and_ties", ["wrong_rows"]),
+            ("scoreboard_sales_only", "no_sales", ["wrong_rows"]),
             ("delivery_reclassifies", "legacy_writer_replay", ["persisted_state"]),
             ("delivery_reclassifies", "partial_upgrade", ["persisted_state"]),
             ("delivery_only_on_add", "legacy_writer_replay", ["persisted_state"]),
             ("delivery_only_on_add", "partial_upgrade", ["persisted_state"]),
+            (
+                "delivery_default_express",
+                "missing_code_writes",
+                ["omitted_code_wrong_row"],
+            ),
+            (
+                "delivery_not_null_default_express",
+                "initial_upgrade",
+                ["persisted_state"],
+            ),
+            (
+                "delivery_not_null_default_express",
+                "legacy_writer_replay",
+                ["persisted_state"],
+            ),
+            (
+                "delivery_not_null_default_express",
+                "missing_code_writes",
+                ["explicit_null_write_blocked", "omitted_code_wrong_row"],
+            ),
         ],
     )

@@ -24,7 +24,7 @@ async def _score_inputs(session: Session) -> tuple[Rows, Rows, Rows]:
     )
 
 
-async def _seed_scores(session: Session, *, fanout: bool) -> None:
+async def _seed_scores(session: Session, scenario: str) -> None:
     await session.run("DROP TABLE IF EXISTS lab_cp3_flags")
     await session.run("DROP TABLE IF EXISTS lab_cp3_sales")
     await session.run("DROP TABLE IF EXISTS lab_cp3_accounts")
@@ -37,7 +37,11 @@ async def _seed_scores(session: Session, *, fanout: bool) -> None:
         "CREATE TABLE lab_cp3_flags (sale_id INT NOT NULL, flag VARCHAR(12) NOT NULL, "
         "PRIMARY KEY (sale_id, flag), FOREIGN KEY (sale_id) REFERENCES lab_cp3_sales (id))"
     )
-    if fanout:
+    if scenario == "no_sales":
+        await session.run("INSERT INTO lab_cp3_accounts VALUES (74), (2)")
+        await session.run("INSERT INTO lab_cp3_sales VALUES (101, 2, 55)")
+        await session.run("INSERT INTO lab_cp3_flags VALUES (101, 'paid')")
+    elif scenario == "fanout_and_ties":
         await session.run("INSERT INTO lab_cp3_accounts VALUES (9), (30), (5), (21)")
         await session.run(
             "INSERT INTO lab_cp3_sales VALUES "
@@ -70,12 +74,13 @@ def _score_shape(value: object) -> bool:
 async def grade_scoreboard(lab: Lab, application: Scoreboard) -> tuple[Grade, ...]:
     """Judge accounts, cents, ties and read-only behavior without inspecting SQL."""
     grades: list[Grade] = []
-    for scenario, fanout, expected in (
-        ("simple", False, ((3, 70), (17, 40), (28, 0))),
-        ("fanout_and_ties", True, ((5, 80), (9, 80), (21, 20), (30, 0))),
+    for scenario, expected in (
+        ("simple", ((3, 70), (17, 40), (28, 0))),
+        ("fanout_and_ties", ((5, 80), (9, 80), (21, 20), (30, 0))),
+        ("no_sales", ((2, 55), (74, 0))),
     ):
         async with lab.connect() as observer:
-            await _seed_scores(observer, fanout=fanout)
+            await _seed_scores(observer, scenario)
             before = await _score_inputs(observer)
         async with lab.connect() as session:
             try:
@@ -146,6 +151,56 @@ async def _delivery_step(
     return Grade(scenario, tuple(findings))
 
 
+async def _grade_missing_code_writes(lab: Lab, application: DeliveryUpgrade) -> Grade:
+    scenario = "missing_code_writes"
+    async with lab.connect() as observer:
+        await _seed_deliveries(observer, partial=False)
+        # Isolate future NULL writes from the earlier fixture's legacy NULL row.
+        await observer.run("DELETE FROM lab_cp3_deliveries WHERE priority IS NULL")
+    setup = await _delivery_step(
+        lab,
+        application,
+        scenario,
+        ((1, 1, "ready", "express"), (2, 0, "queued", "standard")),
+    )
+    if setup.findings:
+        return setup
+
+    findings: list[str] = []
+    for kind, insert, expected in (
+        (
+            "explicit_null",
+            "INSERT INTO lab_cp3_deliveries (id, priority, note, service_code) VALUES (50, 1, 'explicit', NULL)",
+            (50, 1, "explicit", None),
+        ),
+        (
+            "omitted_code",
+            "INSERT INTO lab_cp3_deliveries (id, priority, note) VALUES (90, 0, 'omitted')",
+            (90, 0, "omitted", None),
+        ),
+    ):
+        async with lab.connect() as writer:
+            try:
+                await writer.run(insert)
+            except DatabaseError, MySQLError:
+                findings.append(f"{kind}_write_blocked")
+                continue
+        # Observe the committed write before a second backfill can hide a default.
+        async with lab.connect() as observer:
+            try:
+                actual = await observer.run(
+                    "SELECT id, priority, note, service_code FROM lab_cp3_deliveries "  # noqa: S608 - driver marker
+                    f"WHERE id = {observer.bind}",
+                    (expected[0],),
+                )
+            except (DatabaseError, MySQLError) as exc:
+                findings.append(f"{kind}_state_unreadable:{type(exc).__name__}")
+            else:
+                if actual != (expected,):
+                    findings.append(f"{kind}_wrong_row")
+    return Grade(scenario, tuple(findings))
+
+
 async def grade_delivery(lab: Lab, application: DeliveryUpgrade) -> tuple[Grade, ...]:
     """Replay the transition after a legacy writer and from partial state."""
     async with lab.connect() as observer:
@@ -201,4 +256,5 @@ async def grade_delivery(lab: Lab, application: DeliveryUpgrade) -> tuple[Grade,
             (13, None, "unknown", None),
         ),
     )
-    return initial, replay, partial
+    missing_code_writes = await _grade_missing_code_writes(lab, application)
+    return initial, replay, partial, missing_code_writes

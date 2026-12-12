@@ -70,22 +70,35 @@ async def scoreboard_reverse_ties(session: Session) -> ScoreRows:
     return tuple(sorted(rows, key=lambda row: (row[1], row[0]), reverse=True))
 
 
-async def _ensure_service_code(session: Session) -> bool:
+async def scoreboard_sales_only(session: Session) -> ScoreRows:
+    rows = await session.run(
+        "SELECT s.account_id, SUM(CASE WHEN EXISTS ("
+        "SELECT 1 FROM lab_cp3_flags f WHERE f.sale_id = s.id "
+        "AND f.flag IN ('paid', 'verified')) THEN s.cents ELSE 0 END) AS total "
+        "FROM lab_cp3_sales s GROUP BY s.account_id ORDER BY total DESC, s.account_id ASC"
+    )
+    return _score_pairs(rows)
+
+
+async def _has_service_code(session: Session) -> bool:
     if session.bind == "?":
         columns = await session.run("PRAGMA table_info(lab_cp3_deliveries)")
-        present = any(column[1] == "service_code" for column in columns)
-    else:
-        present = bool(
-            await session.run(
-                "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
-                "AND TABLE_NAME = 'lab_cp3_deliveries' AND COLUMN_NAME = 'service_code'"
-            )
-        )
-    if not present:
+        return any(column[1] == "service_code" for column in columns)
+    return bool(
         await session.run(
-            "ALTER TABLE lab_cp3_deliveries ADD COLUMN service_code VARCHAR(12)"
+            "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+            "AND TABLE_NAME = 'lab_cp3_deliveries' AND COLUMN_NAME = 'service_code'"
         )
-    return not present
+    )
+
+
+async def _ensure_service_code(session: Session) -> bool:
+    if await _has_service_code(session):
+        return False
+    await session.run(
+        "ALTER TABLE lab_cp3_deliveries ADD COLUMN service_code VARCHAR(12)"
+    )
+    return True
 
 
 async def _fill_missing_service_codes(session: Session) -> None:
@@ -128,3 +141,24 @@ async def delivery_reclassifies(session: Session) -> None:
 async def delivery_only_on_add(session: Session) -> None:
     if await _ensure_service_code(session):
         await _fill_missing_service_codes(session)
+
+
+async def delivery_default_express(session: Session) -> None:
+    if not await _has_service_code(session):
+        await session.run(
+            "ALTER TABLE lab_cp3_deliveries ADD COLUMN service_code VARCHAR(12) DEFAULT 'express'"
+        )
+        # Repair existing rows but leave the default in place for future writes.
+        await session.run("UPDATE lab_cp3_deliveries SET service_code = NULL")
+    await _fill_missing_service_codes(session)
+
+
+async def delivery_not_null_default_express(session: Session) -> None:
+    if not await _has_service_code(session):
+        await session.run(
+            "ALTER TABLE lab_cp3_deliveries ADD COLUMN service_code VARCHAR(12) NOT NULL DEFAULT 'express'"
+        )
+        await session.run(
+            "UPDATE lab_cp3_deliveries SET service_code = 'standard' WHERE priority = 0"
+        )
+    await _fill_missing_service_codes(session)
