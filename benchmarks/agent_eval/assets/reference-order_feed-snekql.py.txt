@@ -1,0 +1,14 @@
+async def list_orders(db: str, tenant: str, cursor: list[int] | None, limit: int) -> list[dict]:
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction() as tx:
+            query = sqlite.select(Order).where(Order.tenant.eq(tenant))
+            if cursor is not None:
+                ts, id_ = cursor
+                query = query.where(Order.created_at.lt(ts) | (Order.created_at.eq(ts) & Order.id.lt(id_)))
+            orders = await tx.fetch_all(query.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit))
+            result = []
+            for order in orders:
+                lines = await tx.fetch_all(sqlite.select(Line).where(Line.order_id.eq(order.id)))
+                result.append({"id": order.id, "created_at": order.created_at, "line_count": len(lines),
+                               "total_cents": sum(line.quantity * line.unit_cents for line in lines)})
+            return result

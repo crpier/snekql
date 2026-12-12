@@ -1,0 +1,87 @@
+import json
+from contextlib import asynccontextmanager
+
+from sqlalchemy import select, text, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Lot(Base):
+    __tablename__ = "stock_lots"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    sku: Mapped[str] = mapped_column(primary_key=True)
+    lot: Mapped[str] = mapped_column(primary_key=True)
+    expires: Mapped[int]
+    on_hand: Mapped[int]
+    reserved: Mapped[int]
+
+
+class Hold(Base):
+    __tablename__ = "held_orders"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    hold_key: Mapped[str] = mapped_column(primary_key=True)
+    until: Mapped[int]
+    status: Mapped[str]
+
+
+class Part(Base):
+    __tablename__ = "held_parts"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    hold_key: Mapped[str] = mapped_column(primary_key=True)
+    slot: Mapped[int] = mapped_column(primary_key=True)
+    sku: Mapped[str]
+    lot: Mapped[str]
+    quantity: Mapped[int]
+
+
+class Clock(Base):
+    __tablename__ = "tenant_clock"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    tick: Mapped[int]
+    seq: Mapped[int]
+
+
+class Receipt(Base):
+    __tablename__ = "request_log"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    request_key: Mapped[str] = mapped_column(primary_key=True)
+    seq: Mapped[int]
+    tick: Mapped[int]
+    receipt: Mapped[str]
+    payload: Mapped[str]
+
+
+class _Store:
+    def __init__(self, session):
+        self.session = session
+
+    async def ddl(self, statement):
+        await self.session.execute(text(statement))
+
+    async def get(self, model, **where):
+        return await self.session.scalar(select(model).filter_by(**where))
+
+    async def all(self, model, **where):
+        return (await self.session.scalars(select(model).filter_by(**where))).all()
+
+    async def add(self, model, **values):
+        self.session.add(model(**values))
+        await self.session.flush()
+
+    async def update(self, model, where, **values):
+        await self.session.execute(update(model).filter_by(**where).values(**values))
+
+
+@asynccontextmanager
+async def _open_store(db, *, write=False):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}", connect_args={"timeout": 8})
+    try:
+        async with async_sessionmaker(engine).begin() as session:
+            await session.execute(text("BEGIN IMMEDIATE" if write else "BEGIN"))
+            yield _Store(session)
+    finally:
+        await engine.dispose()

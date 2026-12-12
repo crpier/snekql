@@ -1,0 +1,37 @@
+import asyncio
+import tempfile
+from pathlib import Path
+
+import app
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as directory:
+        db = str(Path(directory) / "smoke.db")
+        await app.initialize(db)
+        receive = {"kind": "receive", "key": "shipment-1", "at": 5,
+                   "sku": "paper", "lot": "A", "expires": 20, "quantity": 6}
+        hold = {"kind": "hold", "key": "order-1", "at": 5, "until": 14, "lines": [["paper", 2]]}
+        capture = {"kind": "capture", "key": "sale-1", "at": 8, "hold": "order-1", "lines": [["paper", 1]]}
+        receipts = await app.apply_batch(db, "demo", [receive, hold, capture])
+        assert receipts == [
+            {"kind": "receive", "sku": "paper", "lot": "A", "on_hand": 6},
+            {"kind": "hold", "hold": "order-1", "until": 14, "parts": [["paper", "A", 2]]},
+            {"kind": "capture", "hold": "order-1", "captured": [["paper", "A", 1]]},
+        ]
+        assert await app.journal_page(db, "demo", None, 2) == {
+            "items": [
+                {"seq": 1, "key": "shipment-1", "at": 5, "receipt": receipts[0]},
+                {"seq": 2, "key": "order-1", "at": 5, "receipt": receipts[1]},
+            ],
+            "next": [3, 2],
+        }
+        assert (await app.inventory_at(db, "demo", 2))["holds"][0]["status"] == "open"
+        assert await app.inventory(db, "demo") == {
+            "tick": 8,
+            "lots": [{"sku": "paper", "lot": "A", "expires": 20, "on_hand": 5, "reserved": 0}],
+            "holds": [{"hold": "order-1", "until": 14, "status": "captured", "parts": [["paper", "A", 2]]}],
+        }
+
+
+asyncio.run(main())

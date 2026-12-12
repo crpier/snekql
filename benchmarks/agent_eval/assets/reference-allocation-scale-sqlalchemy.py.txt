@@ -1,0 +1,18 @@
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+
+async def _flush(store, model, changed, keys, fields):
+    statement = sqlite_insert(model).values(changed)
+    if fields:
+        statement = statement.on_conflict_do_update(
+            index_elements=list(keys),
+            set_={field: getattr(statement.excluded, field) for field in fields},
+        )
+    await store.session.execute(statement)
+
+
+async def _receipt_span(store, tenant, last, high, limit):
+    statement = (select(Receipt)
+                 .where(Receipt.tenant == tenant, Receipt.seq > last, Receipt.seq <= high)
+                 .order_by(Receipt.seq).limit(limit))
+    return (await store.session.scalars(statement)).all()

@@ -1,0 +1,748 @@
+{
+  "summary": {
+    "by_stack": {
+      "snekql": {
+        "attempts": 6,
+        "behavior_passes": 6,
+        "pi_estimated_usd": 0.0911056,
+        "estimated_usd_per_behavior_pass": 0.015184266666666666,
+        "median_seconds": 30.708539262999693
+      },
+      "sqlalchemy": {
+        "attempts": 6,
+        "behavior_passes": 6,
+        "pi_estimated_usd": 0.0621664,
+        "estimated_usd_per_behavior_pass": 0.010361066666666667,
+        "median_seconds": 20.726776302500184
+      }
+    },
+    "calibration_flags": {
+      "reservations/snekql": "ceiling candidate",
+      "reservations/sqlalchemy": "ceiling candidate",
+      "order_feed/snekql": "ceiling candidate",
+      "order_feed/sqlalchemy": "ceiling candidate"
+    }
+  },
+  "trials": [
+    {
+      "task": "reservations",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 28.94751936600005,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 9241,
+          "output": 1195,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 16,
+          "totalTokens": 10436
+        },
+        "cost_usd": {
+          "input": 0.009241,
+          "output": 0.005975,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.015216
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "durable_replay_and_normalization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_failure_and_key_reuse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "invalid_quantities",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_last_unit",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_replay",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "reservations",
+      "stack": "snekql",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 40.225818827000694,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 8396,
+          "output": 1558,
+          "cacheRead": 17664,
+          "cacheWrite": 0,
+          "reasoning": 57,
+          "totalTokens": 27618
+        },
+        "cost_usd": {
+          "input": 0.008396,
+          "output": 0.00779,
+          "cacheRead": 0.0008832,
+          "cacheWrite": 0.0,
+          "total": 0.0170692
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "durable_replay_and_normalization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_failure_and_key_reuse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "invalid_quantities",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_last_unit",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_replay",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "reservations",
+      "stack": "snekql",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 39.4553257940006,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 14442,
+          "output": 1474,
+          "cacheRead": 20352,
+          "cacheWrite": 0,
+          "reasoning": 24,
+          "totalTokens": 36268
+        },
+        "cost_usd": {
+          "input": 0.014442,
+          "output": 0.00737,
+          "cacheRead": 0.0010176,
+          "cacheWrite": 0.0,
+          "total": 0.022829600000000002
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "durable_replay_and_normalization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_failure_and_key_reuse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "invalid_quantities",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_last_unit",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_replay",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "reservations",
+      "stack": "sqlalchemy",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 26.850773941001535,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 4653,
+          "output": 1206,
+          "cacheRead": 1024,
+          "cacheWrite": 0,
+          "reasoning": 27,
+          "totalTokens": 6883
+        },
+        "cost_usd": {
+          "input": 0.004652999999999999,
+          "output": 0.00603,
+          "cacheRead": 5.1200000000000004e-05,
+          "cacheWrite": 0.0,
+          "total": 0.0107342
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "durable_replay_and_normalization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_failure_and_key_reuse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "invalid_quantities",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_last_unit",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_replay",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "reservations",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 29.622182262000933,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 7382,
+          "output": 1249,
+          "cacheRead": 1024,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 9655
+        },
+        "cost_usd": {
+          "input": 0.007382,
+          "output": 0.0062450000000000006,
+          "cacheRead": 5.1200000000000004e-05,
+          "cacheWrite": 0.0,
+          "total": 0.0136782
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "durable_replay_and_normalization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_failure_and_key_reuse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "invalid_quantities",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_last_unit",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_replay",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "reservations",
+      "stack": "snekql",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 35.66024565599946,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 9877,
+          "output": 1379,
+          "cacheRead": 16896,
+          "cacheWrite": 0,
+          "reasoning": 49,
+          "totalTokens": 28152
+        },
+        "cost_usd": {
+          "input": 0.009877,
+          "output": 0.006894999999999999,
+          "cacheRead": 0.0008448,
+          "cacheWrite": 0.0,
+          "total": 0.0176168
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "durable_replay_and_normalization",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "atomic_failure_and_key_reuse",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "invalid_quantities",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_last_unit",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "concurrent_replay",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "order_feed",
+      "stack": "snekql",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 25.756832869999926,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 5931,
+          "output": 650,
+          "cacheRead": 10752,
+          "cacheWrite": 0,
+          "reasoning": 29,
+          "totalTokens": 17333
+        },
+        "cost_usd": {
+          "input": 0.005931,
+          "output": 0.00325,
+          "cacheRead": 0.0005376000000000001,
+          "cacheWrite": 0.0,
+          "total": 0.009718599999999999
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "aggregation_and_isolation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "keyset_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "value_boundary_and_newer_insert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown_tenant",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "order_feed",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "status": "submitted",
+      "seconds": 12.241875616999096,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 5347,
+          "output": 417,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 5764
+        },
+        "cost_usd": {
+          "input": 0.005346999999999999,
+          "output": 0.002085,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.007431999999999999
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "aggregation_and_isolation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "keyset_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "value_boundary_and_newer_insert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown_tenant",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "order_feed",
+      "stack": "snekql",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 21.73378463299923,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 6602,
+          "output": 685,
+          "cacheRead": 12288,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 19575
+        },
+        "cost_usd": {
+          "input": 0.0066019999999999985,
+          "output": 0.003425,
+          "cacheRead": 0.0006144,
+          "cacheWrite": 0.0,
+          "total": 0.0106414
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "aggregation_and_isolation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "keyset_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "value_boundary_and_newer_insert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown_tenant",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "order_feed",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "status": "submitted",
+      "seconds": 13.122158039999704,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 7045,
+          "output": 438,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 10,
+          "totalTokens": 7483
+        },
+        "cost_usd": {
+          "input": 0.007045,
+          "output": 0.00219,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.009235
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "aggregation_and_isolation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "keyset_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "value_boundary_and_newer_insert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown_tenant",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "order_feed",
+      "stack": "sqlalchemy",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 14.602778663998834,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 3525,
+          "output": 450,
+          "cacheRead": 1920,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 5895
+        },
+        "cost_usd": {
+          "input": 0.003525,
+          "output": 0.0022500000000000003,
+          "cacheRead": 9.6e-05,
+          "cacheWrite": 0.0,
+          "total": 0.0058709999999999995
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "aggregation_and_isolation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "keyset_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "value_boundary_and_newer_insert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown_tenant",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    },
+    {
+      "task": "order_feed",
+      "stack": "snekql",
+      "replicate": 3,
+      "status": "submitted",
+      "seconds": 20.873100306000197,
+      "pi_exit": 0,
+      "usage": {
+        "tokens": {
+          "input": 9670,
+          "output": 616,
+          "cacheRead": 9600,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 19886
+        },
+        "cost_usd": {
+          "input": 0.009670000000000002,
+          "output": 0.00308,
+          "cacheRead": 0.00048,
+          "cacheWrite": 0.0,
+          "total": 0.01323
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.1-terra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "groups": [
+        {
+          "name": "aggregation_and_isolation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "keyset_pagination",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "value_boundary_and_newer_insert",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "legacy_write",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown_tenant",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "behavior_pass": true
+    }
+  ]
+}

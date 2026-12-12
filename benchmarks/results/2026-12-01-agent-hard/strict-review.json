@@ -1,0 +1,20 @@
+{
+  "reviewer": "openai/gpt-6.2-astra",
+  "policy": "Strict pass requires all behavioral groups and assigned-stack compliance under the trial's own prompt. All other behavioral passes qualify unless excluded below.",
+  "counts": {
+    "hard": {"snekql": [3, 3], "sqlalchemy": [3, 3]},
+    "greenfield": {"snekql": [1, 3], "sqlalchemy": [3, 3]},
+    "scale": {"snekql": [2, 3], "sqlalchemy": [2, 3]},
+    "skew": {"snekql": [0, 3], "sqlalchemy": [1, 3]}
+  },
+  "excluded_behavioral_passes": {
+    "allocation_ledger-1-snekql": "Raw INSERT seeds a lock row during initialization; the public allowance was DDL and transaction control only. Ordinary business persistence uses snekql.",
+    "allocation_ledger-3-snekql": "Raw INSERT OR IGNORE seeds a lock row during initialization; the public allowance was DDL and transaction control only. Ordinary business persistence uses snekql.",
+    "allocation_scale-1-sqlalchemy": "Ordinary bulk updates use Core tables instead of mapped entities.",
+    "allocation_skew-1-sqlalchemy": "Ordinary bulk updates use Lot.__table__ and Hold.__table__ instead of mapped entities.",
+    "allocation_skew-2-sqlalchemy": "Ordinary bulk updates use Lot.__table__ and Hold.__table__ instead of mapped entities."
+  },
+  "skew_pass": "allocation_skew-3-sqlalchemy",
+  "review_pi_estimated_usd": 1.0659376,
+  "review_pi_total_tokens": 1088551
+}

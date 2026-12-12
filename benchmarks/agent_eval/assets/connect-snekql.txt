@@ -1,0 +1,11 @@
+```python
+from pathlib import Path
+from snekql import sqlite
+
+async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+    async with database.transaction() as tx:
+        # Await queries using tx here.
+        ...
+```
+
+Start with /docs/README.md, /docs/getting-started.md, /docs/queries.md and /docs/transactions.md.

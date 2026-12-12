@@ -1,0 +1,23 @@
+import asyncio
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app import initialize, session_report
+
+
+async def main():
+    with TemporaryDirectory() as folder:
+        db = str(Path(folder) / "smoke.db")
+        await initialize(db)
+        with closing(sqlite3.connect(db)) as conn, conn:
+            conn.execute("INSERT INTO talk (id,event,code) VALUES (10,1,7)")
+            conn.execute("INSERT INTO visit (id,event,code,tick) VALUES (1,1,7,5)")
+            conn.execute("INSERT INTO feedback (id,event,code,tick,rating) VALUES (1,1,7,5,4)")
+        assert await session_report(db, 1, 0, 10) == [
+            {"code": 7, "visits": 1, "responses": 1, "rating_total": 4},
+        ]
+
+
+asyncio.run(main())

@@ -1,0 +1,99 @@
+{
+  "model": "openai/gpt-6.1-terra",
+  "thinking": "low",
+  "retry": false,
+  "limit_seconds": 240,
+  "schedule_seed": 617,
+  "replicates_per_arm": 3,
+  "quickstart_sha256": null,
+  "plan_only": false,
+  "suite": "strict-export",
+  "pi": "1.7.0",
+  "python": "3.15.0 (main, Oct  9 2026, 15:24:40) [Clang 22.1.3 ]",
+  "sqlite": "3.53.1",
+  "revision": "aa9d98a3640b1464b58013887b63d4de5f1a86d6",
+  "schedule": [
+    {
+      "task": "reconciliation_export",
+      "stack": "snekql",
+      "replicate": 1,
+      "condition": "standard",
+      "id": "reconciliation_export-1-snekql"
+    },
+    {
+      "task": "reconciliation_export",
+      "stack": "sqlalchemy",
+      "replicate": 1,
+      "condition": "standard",
+      "id": "reconciliation_export-1-sqlalchemy"
+    },
+    {
+      "task": "reconciliation_export",
+      "stack": "sqlalchemy",
+      "replicate": 2,
+      "condition": "standard",
+      "id": "reconciliation_export-2-sqlalchemy"
+    },
+    {
+      "task": "reconciliation_export",
+      "stack": "snekql",
+      "replicate": 2,
+      "condition": "standard",
+      "id": "reconciliation_export-2-snekql"
+    },
+    {
+      "task": "reconciliation_export",
+      "stack": "snekql",
+      "replicate": 3,
+      "condition": "standard",
+      "id": "reconciliation_export-3-snekql"
+    },
+    {
+      "task": "reconciliation_export",
+      "stack": "sqlalchemy",
+      "replicate": 3,
+      "condition": "standard",
+      "id": "reconciliation_export-3-sqlalchemy"
+    }
+  ],
+  "parallel_pairs": 2,
+  "strict_export_inputs": {
+    "public_support_sha256": {
+      "export_contract.py.txt": "6d5dc4dd280364518d3118da6445929bcae2f7f583434cbf65f74f4daa25957e",
+      "export-validation.md": "a9010d2ad89ab85199fc77167070a6b4d8ce422ef4aabb251ca3de5395b40b55",
+      "export-ty.toml": "435fc833eec42c8d32bbfde44634771060266a083fae77cad4fb1debc7646cfd"
+    },
+    "driver_sha256": "27c2de46cb4ab8fcf56a91187f1d910e22bf933201dca833cc1e7fe2e617fcab",
+    "checker_sha256": "16f565f7578d58c017bf00caf2f41db3e6cc5e7469e5fe439a5fc322b159d69a",
+    "wheel_sha256": {
+      "snekql-0.9.0-py3-none-any.whl": "81522ac47a9f37583be89a71f5c236a91164bc744bfd7c2306b839b09bc6e222"
+    },
+    "installed_distributions": {
+      "snekql": [
+        "aiosqlite-0.22.1",
+        "annotated_types-0.8.0",
+        "anyio-4.15.1",
+        "idna-3.20",
+        "pydantic-2.14.0",
+        "pydantic_core-2.50.0",
+        "snekql-0.9.0",
+        "typing_extensions-4.16.0",
+        "typing_inspection-0.4.4"
+      ],
+      "sqlalchemy": [
+        "aiosqlite-0.22.1",
+        "annotated_types-0.8.0",
+        "greenlet-3.5.6",
+        "pydantic-2.14.0",
+        "pydantic_core-2.50.0",
+        "sqlalchemy-2.1.1",
+        "typing_extensions-4.16.0",
+        "typing_inspection-0.4.4"
+      ]
+    },
+    "offline_docs_sha256": {
+      "snekql": "f894605166bbab62c75feac72615b5de55fc1fb32c46e03a6c208c48c34a3fbe",
+      "sqlalchemy": "f57d99b8338f908c119763f292359154c8bb78cf0cc39c60d6be6c23161a45b6"
+    }
+  }
+}

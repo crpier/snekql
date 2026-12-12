@@ -1,0 +1,32 @@
+def _working_set(operations):
+    requests, holds, skus = set(), set(), set()
+    deadline = -1
+    for op in operations:
+        if isinstance(op.get("key"), str):
+            requests.add(op["key"])
+        if type(op.get("at")) is int:
+            deadline = max(deadline, op["at"])
+        if op.get("kind") in ("capture", "release") and isinstance(op.get("hold"), str):
+            holds.add(op["hold"])
+        if op.get("kind") == "receive" and isinstance(op.get("sku"), str):
+            skus.add(op["sku"])
+        lines = op.get("lines")
+        if op.get("kind") == "hold" and isinstance(lines, list):
+            for line in lines:
+                if isinstance(line, list) and line and isinstance(line[0], str):
+                    skus.add(line[0])
+    return requests, holds, skus, deadline
+
+
+async def _preload(store, tenant, operations):
+    request_keys, named_holds, skus, possible_deadline = _working_set(operations)
+    hold_rows = await _relevant_holds(store, tenant, named_holds, possible_deadline)
+    part_rows = await _rows_by_keys(store, Part, tenant, "hold_key", {row.hold_key for row in hold_rows})
+    skus.update(row.sku for row in part_rows)
+    return {
+        Lot: await _rows_by_keys(store, Lot, tenant, "sku", skus),
+        Hold: hold_rows,
+        Part: part_rows,
+        Clock: await store.all(Clock, tenant=tenant),
+        Receipt: await _rows_by_keys(store, Receipt, tenant, "request_key", request_keys),
+    }

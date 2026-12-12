@@ -1,0 +1,12 @@
+def _products(lines):
+    seen = {}
+    if not isinstance(lines, list) or not lines:
+        raise InvalidManifest()
+    for row in lines:
+        if not isinstance(row, dict) or set(row) != {"product_no", "qty"}:
+            raise InvalidManifest()
+        product, quantity = row["product_no"], row["qty"]
+        if type(product) is not int or type(quantity) is not int or quantity <= 0 or product in seen:
+            raise InvalidManifest()
+        seen[product] = quantity
+    return seen

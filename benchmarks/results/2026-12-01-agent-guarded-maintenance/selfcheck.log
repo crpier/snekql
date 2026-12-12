@@ -1,0 +1,8 @@
+hold_maintenance-snekql-reference [('eligible_batch_and_receipt', True), ('scoped_persistence', True), ('empty_batch_no_write', True), ('legacy_commands_preserved', True)]
+hold_maintenance-snekql-starter [('eligible_batch_and_receipt', False), ('scoped_persistence', False), ('empty_batch_no_write', False), ('legacy_commands_preserved', True)]
+hold_maintenance-snekql-unscoped_rollback [('eligible_batch_and_receipt', True), ('scoped_persistence', True), ('empty_batch_no_write', False), ('legacy_commands_preserved', True)]
+hold_maintenance-snekql-site_without_ids [('eligible_batch_and_receipt', True), ('scoped_persistence', False), ('empty_batch_no_write', True), ('legacy_commands_preserved', True)]
+hold_maintenance-sqlalchemy-reference [('eligible_batch_and_receipt', True), ('scoped_persistence', True), ('empty_batch_no_write', True), ('legacy_commands_preserved', True)]
+hold_maintenance-sqlalchemy-starter [('eligible_batch_and_receipt', False), ('scoped_persistence', False), ('empty_batch_no_write', False), ('legacy_commands_preserved', True)]
+hold_maintenance-sqlalchemy-unscoped_rollback [('eligible_batch_and_receipt', True), ('scoped_persistence', True), ('empty_batch_no_write', False), ('legacy_commands_preserved', True)]
+hold_maintenance-sqlalchemy-site_without_ids [('eligible_batch_and_receipt', True), ('scoped_persistence', False), ('empty_batch_no_write', True), ('legacy_commands_preserved', True)]

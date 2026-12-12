@@ -1,0 +1,18 @@
+import asyncio
+import tempfile
+from pathlib import Path
+
+import app
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as directory:
+        db = str(Path(directory) / "smoke.db")
+        await app.initialize(db)
+        await app.set_stock(db, "demo", "paper", 6)
+        receipt = await app.reserve(db, "demo", "order-1", [["paper", 2]])
+        assert receipt == {"tenant": "demo", "key": "order-1", "lines": [["paper", 2]]}
+        assert await app.get_stock(db, "demo", "paper") == 4
+
+
+asyncio.run(main())

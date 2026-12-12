@@ -1,0 +1,17 @@
+{
+  "runtime_source_revision": "42072a1a60a7bf415fd4db500504fe10080b2ceb",
+  "snekql_package": "snekql-0.9.0-py3-none-any.whl",
+  "snekql_wheel_sha256_before": "81522ac47a9f37583be89a71f5c236a91164bc744bfd7c2306b839b09bc6e222",
+  "snekql_wheel_sha256_after": "ba313ebc2153943b70979c16cb1617fe8ef6611c0cd1729f703fe780facc57b8",
+  "constraints_sha256": "46c3eda333a24628adba23ea9c75b10e8a37dbe19e814653be5cd31424a78276",
+  "benchmark_runner_revision": "5a1d5b8fb125b6f4fac819c04af2acddb7443882",
+  "snekql": "0.9.0",
+  "sqlalchemy": "2.1.1",
+  "aiosqlite": "0.22.1",
+  "only_changed_snekql_python_modules": [
+    "expressions.py",
+    "model.py"
+  ],
+  "sqlalchemy_packages_and_docs_matched": true,
+  "legacy_sqlalchemy_scoring_rule": "Count SQLAlchemy Core operations as valid; preserved original prompts byte-for-byte."
+}

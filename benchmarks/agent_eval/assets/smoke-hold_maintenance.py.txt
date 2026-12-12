@@ -1,0 +1,26 @@
+import asyncio
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from app import expire_holds, release_all_holds, release_holds
+
+
+async def main():
+    with TemporaryDirectory() as folder:
+        db = str(Path(folder) / "smoke.db")
+        with closing(sqlite3.connect(db)) as con, con:
+            con.executescript(Path("schema.sql").read_text())
+            con.executemany("INSERT INTO holds VALUES (?,?,?,?)", [
+                ("north", 1, 1, "held"), ("north", 2, 2, "held"),
+                ("south", 2, 2, "held"),
+            ])
+        assert await release_holds(db, "north", [1]) == [1]
+        if "--starter" not in sys.argv:
+            assert await expire_holds(db, "north", 2, 1) == [2]
+        assert await release_all_holds(db, "RELEASE_ALL") == (2 if "--starter" in sys.argv else 1)
+
+
+asyncio.run(main())

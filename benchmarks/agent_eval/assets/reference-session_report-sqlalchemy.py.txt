@@ -1,0 +1,86 @@
+from contextlib import asynccontextmanager
+
+from sqlalchemy import URL, UniqueConstraint, and_, func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Talk(Base):
+    __tablename__ = "talk"
+    __table_args__ = (UniqueConstraint("event", "code"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event: Mapped[int]
+    code: Mapped[int]
+
+
+class Visit(Base):
+    __tablename__ = "visit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event: Mapped[int]
+    code: Mapped[int]
+    tick: Mapped[int]
+
+
+class Feedback(Base):
+    __tablename__ = "feedback"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event: Mapped[int]
+    code: Mapped[int]
+    tick: Mapped[int]
+    rating: Mapped[int | None]
+
+
+@asynccontextmanager
+async def _engine(db):
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+async def initialize(db):
+    async with _engine(db) as engine, engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+
+def _in_window(fact, start, stop):
+    return and_(Talk.event == fact.event, Talk.code == fact.code, fact.tick >= start, fact.tick < stop)
+
+
+def _query(event, start, stop):
+    v = _in_window(Visit, start, stop)
+    f = _in_window(Feedback, start, stop)
+    if _FAULT == "join_fanout":
+        query = select(Talk.code, func.count(Visit.id).label("visits"), func.count(Feedback.id).label("responses"), func.sum(Feedback.rating).label("rating_total"))
+        query = query.outerjoin(Visit, v).outerjoin(Feedback, f).group_by(Talk.code)
+    else:
+        query = select(
+            Talk.code,
+            select(func.count(Visit.id)).where(v).scalar_subquery().label("visits"),
+            select(func.count(Feedback.id)).where(f).scalar_subquery().label("responses"),
+            select(func.sum(Feedback.rating)).where(f).scalar_subquery().label("rating_total"),
+        )
+    return query.where(Talk.event == event).order_by(Talk.code)
+
+
+def _direct_window(fact, event, start, stop):
+    return and_(fact.event == event, fact.tick >= start, fact.tick < stop)
+
+
+async def session_report(db, event, start, stop):
+    async with _engine(db) as engine, async_sessionmaker(engine)() as session:
+        if _FAULT == "python_full_facts":
+            codes = await session.scalars(select(Talk.code).where(Talk.event == event).order_by(Talk.code))
+            visits = await session.scalars(select(Visit.code).where(_direct_window(Visit, event, start, stop)))
+            feedback = await session.execute(select(Feedback.code, Feedback.rating).where(_direct_window(Feedback, event, start, stop)))
+            return _fold_in_python(codes, visits, feedback)
+        rows = [dict(row) for row in (await session.execute(_query(event,start,stop))).mappings()]
+    if _FAULT == "null_to_zero":
+        for row in rows:
+            row["rating_total"] = row["rating_total"] or 0
+    return rows

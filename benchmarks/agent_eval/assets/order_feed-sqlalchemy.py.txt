@@ -1,0 +1,53 @@
+from sqlalchemy import ForeignKey, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant: Mapped[str]
+    created_at: Mapped[int]
+
+
+class Line(Base):
+    __tablename__ = "order_lines"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
+    quantity: Mapped[int]
+    unit_cents: Mapped[int]
+
+
+async def create_order(db: str, tenant: str, created_at: int, lines: list[list[int]]) -> int:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with async_sessionmaker(engine).begin() as session:
+            order = Order(tenant=tenant, created_at=created_at)
+            session.add(order)
+            await session.flush()
+            for quantity, unit_cents in lines:
+                session.add(Line(order_id=order.id, quantity=quantity, unit_cents=unit_cents))
+            return order.id
+    finally:
+        await engine.dispose()
+
+
+async def list_orders(db: str, tenant: str, cursor: list[int] | None, limit: int) -> list[dict]:
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with async_sessionmaker(engine)() as session:
+            statement = (
+                select(Order.id, Order.created_at, Line.quantity, Line.unit_cents)
+                .join(Line, Order.id == Line.order_id)
+                .where(Order.tenant == tenant)
+            )
+            if cursor is not None:
+                statement = statement.where(Order.created_at < cursor[0])
+            result = await session.execute(statement.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit))
+            return [dict(id=id_, created_at=ts, line_count=1, total_cents=qty * price) for id_, ts, qty, price in result]
+    finally:
+        await engine.dispose()

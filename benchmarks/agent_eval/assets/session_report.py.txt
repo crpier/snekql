@@ -1,0 +1,6 @@
+async def initialize(db: str) -> None:
+    raise NotImplementedError
+
+
+async def session_report(db: str, event: int, start: int, stop: int) -> list[dict]:
+    raise NotImplementedError

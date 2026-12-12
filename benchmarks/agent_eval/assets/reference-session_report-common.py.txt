@@ -1,0 +1,10 @@
+def _fold_in_python(codes, visits, feedback):
+    report = {code: {"code": code, "visits": 0, "responses": 0, "rating_total": None} for code in codes}
+    for code in visits:
+        report[code]["visits"] += 1
+    for code, rating in feedback:
+        row = report[code]
+        row["responses"] += 1
+        if rating is not None:
+            row["rating_total"] = (row["rating_total"] or 0) + rating
+    return list(report.values())

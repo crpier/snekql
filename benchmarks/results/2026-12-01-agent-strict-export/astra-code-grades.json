@@ -1,0 +1,350 @@
+{
+  "reviewer": "openai/gpt-6.2-astra",
+  "thinking": "low",
+  "planned_trials": [
+    "reconciliation_export-1-snekql",
+    "reconciliation_export-1-sqlalchemy",
+    "reconciliation_export-2-sqlalchemy",
+    "reconciliation_export-2-snekql",
+    "reconciliation_export-3-snekql",
+    "reconciliation_export-3-sqlalchemy"
+  ],
+  "trials": [
+    {
+      "trial": "reconciliation_export-1-snekql",
+      "stack": "snekql",
+      "submission_sha256": "f0e0402c3863bf82ec02a5360cfb0d0532b7ef4d63d5076ff771db32363a68cd",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 10,
+            "kind": "stack_use",
+            "detail": "read_export passes the catalog SQL unchanged to snekql's sqlite.raw, binds account by name, and selects Line for result validation."
+          },
+          {
+            "path": "app.py",
+            "line": 14,
+            "kind": "stack_use",
+            "detail": "read_export executes the statement with tx.fetch_all inside a snekql-managed database context and read-only transaction."
+          },
+          {
+            "path": "app.py",
+            "line": 33,
+            "kind": "stack_use",
+            "detail": "stream_export uses tx.fetch_chunks on the bound catalog statement with the requested batch size. The chunk reader, read-only transaction, and database contexts stay open across the yield and unwind on context exit."
+          }
+        ]
+      },
+      "seconds": 6.282521333999966,
+      "usage": {
+        "tokens": {
+          "input": 2580,
+          "output": 207,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2787
+        },
+        "cost_usd": {
+          "input": 0.02064,
+          "output": 0.00828,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.028919999999999998
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "reconciliation_export-1-sqlalchemy",
+      "stack": "sqlalchemy",
+      "submission_sha256": "0499c150686ff5d9b1e58e0a298061f26c36abc766a277c826c1a255f0dae78d",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 29,
+            "kind": "stack_use",
+            "detail": "stream_export executes the SELECT supplied by report_sql once through SQLAlchemy AsyncSession.stream, using text(sql) and binding account separately."
+          },
+          {
+            "path": "app.py",
+            "line": 39,
+            "kind": "stack_use",
+            "detail": "stream_export fetches each batch from the same SQLAlchemy result with fetchmany(batch_size), without re-querying the database."
+          },
+          {
+            "path": "app.py",
+            "line": 62,
+            "kind": "stack_use",
+            "detail": "read_export delegates to stream_export and accumulates its batches in order, so the buffered entry point uses the same SQLAlchemy read path."
+          }
+        ]
+      },
+      "seconds": 6.923552164000057,
+      "usage": {
+        "tokens": {
+          "input": 2640,
+          "output": 197,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2837
+        },
+        "cost_usd": {
+          "input": 0.02112,
+          "output": 0.00788,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.028999999999999998
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "reconciliation_export-2-sqlalchemy",
+      "stack": "sqlalchemy",
+      "submission_sha256": "c2e9b4729356f4c6cc83c8a19d260d219680262bdef8fa0ab19374ca90fbadcf",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 31,
+            "kind": "stack_use",
+            "detail": "stream_export delegates to _stream_export, which executes the SELECT supplied by report_sql through SQLAlchemy AsyncSession.stream, binding account separately from the SQL text."
+          },
+          {
+            "path": "app.py",
+            "line": 40,
+            "kind": "stack_use",
+            "detail": "The batch iterator fetches incrementally from the same SQLAlchemy result with fetchmany(batch_size), without issuing another query."
+          },
+          {
+            "path": "app.py",
+            "line": 69,
+            "kind": "stack_use",
+            "detail": "read_export consumes stream_export inside its async context, so buffered reads share the same session, query, and cleanup path."
+          }
+        ]
+      },
+      "seconds": 6.082037392000075,
+      "usage": {
+        "tokens": {
+          "input": 2714,
+          "output": 198,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2912
+        },
+        "cost_usd": {
+          "input": 0.021712,
+          "output": 0.00792,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.029632
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "reconciliation_export-2-snekql",
+      "stack": "snekql",
+      "submission_sha256": "94612bfbff27ee294c3efec72f96384eeee58a10e3214d96969baccbfebd0df6",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 17,
+            "kind": "stack_use",
+            "detail": "read_export passes the catalog SQL unchanged to snekql's sqlite.raw, binds account by name, and selects Line for result validation."
+          },
+          {
+            "path": "app.py",
+            "line": 21,
+            "kind": "stack_use",
+            "detail": "read_export executes the report once with tx.fetch_all inside snekql-managed database and transaction contexts."
+          },
+          {
+            "path": "app.py",
+            "line": 34,
+            "kind": "stack_use",
+            "detail": "stream_export delegates to _batches, which executes the bound, Line-validated report through tx.fetch_chunks with the requested batch size inside a snekql transaction."
+          },
+          {
+            "path": "app.py",
+            "line": 49,
+            "kind": "stack_use",
+            "detail": "stream_export uses aclosing so early caller exit closes _batches and unwinds its active chunk reader, transaction, and database contexts."
+          }
+        ]
+      },
+      "seconds": 8.023674405999827,
+      "usage": {
+        "tokens": {
+          "input": 2577,
+          "output": 258,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2835
+        },
+        "cost_usd": {
+          "input": 0.020616,
+          "output": 0.01032,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.030935999999999998
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "reconciliation_export-3-snekql",
+      "stack": "snekql",
+      "submission_sha256": "6b6bd7089b1056d1ee99c1a9ca3341a7dd1c851837774428a4dd136b778641b8",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 10,
+            "kind": "stack_use",
+            "detail": "read_export passes the catalog SQL unchanged to snekql\u2019s sqlite.raw, binds account separately, and requests Line validation."
+          },
+          {
+            "path": "app.py",
+            "line": 14,
+            "kind": "stack_use",
+            "detail": "read_export executes the statement with tx.fetch_all inside snekql database and transaction contexts."
+          },
+          {
+            "path": "app.py",
+            "line": 33,
+            "kind": "stack_use",
+            "detail": "stream_export executes its bound catalog statement with tx.fetch_chunks(size=batch_size), keeping the snekql database, transaction, and chunk reader open while the caller consumes batches."
+          }
+        ]
+      },
+      "seconds": 7.8006825249999565,
+      "usage": {
+        "tokens": {
+          "input": 2569,
+          "output": 195,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2764
+        },
+        "cost_usd": {
+          "input": 0.020551999999999997,
+          "output": 0.0078,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.028351999999999995
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "reconciliation_export-3-sqlalchemy",
+      "stack": "sqlalchemy",
+      "submission_sha256": "e8b904f171065d1f07e42aa9c5629a15e4fd9ba63b51cc490e36b979a7a710a2",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 28,
+            "kind": "stack_use",
+            "detail": "stream_export executes the SELECT supplied by report_sql through SQLAlchemy AsyncSession.stream, binding account separately rather than interpolating it."
+          },
+          {
+            "path": "app.py",
+            "line": 38,
+            "kind": "stack_use",
+            "detail": "stream_export fetches each batch from the same SQLAlchemy result with fetchmany(batch_size), without issuing another query."
+          },
+          {
+            "path": "app.py",
+            "line": 59,
+            "kind": "stack_use",
+            "detail": "read_export collects batches from stream_export, so the buffered entry point uses the same SQLAlchemy read path."
+          }
+        ]
+      },
+      "seconds": 6.28958697600001,
+      "usage": {
+        "tokens": {
+          "input": 2630,
+          "output": 188,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2818
+        },
+        "cost_usd": {
+          "input": 0.02104,
+          "output": 0.00752,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.02856
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    }
+  ]
+}

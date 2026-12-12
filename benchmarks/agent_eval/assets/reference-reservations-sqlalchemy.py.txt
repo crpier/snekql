@@ -1,0 +1,91 @@
+import json
+from collections import Counter
+from contextlib import asynccontextmanager
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app import Conflict, OutOfStock
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Stock(Base):
+    __tablename__ = "stock"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    sku: Mapped[str] = mapped_column(primary_key=True)
+    qty: Mapped[int]
+
+
+class Receipt(Base):
+    __tablename__ = "receipts"
+    tenant: Mapped[str] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(primary_key=True)
+    lines: Mapped[str]
+
+
+async def initialize(db):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}")
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    finally:
+        await engine.dispose()
+
+
+@asynccontextmanager
+async def open_session(db, write=False):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db}", connect_args={"timeout": 8})
+    try:
+        async with async_sessionmaker(engine).begin() as session:
+            if write:
+                await session.execute(text("BEGIN IMMEDIATE"))
+            yield session
+    finally:
+        await engine.dispose()
+
+
+async def set_stock(db, tenant, sku, quantity):
+    async with open_session(db, write=True) as session:
+        row = await session.get(Stock, (tenant, sku))
+        if row is None:
+            session.add(Stock(tenant=tenant, sku=sku, qty=quantity))
+        else:
+            row.qty = quantity
+
+
+async def get_stock(db, tenant, sku):
+    async with open_session(db) as session:
+        row = await session.get(Stock, (tenant, sku))
+        return 0 if row is None else row.qty
+
+
+async def get_receipt(db, tenant, key):
+    async with open_session(db) as session:
+        row = await session.get(Receipt, (tenant, key))
+        return None if row is None else dict(tenant=tenant, key=key, lines=json.loads(row.lines))
+
+
+async def reserve(db, tenant, key, lines):
+    if not lines or any(type(qty) is not int or qty <= 0 for _, qty in lines):
+        raise ValueError
+    counts = Counter()
+    for sku, qty in lines:
+        counts[sku] += qty
+    canonical = [[sku, counts[sku]] for sku in sorted(counts)]
+    async with open_session(db, write=True) as session:
+        row = await session.get(Receipt, (tenant, key))
+        if row is not None:
+            if json.loads(row.lines) != canonical:
+                raise Conflict
+        else:
+            for sku, qty in canonical:
+                current = await session.get(Stock, (tenant, sku))
+                if current is None or current.qty < qty:
+                    raise OutOfStock
+                current.qty -= qty
+            session.add(Receipt(tenant=tenant, key=key, lines=json.dumps(canonical)))
+    return dict(tenant=tenant, key=key, lines=canonical)

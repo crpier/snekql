@@ -1,0 +1,88 @@
+import json
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+
+
+class Lot[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "stock_lots"
+    __row_type__: ClassVar[sqlite.ReadType[Lot[sqlite.Row]]]
+    tenant: sqlite.Col[str] = sqlite.Text()
+    sku: sqlite.Col[str] = sqlite.Text()
+    lot: sqlite.Col[str] = sqlite.Text()
+    expires: sqlite.Col[int] = sqlite.Integer()
+    on_hand: sqlite.Col[int] = sqlite.Integer()
+    reserved: sqlite.Col[int] = sqlite.Integer()
+
+
+class Hold[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "held_orders"
+    __row_type__: ClassVar[sqlite.ReadType[Hold[sqlite.Row]]]
+    tenant: sqlite.Col[str] = sqlite.Text()
+    hold_key: sqlite.Col[str] = sqlite.Text()
+    until: sqlite.Col[int] = sqlite.Integer()
+    status: sqlite.Col[str] = sqlite.Text()
+
+
+class Part[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "held_parts"
+    __row_type__: ClassVar[sqlite.ReadType[Part[sqlite.Row]]]
+    tenant: sqlite.Col[str] = sqlite.Text()
+    hold_key: sqlite.Col[str] = sqlite.Text()
+    slot: sqlite.Col[int] = sqlite.Integer()
+    sku: sqlite.Col[str] = sqlite.Text()
+    lot: sqlite.Col[str] = sqlite.Text()
+    quantity: sqlite.Col[int] = sqlite.Integer()
+
+
+class Clock[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "tenant_clock"
+    __row_type__: ClassVar[sqlite.ReadType[Clock[sqlite.Row]]]
+    tenant: sqlite.Col[str] = sqlite.Text(primary_key=True)
+    tick: sqlite.Col[int] = sqlite.Integer()
+    seq: sqlite.Col[int] = sqlite.Integer()
+
+
+class Receipt[State = sqlite.Pending](sqlite.Model[State]):
+    __tablename__ = "request_log"
+    __row_type__: ClassVar[sqlite.ReadType[Receipt[sqlite.Row]]]
+    tenant: sqlite.Col[str] = sqlite.Text()
+    request_key: sqlite.Col[str] = sqlite.Text()
+    seq: sqlite.Col[int] = sqlite.Integer()
+    tick: sqlite.Col[int] = sqlite.Integer()
+    receipt: sqlite.Col[str] = sqlite.Text()
+    payload: sqlite.Col[str] = sqlite.Text()
+
+
+def _predicates(model, where):
+    return [getattr(model, attr).eq(value) for attr, value in where.items()]
+
+
+class _Store:
+    def __init__(self, tx):
+        self.tx = tx
+
+    async def ddl(self, statement):
+        await self.tx.execute(sqlite.raw(statement))
+
+    async def get(self, model, **where):
+        return await self.tx.fetch_one_or_none(sqlite.select(model).where(*_predicates(model, where)))
+
+    async def all(self, model, **where):
+        return await self.tx.fetch_all(sqlite.select(model).where(*_predicates(model, where)))
+
+    async def add(self, model, **values):
+        await self.tx.execute(sqlite.insert(model(**values)))
+
+    async def update(self, model, where, **values):
+        assignments = [getattr(model, attr).to(value) for attr, value in values.items()]
+        await self.tx.execute(sqlite.update(model).set(*assignments).where(*_predicates(model, where)))
+
+
+@asynccontextmanager
+async def _open_store(db, *, write=False):
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction(mode="immediate" if write else "deferred") as tx:
+            yield _Store(tx)

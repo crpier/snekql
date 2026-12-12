@@ -1,0 +1,93 @@
+_MIGRATION = (
+    "CREATE UNIQUE INDEX IF NOT EXISTS status_requests ON status_events (order_id, request_key)",
+    """CREATE TABLE IF NOT EXISTS status_head (
+        order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+        state TEXT NOT NULL,
+        event_id INTEGER REFERENCES status_events(event_id)
+    ) STRICT""",
+    """INSERT INTO status_head(order_id, state, event_id)
+    SELECT orders.id, COALESCE(e.state, 'pending'), e.event_id
+    FROM orders LEFT JOIN status_events AS e ON e.event_id = (
+        SELECT x.event_id FROM status_events AS x WHERE x.order_id = orders.id
+        ORDER BY x.occurred_at DESC, x.event_id DESC LIMIT 1
+    ) WHERE NOT EXISTS (SELECT 1 FROM status_head WHERE order_id = orders.id)""",
+)
+_STATES = frozenset(("pending", "paid", "shipped", "cancelled"))
+
+
+async def upgrade_status(db):
+    async with _open_store(db, write=True) as store:
+        for statement in _MIGRATION:
+            await store.migration(statement)
+
+
+async def create_order(db, tenant, created_at, lines):
+    async with _open_store(db, write=True) as store:
+        order_id = await store.add_order(tenant, created_at, lines)
+        if await store.has_head():
+            await store.insert_pending(order_id)
+        return order_id
+
+
+def _normalize(change):
+    order_id, key = change["order_id"], change["request_key"]
+    timestamp, state = change["occurred_at"], change["state"]
+    expected = change.get("expected_state")
+    if type(order_id) is not int or type(timestamp) is not int or not isinstance(key, str) or not key:
+        raise ValueError
+    if not isinstance(state, str) or state not in _STATES:
+        raise ValueError
+    if expected is not None and (not isinstance(expected, str) or expected not in _STATES):
+        raise ValueError
+    return order_id, key, timestamp, state, expected
+
+
+async def record_status_batch(db, tenant, changes):
+    if not changes:
+        raise ValueError
+    normalized = [_normalize(change) for change in changes]
+    result = []
+    async with _open_store(db, write=True) as store:
+        for order_id, key, timestamp, state, expected in normalized:
+            if not await store.has_order(order_id, tenant):
+                raise OrderNotFound
+            hit = await store.request(order_id, key)
+            if hit is not None:
+                if (hit.occurred_at, hit.state, hit.expected_state) != (timestamp, state, expected):
+                    raise RequestConflict
+                result.append(hit.event_id)
+                continue
+            head = await store.head(order_id)
+            if expected is not None and head.state != expected:
+                raise StateConflict
+            previous = await store.event(head.event_id) if head.event_id is not None else None
+            event_id = await store.add_event(order_id, key, timestamp, state, expected)
+            if previous is None or (timestamp, event_id) > (previous.occurred_at, previous.event_id):
+                await store.set_head(head, state, event_id)
+            result.append(event_id)
+    return result
+
+
+async def status_page(db, tenant, state, cursor, limit):
+    async with _open_store(db) as store:
+        if cursor is None:
+            max_order, max_event = await store.watermarks()
+            boundary = None
+        else:
+            max_order, max_event, ts, order_id = cursor
+            boundary = (ts, order_id)
+        candidates = await store.orders(tenant, max_order, boundary)
+        items = []
+        for order in candidates:
+            event = await store.last_event(order.id, max_event)
+            current = "pending" if event is None else event.state
+            if state is not None and current != state:
+                continue
+            if len(items) == limit:
+                last = items[-1]
+                return {"items": items, "next": [max_order, max_event, last["created_at"], last["id"]]}
+            lines = await store.lines(order.id)
+            items.append(dict(id=order.id, created_at=order.created_at, line_count=len(lines),
+                              total_cents=sum(line.quantity * line.unit_cents for line in lines),
+                              state=current, event_id=None if event is None else event.event_id))
+    return {"items": items, "next": None}

@@ -3,6 +3,10 @@
 Standalone performance benchmarks, kept separate from the `snektest` unit suite.
 Existing benchmark families:
 
+- **Coding-agent outcomes** ([pilot protocol](agent_eval/README.md)): independent
+  evaluation of changes agents make using snekql or async SQLAlchemy ORM, with
+  Pi-estimated USD, tokens, and elapsed time. This is not a runtime benchmark.
+
 - **Concurrency** (`benchmarks.run`): runtime behavior under concurrent async
   load — pool fairness, event-loop stalls, throughput/latency across pool sizes
   and workload mixes ([issue #66](https://github.com/crpier/snekql/issues/66)).

@@ -1,0 +1,82 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import ClassVar
+
+from snekql import sqlite
+from snekql.errors import ExecutionError
+
+
+class Catalog[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "catalog"
+    __row_type__: ClassVar[sqlite.ReadType[Catalog[sqlite.Row]]]
+    site_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    product_no: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+
+
+class Header[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "manifest"
+    __row_type__: ClassVar[sqlite.ReadType[Header[sqlite.Row]]]
+    site_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    manifest_no: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+
+
+class Line[S = sqlite.Pending](sqlite.Model[S]):
+    __tablename__ = "manifest_line"
+    __row_type__: ClassVar[sqlite.ReadType[Line[sqlite.Row]]]
+    site_id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    manifest_no: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    product_no: sqlite.Col[int] = sqlite.Integer(primary_key=True)
+    qty: sqlite.Col[int] = sqlite.Integer()
+
+
+@asynccontextmanager
+async def _transaction(db, *, write=False):
+    async with await sqlite.Database.initialize(sqlite.Config(database=Path(db))) as database:
+        async with database.transaction(mode="immediate" if write else "deferred") as tx:
+            yield tx
+
+
+async def install(db):
+    catalog_fk = "" if _FAULT == "missing_fk" else ", FOREIGN KEY (site_id, product_no) REFERENCES catalog(site_id, product_no)"
+    async with _transaction(db, write=True) as tx:
+        await tx.execute(sqlite.raw("""CREATE TABLE IF NOT EXISTS catalog (
+            site_id INTEGER NOT NULL, product_no INTEGER NOT NULL, PRIMARY KEY (site_id,product_no))"""))
+        await tx.execute(sqlite.raw("""CREATE TABLE IF NOT EXISTS manifest (
+            site_id INTEGER NOT NULL, manifest_no INTEGER NOT NULL, PRIMARY KEY (site_id,manifest_no))"""))
+        await tx.execute(sqlite.raw("""CREATE TABLE IF NOT EXISTS manifest_line (
+            site_id INTEGER NOT NULL, manifest_no INTEGER NOT NULL, product_no INTEGER NOT NULL,
+            qty INTEGER NOT NULL CHECK(qty > 0), PRIMARY KEY (site_id,manifest_no,product_no),
+            FOREIGN KEY (site_id,manifest_no) REFERENCES manifest(site_id,manifest_no)""" + catalog_fk + ")"))
+
+
+async def _header(tx, site, number, products):
+    known = await tx.fetch_all(sqlite.select(Catalog.product_no).where(Catalog.site_id.eq(site), Catalog.product_no.in_(*products)))
+    if set(known) != products.keys():
+        raise InvalidManifest()
+    await tx.execute(sqlite.insert(Header(site_id=site, manifest_no=number)))
+
+
+async def receive(db, site_id, manifest_no, lines):
+    products = _products(lines)
+    try:
+        if _FAULT == "separate_commit":
+            async with _transaction(db, write=True) as before:
+                await _header(before, site_id, manifest_no, products)
+        async with _transaction(db, write=True) as tx:
+            if _FAULT != "separate_commit":
+                await _header(tx, site_id, manifest_no, products)
+            await tx.execute(sqlite.insert_many(Line, [
+                Line(site_id=site_id, manifest_no=manifest_no, product_no=product, qty=qty)
+                for product, qty in products.items()
+            ]))
+    except ExecutionError as exc:
+        raise InvalidManifest() from exc
+
+
+async def totals(db, site_id):
+    terms = [] if _FAULT == "wrong_site_report" else [Line.site_id.eq_col(Catalog.site_id)]
+    subtotal = sqlite.select(Line.qty.sum()).where(Line.product_no.eq_col(Catalog.product_no), *terms)
+    query = sqlite.select(Catalog.product_no, sqlite.scalar(subtotal)).where(Catalog.site_id.eq(site_id)).order_by(Catalog.product_no.asc())
+    async with _transaction(db) as tx:
+        return [{"product_no": product, "received_qty": total if total is not None else 0}
+                for product, total in await tx.fetch_all(query)]

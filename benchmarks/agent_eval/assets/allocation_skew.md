@@ -1,0 +1,5 @@
+# Additional production requirement: bounded working set inside a busy tenant
+
+Keep all behavior and I/O requirements above. The ~100-operation mixed write will also run in a database where the **same tenant already has unrelated lots, live and closed holds, allocation parts, and journal entries**. It must still use at most 22 SQLite execution dispatches, and it may fetch at most **60 database rows total**. The batch touches a small working set, including an old hold whose lot must be discovered from its allocations, a due hold, and a replay of an old key. Loading a complete tenant snapshot into Python is not sufficient. Neither elapsed time nor SQL planner estimates count toward this bound.
+
+Choose any query strategy that meets the limits and still honors operation-order validation and rollback. Unrelated archive rows and not-yet-due holds must stay untouched. Do not warm a process-local cache: every tested call can start in a fresh process. Exactly the same metric and pinned driver are used as above.

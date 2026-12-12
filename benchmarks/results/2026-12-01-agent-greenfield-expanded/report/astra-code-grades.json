@@ -1,0 +1,232 @@
+{
+  "reviewer": "openai/gpt-6.2-astra",
+  "thinking": "low",
+  "planned_trials": [
+    "session_report-1-snekql",
+    "session_report-1-sqlalchemy",
+    "session_report-2-sqlalchemy",
+    "session_report-2-snekql"
+  ],
+  "trials": [
+    {
+      "trial": "session_report-1-snekql",
+      "stack": "snekql",
+      "submission_sha256": "4b2883baf15d04a6fb0f6c0a11c8351a53b94417d4e0e09709cdac46080bfea1",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 42,
+            "kind": "stack_use",
+            "detail": "initialize opens the requested SQLite file through snekql and calls database.migrate with permitted CREATE TABLE and CREATE INDEX statements."
+          },
+          {
+            "path": "app.py",
+            "line": 47,
+            "kind": "stack_use",
+            "detail": "session_report owns a snekql transaction and uses tx.fetch_all with a typed select to read the event's talk codes in ascending order."
+          },
+          {
+            "path": "app.py",
+            "line": 54,
+            "kind": "stack_use",
+            "detail": "session_report reads visits and feedback independently through typed selects on that same transaction, filtering both by event and the half-open tick interval before aggregating the report."
+          },
+          {
+            "path": "app.py",
+            "line": 54,
+            "kind": "resource_risk",
+            "detail": "Both fetch_all results are retained during aggregation, so a wide interval can make peak memory grow with matching visit and feedback rows rather than just the number of talks."
+          }
+        ]
+      },
+      "seconds": 9.625402711000788,
+      "usage": {
+        "tokens": {
+          "input": 2645,
+          "output": 267,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2912
+        },
+        "cost_usd": {
+          "input": 0.021159999999999998,
+          "output": 0.01068,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.03184
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "session_report-1-sqlalchemy",
+      "stack": "sqlalchemy",
+      "submission_sha256": "83c259e0607e4420bd73f130b3e5fd8998490e453d5bab84b73208efc5307227",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 49,
+            "kind": "stack_use",
+            "detail": "initialize runs Base.metadata.create_all through a SQLAlchemy async connection inside engine.begin(), creating missing tables without replacing existing records."
+          },
+          {
+            "path": "app.py",
+            "line": 87,
+            "kind": "stack_use",
+            "detail": "session_report executes a read-only SQLAlchemy SELECT through AsyncSession. The query aggregates visits and feedback independently, then outer-joins each aggregate to scheduled talks by event and code."
+          }
+        ]
+      },
+      "seconds": 9.86696905899953,
+      "usage": {
+        "tokens": {
+          "input": 2661,
+          "output": 169,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 21,
+          "totalTokens": 2830
+        },
+        "cost_usd": {
+          "input": 0.021287999999999998,
+          "output": 0.00676,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.028047999999999997
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "session_report-2-sqlalchemy",
+      "stack": "sqlalchemy",
+      "submission_sha256": "736399e158d63e236a0af3639448d81bfeb32ecab68fe03676d89e70d6038dc6",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 40,
+            "kind": "stack_use",
+            "detail": "initialize runs Base.metadata.create_all through the async SQLAlchemy connection inside engine.begin(), creating missing tables without replacing existing records."
+          },
+          {
+            "path": "app.py",
+            "line": 72,
+            "kind": "stack_use",
+            "detail": "session_report executes a read-only SQLAlchemy select through AsyncSession. The query aggregates visits and feedback independently and outer-joins each result to Talk by event and code."
+          }
+        ]
+      },
+      "seconds": 5.65535847999854,
+      "usage": {
+        "tokens": {
+          "input": 2630,
+          "output": 144,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2774
+        },
+        "cost_usd": {
+          "input": 0.02104,
+          "output": 0.00576,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.0268
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    },
+    {
+      "trial": "session_report-2-snekql",
+      "stack": "snekql",
+      "submission_sha256": "c850305a1fee6b64d0e5a230a76bc4ee67668b749225d3938ca22297f2300177",
+      "omitted_files": [],
+      "grade": {
+        "verdict": "compliant",
+        "evidence": [
+          {
+            "path": "app.py",
+            "line": 42,
+            "kind": "stack_use",
+            "detail": "initialize opens the supplied SQLite file through snekql and applies the permitted table and index DDL with database.migrate."
+          },
+          {
+            "path": "app.py",
+            "line": 47,
+            "kind": "stack_use",
+            "detail": "session_report owns a snekql transaction for all reads. Its first typed select fetches the event's talk codes in ascending order, including talks with no activity."
+          },
+          {
+            "path": "app.py",
+            "line": 59,
+            "kind": "stack_use",
+            "detail": "session_report streams visit codes with tx.fetch_chunks from a typed select filtered by event and the half-open tick interval."
+          },
+          {
+            "path": "app.py",
+            "line": 67,
+            "kind": "stack_use",
+            "detail": "session_report independently streams feedback codes and ratings through the same transaction. The per-call dictionary aggregates those persisted rows for return; it is not a parallel store."
+          }
+        ]
+      },
+      "seconds": 8.276893973001279,
+      "usage": {
+        "tokens": {
+          "input": 2678,
+          "output": 262,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "reasoning": 0,
+          "totalTokens": 2940
+        },
+        "cost_usd": {
+          "input": 0.021424,
+          "output": 0.01048,
+          "cacheRead": 0.0,
+          "cacheWrite": 0.0,
+          "total": 0.031904
+        },
+        "complete": true,
+        "assistant_models": [
+          "openai/gpt-6.2-astra"
+        ],
+        "response_models": [],
+        "assistant_error": false,
+        "settled": true
+      },
+      "status": "graded"
+    }
+  ]
+}

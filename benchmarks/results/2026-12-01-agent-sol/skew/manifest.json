@@ -1,0 +1,45 @@
+{
+  "model": "openai/gpt-6.2-sol",
+  "thinking": "low",
+  "retry": false,
+  "limit_seconds": 240,
+  "schedule_seed": 617,
+  "suite": "greenfield-skew",
+  "pi": "1.7.0",
+  "python": "3.15.0 (main, Oct  9 2026, 15:24:40) [Clang 22.1.3 ]",
+  "sqlite": "3.53.1",
+  "revision": "677ed79c331648a627a6ee174234103c5f900b23",
+  "schedule": [
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 1
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 1
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 2
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 2
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "snekql",
+      "replicate": 3
+    },
+    {
+      "task": "allocation_skew",
+      "stack": "sqlalchemy",
+      "replicate": 3
+    }
+  ],
+  "parallel_pairs": 3
+}
