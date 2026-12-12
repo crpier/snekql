@@ -1,0 +1,90 @@
+from contextlib import asynccontextmanager
+
+from sqlalchemy import Column, Integer, MetaData, Table, Text, select, update
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.engine import URL
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import create_async_engine
+
+metadata = MetaData()
+stock = Table(
+    "stock", metadata,
+    Column("tenant", Text, primary_key=True),
+    Column("sku", Text, primary_key=True),
+    Column("available", Integer),
+)
+receipts = Table(
+    "receipts", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("tenant", Text),
+    Column("request_key", Text),
+    Column("sku", Text),
+    Column("quantity", Integer),
+)
+outbox = Table(
+    "outbox", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("receipt_id", Integer),
+    Column("sent", Integer),
+)
+
+
+class StorageRejected(Exception):
+    pass
+
+
+class Store:
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def receipt(self, tenant, key):
+        result = await self.conn.execute(
+            select(receipts.c.id, receipts.c.tenant, receipts.c.request_key.label("key"),
+                   receipts.c.sku, receipts.c.quantity)
+            .where(receipts.c.tenant == tenant, receipts.c.request_key == key)
+        )
+        row = result.mappings().one_or_none()
+        return dict(row) if row is not None else None
+
+    async def pending(self, tenant):
+        result = await self.conn.execute(
+            select(outbox.c.id, outbox.c.receipt_id)
+            .join(receipts, receipts.c.id == outbox.c.receipt_id)
+            .where(receipts.c.tenant == tenant, outbox.c.sent == 0)
+            .order_by(outbox.c.id)
+        )
+        return [dict(row) for row in result.mappings()]
+
+    async def has_stock(self, tenant, sku):
+        return await self.conn.scalar(
+            select(stock.c.available).where(stock.c.tenant == tenant, stock.c.sku == sku)
+        ) is not None
+
+    async def claim(self, tenant, key, sku, quantity):
+        return await self.conn.scalar(
+            insert(receipts).values(tenant=tenant, request_key=key, sku=sku, quantity=quantity)
+            .on_conflict_do_nothing(index_elements=[receipts.c.tenant, receipts.c.request_key])
+            .returning(receipts.c.id)
+        )
+
+    async def debit(self, tenant, sku, quantity):
+        result = await self.conn.execute(
+            update(stock).values(available=stock.c.available - quantity)
+            .where(stock.c.tenant == tenant, stock.c.sku == sku, stock.c.available >= quantity)
+        )
+        return result.rowcount
+
+    async def enqueue(self, receipt_id):
+        await self.conn.execute(insert(outbox).values(receipt_id=receipt_id, sent=0))
+
+
+@asynccontextmanager
+async def open_store(db, *, write=False):
+    engine = create_async_engine(URL.create("sqlite+aiosqlite", database=db))
+    try:
+        async with engine.begin() as conn:
+            yield Store(conn)
+    except IntegrityError as exc:
+        raise StorageRejected from exc
+    finally:
+        await engine.dispose()

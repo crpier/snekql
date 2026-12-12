@@ -1,0 +1,5 @@
+"""Dispatch roster service."""
+
+
+async def list_dispatch(db: str, tenant: str):
+    raise NotImplementedError

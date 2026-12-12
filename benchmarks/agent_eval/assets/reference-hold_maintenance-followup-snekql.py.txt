@@ -1,0 +1,27 @@
+async def preview_expiration(
+    db: str, site: str, cutoff: int, limit: int,
+) -> dict[str, int | list[int] | None]:
+    scoped = Hold.site.eq(site)
+    held = scoped & Hold.state.eq("held")
+    future = scoped if _PREVIEW_FAULT == "next_includes_released" else held
+    due = held & Hold.expires_at.lte(cutoff)
+    async with await sqlite.Database.initialize(database=Path(db)) as database:
+        async with database.transaction() as tx:
+            count = await tx.fetch_one(sqlite.select(Hold.hold_id.count()).where(due))
+            next_expiry = await tx.fetch_one(
+                sqlite.select(Hold.expires_at.min()).where(future & Hold.expires_at.gt(cutoff))
+            )
+            ids = []
+            if limit:
+                query = (
+                    sqlite.select(Hold.hold_id).where(due)
+                    .order_by(Hold.expires_at.asc(), Hold.hold_id.asc())
+                )
+                if _PREVIEW_FAULT != "unbounded_preview":
+                    query = query.limit(limit)
+                ids = (await tx.fetch_all(query))[:limit]
+    return {
+        "hold_ids": ids,
+        "due_count": len(ids) if _PREVIEW_FAULT == "preview_count" else count,
+        "next_expiry": next_expiry,
+    }

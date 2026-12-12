@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import asdict, dataclass
@@ -20,6 +21,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from benchmarks.agent_eval import hold_maintenance, legacy_join, library_port
 from benchmarks.agent_eval.activity import measure_activity
 from benchmarks.agent_eval.allocation_ledger import SCALE_TASK as ALLOCATION_SCALE
 from benchmarks.agent_eval.allocation_ledger import SKEW_TASK as ALLOCATION_SKEW
@@ -73,7 +75,7 @@ from benchmarks.agent_eval.status_upgrade import (
     install_reference,
     stage_status_workspace,
 )
-from benchmarks.agent_eval.usage import measure_usage
+from benchmarks.agent_eval.usage import CalibrationBudget, measure_usage
 
 MODEL = "openai/gpt-6.1-terra"
 THINKING = "low"
@@ -84,7 +86,17 @@ MAX_REPLICATES = 100
 SEED = 617
 DOCS_BASELINE = "docs-baseline"
 DOCS_QUICKSTART = "docs-quickstart"
+_EXTENSIONS = {
+    legacy_join.TASK: legacy_join,
+    library_port.TASK: library_port,
+    hold_maintenance.NEXT: hold_maintenance,
+}
+_TYPED = (EXPORT, legacy_join.TASK)
 SUITES = {
+    "sqlite-v2": (ALLOCATION_SKEW, EXPORT, MAINTENANCE, *_EXTENSIONS),
+    "legacy-join": (legacy_join.TASK,),
+    "library-port": (library_port.TASK,),
+    "hold-followup": (hold_maintenance.NEXT,),
     "pilot": TASKS,
     "hard": (STATUS_UPGRADE,),
     "greenfield": (ALLOCATION_LEDGER,),
@@ -98,26 +110,18 @@ SUITES = {
     MAINTENANCE_SUITE: (MAINTENANCE,),
 }
 _EXTRA_CONTROLS = {
-    MAINTENANCE: (
-        (
-            "starter",
-            {
-                "eligible_batch_and_receipt",
-                "scoped_persistence",
-                "empty_batch_no_write",
-            },
-        ),
-        ("unscoped_rollback", {"empty_batch_no_write"}),
-        ("site_without_ids", {"scoped_persistence"}),
-    ),
+    **{task: module.CONTROLS for task, module in _EXTENSIONS.items()},
+    MAINTENANCE: hold_maintenance.MAINTENANCE_CONTROLS,
     EXPORT: (
+        ("zero_index", {"late_invalid_rows", "exact_settlement"}),
+        ("float_total", {"exact_settlement"}),
         ("coerce", {"strict_values_and_shape"}),
         ("drop_extra", {"strict_values_and_shape"}),
         ("ignore_empty_duplicates", {"empty_duplicate_aliases"}),
-        ("split_chunk", {"streaming_failure_and_cleanup"}),
+        ("split_chunk", {"streaming_failure_and_cleanup", "late_invalid_rows"}),
         ("eager_stream", {"streaming_failure_and_cleanup"}),
         ("leak_diagnostic", {"redacted_diagnostics"}),
-        ("type_erased", set()),
+        ("type_erased", {"exact_consumer_types", "reject_wrong_consumer_types"}),
     ),
     SESSION_SCALE: (("python_full_facts", {"bounded_fact_transfers"}),),
     MANIFEST: (
@@ -136,6 +140,7 @@ _EXTRA_CONTROLS = {
 _SCALED_TASKS = (ALLOCATION_SCALE, ALLOCATION_SKEW)
 _LEDGER_TASKS = (ALLOCATION_LEDGER, *_SCALED_TASKS)
 _FIXTURE_GRADERS = {
+    **{task: module.evaluate for task, module in _EXTENSIONS.items()},
     STATUS_UPGRADE: evaluate_status_upgrade,
     MANIFEST: evaluate_manifest,
     SESSION_REPORT: evaluate_sessions,
@@ -174,24 +179,12 @@ def schedule(
     randomizer.shuffle(pairs)
     if docs_experiment:
         return _docs_schedule(randomizer, pairs, tasks, replicates)
+    first = {task: randomizer.randrange(2) for task in tasks}
     trials: list[Trial] = []
     for task, replicate in pairs:
-        arms = list(STACKS)
-        randomizer.shuffle(arms)
+        arms = STACKS if first[task] == 0 else STACKS[::-1]
         trials.extend(Trial(task, stack, replicate) for stack in arms)
-    if replicates > 1:
-        for task in (*_SCALED_TASKS, *_EXTRA_CONTROLS):
-            paired = [i for i in range(0, len(trials), 2) if trials[i].task == task]
-            if task == MAINTENANCE and paired:
-                first_stack, second_stack = (
-                    trial.stack for trial in trials[paired[0] : paired[0] + 2]
-                )
-                for pair_index, i in enumerate(paired):
-                    if trials[i].stack != (first_stack, second_stack)[pair_index % 2]:
-                        trials[i : i + 2] = reversed(trials[i : i + 2])
-            elif paired and len({trials[i].stack for i in paired}) == 1:
-                middle = paired[len(paired) // 2]
-                trials[middle : middle + 2] = reversed(trials[middle : middle + 2])
+        first[task] ^= 1
     return trials
 
 
@@ -316,6 +309,8 @@ def evaluate(sandbox: Sandbox, task: str, data: Path) -> list[Check]:
 
 
 def _prepare(workspace: Path, trial: Trial) -> str:
+    if trial.task in _EXTENSIONS:
+        return _EXTENSIONS[trial.task].prepare(workspace, trial.stack)
     if trial.task == SESSION_SCALE:
         base = stage_workspace(workspace, SESSION_REPORT, trial.stack)
         return base + "\n" + (ASSETS / f"{SESSION_SCALE}.md").read_text()
@@ -329,6 +324,9 @@ def _prepare(workspace: Path, trial: Trial) -> str:
 
 
 def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") -> None:
+    if trial.task in _EXTENSIONS:
+        _EXTENSIONS[trial.task].reference(workspace, trial.stack, fault)
+        return
     if trial.task == MAINTENANCE:
         if fault != "starter":
             app = workspace / "app.py"
@@ -342,6 +340,10 @@ def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") 
         source = SESSION_REPORT if trial.task == SESSION_SCALE else trial.task
         shared = (ASSETS / f"reference-{source}-common.py.txt").read_text()
         stack = (ASSETS / f"reference-{source}-{trial.stack}.py.txt").read_text()
+        if trial.task == EXPORT and fault == "zero_index":
+            stack = stack.replace("_bad_row(exc.row_index,", "_bad_row(0,", 1).replace(
+                "_bad_row(index,", "_bad_row(0 if start == 0 else index,", 1
+            )
         if trial.task == EXPORT and fault == "type_erased":
             stack = stack.replace(
                 "account: str) -> list[Line]:", "account: str) -> Any:"
@@ -363,6 +365,10 @@ def _reference(workspace: Path, trial: Trial, *, mutant: bool, fault: str = "") 
     if trial.task == STATUS_UPGRADE:
         install_reference(workspace, trial.stack, mutant=mutant)
         return
+    _pilot_reference(workspace, trial, mutant=mutant)
+
+
+def _pilot_reference(workspace: Path, trial: Trial, *, mutant: bool) -> None:
     app = workspace / "app.py"
     start = app.read_text()
     body = (ASSETS / f"reference-{trial.task}-{trial.stack}.py.txt").read_text()
@@ -428,23 +434,17 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
                     with (workspace / "app.py").open("a") as source:
                         source.write('\nprint("application log")\n')
                     sandbox = Sandbox(
-                        target, stack, workspace, strict_export=task == EXPORT
+                        target, stack, workspace, strict_export=task in _TYPED
                     )
                     checks = evaluate(sandbox, task, folder / f"{name}-db")
-                    if task == EXPORT and variant in ("reference", "type_erased"):
-                        static = evaluate_export_types(
-                            sandbox, folder / f"{name}-typing"
-                        )
+                    if task in _TYPED and variant in ("reference", "type_erased"):
+                        static = _types(task, sandbox, folder / f"{name}-typing")
                         print(
                             name,
                             [(case.name, case.passed) for case in static],
                             flush=True,
                         )
-                        if any(
-                            case.passed != (variant == "reference") for case in static
-                        ):
-                            message = f"Unexpected typing outcome: {name}: {static}"
-                            raise ValueError(message)
+                        checks.extend(static)
                     print(
                         name, [(case.name, case.passed) for case in checks], flush=True
                     )
@@ -454,8 +454,18 @@ def selfcheck(target: Path, tasks: tuple[str, ...] = TASKS) -> None:
                         raise ValueError(message)
 
 
+def _types(task: str, sandbox: Sandbox, data: Path) -> list[Check]:
+    if task == legacy_join.TASK:
+        return legacy_join.evaluate_types(sandbox, data)
+    return evaluate_export_types(sandbox, data)
+
+
 def _invoke_pi(
-    command: list[str], workspace: Path, folder: Path, limit: float
+    command: list[str],
+    workspace: Path,
+    folder: Path,
+    limit: float,
+    budget: CalibrationBudget | None = None,
 ) -> tuple[int, float, bool]:
     timed_out = False
     with (
@@ -463,22 +473,57 @@ def _invoke_pi(
         (folder / "pi.stderr").open("wb") as err,
     ):
         started = time.monotonic()
-        with subprocess.Popen(  # noqa: S603 - fixed Pi executable and argv, no shell
-            command,
-            cwd=workspace,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=err,
-            start_new_session=True,
-        ) as process:
-            try:
-                code = process.wait(timeout=limit)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                os.killpg(process.pid, signal.SIGKILL)
-                code = process.wait()
+        with (
+            subprocess.Popen(  # noqa: S603 - fixed Pi executable and argv, no shell
+                command,
+                cwd=workspace,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err,
+                start_new_session=True,
+            ) as process,
+            (folder / "events.jsonl").open("rb") as events,
+        ):
+            while True:
+                remaining = limit - (time.monotonic() - started)
+                if budget:
+                    budget.observe(events)
+                if remaining <= 0 or (budget and budget.stopped):
+                    timed_out = remaining <= 0
+                    os.killpg(process.pid, signal.SIGKILL)
+                    code = process.wait()
+                    break
+                try:
+                    code = process.wait(
+                        timeout=min(remaining, 0.25) if budget else remaining
+                    )
+                except subprocess.TimeoutExpired:
+                    continue
+                break
+            if budget:
+                budget.observe(events)
+                if timed_out:
+                    budget.interrupted()
         elapsed = time.monotonic() - started
     return code, elapsed, timed_out
+
+
+def prepare_trial(root: Path, workspace: Path, trial: Trial) -> str:
+    prompt = _prepare(workspace, trial)
+    if trial.condition == "chained":
+        previous = Trial(MAINTENANCE, trial.stack, trial.replicate)
+        source = root / previous.id / "submission"
+        # Never silently fall back to the human solution after an unfinished attempt.
+        (workspace / "app.py").unlink()
+        for path in source.rglob("*.py"):
+            if path.is_symlink() or not path.is_file() or path.name == "smoke.py":
+                continue
+            destination = workspace / path.relative_to(source)
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(path, destination)
+    if trial.condition == "guided":
+        prompt += f"\nBefore coding, read the assigned library introduction at {QUICKSTART_PATH}.\n"
+    return prompt
 
 
 def _attempt(
@@ -491,21 +536,27 @@ def _attempt(
     folder = root / trial.id
     folder.mkdir()
     workspace = folder / "submission"
-    prompt = _prepare(workspace, trial)
-    quickstart = None
-    if trial.condition != "standard":
+    prompt = prepare_trial(root, workspace, trial)
+    quickstart = (
+        ASSETS / f"guide-{trial.stack}.md" if trial.condition == "guided" else None
+    )
+    if trial.condition in (DOCS_BASELINE, DOCS_QUICKSTART):
         prompt += "\nRun the provided `python smoke.py` as a standalone command at least once; add other checks as needed.\n"
     if trial.condition == DOCS_QUICKSTART:
         quickstart = root / "quickstart.md"
         prompt += f"\nBefore coding, read the runnable snekql quickstart at {QUICKSTART_PATH}.\n"
     (folder / "prompt.md").write_text(prompt)
-    starter_sha256 = {file.name: _sha256(file) for file in sorted(workspace.iterdir())}
+    starter_sha256 = {
+        file.relative_to(workspace).as_posix(): _sha256(file)
+        for file in sorted(workspace.rglob("*"))
+        if file.is_file()
+    }
     sandbox = Sandbox(
         target,
         trial.stack,
         workspace,
         quickstart=quickstart,
-        strict_export=trial.task == EXPORT,
+        strict_export=trial.task in _TYPED,
     )
     pi_files = folder / "pi-host"
     command = isolated_pi(sandbox, pi_files, credentials)
@@ -515,6 +566,7 @@ def _attempt(
             workspace,
             folder,
             campaign.limit,
+            campaign.budget,
         )
     finally:
         shutil.rmtree(pi_files)
@@ -523,7 +575,9 @@ def _attempt(
         events.seek(0)
         activity = measure_activity(events)
     status = "submitted"
-    if timed_out:
+    if campaign.budget and campaign.budget.stopped and code:
+        status = "budget_stop"
+    elif timed_out:
         status = "timeout"
     elif (
         code
@@ -534,7 +588,7 @@ def _attempt(
         status = "infrastructure_error"
     checks = (
         evaluate(sandbox, trial.task, folder / "evaluation-data")
-        if status != "infrastructure_error"
+        if status not in ("infrastructure_error", "budget_stop")
         else []
     )
     saved_workspace_pass = bool(checks) and all(check.passed for check in checks)
@@ -551,11 +605,9 @@ def _attempt(
         "saved_workspace_pass": saved_workspace_pass,
         "behavior_pass": status == "submitted" and saved_workspace_pass,
     }
-    if trial.task == EXPORT:
+    if trial.task in _TYPED:
         static = (
-            evaluate_export_types(sandbox, folder / "evaluation-typing")
-            if checks
-            else []
+            _types(trial.task, sandbox, folder / "evaluation-typing") if checks else []
         )
         static_pass = bool(static) and all(check.passed for check in static)
         report.update(
@@ -604,24 +656,26 @@ def _stage_provenance(target: Path) -> Report:
 
 
 def _suite_provenance(target: Path, suite: str) -> Report:
-    if suite == MAINTENANCE_SUITE:
-        return {"guarded_maintenance_inputs": _stage_provenance(target)}
-    if suite != "strict-export":
-        return {}
-    return {
-        "strict_export_inputs": {
-            **_stage_provenance(target),
-            "public_support_sha256": {
-                name: _sha256(ASSETS / name)
-                for name in (
-                    "export_contract.py.txt",
-                    "export-validation.md",
-                    "export-ty.toml",
-                )
-            },
-            "checker_sha256": _sha256(Path(sys.executable).with_name("ty")),
-        }
+    inputs = _stage_provenance(target)
+    files = sorted([*ASSETS.glob("*"), *ASSETS.parent.glob("*.py")])
+    inputs["evaluator_sha256"] = {
+        str(f.relative_to(ASSETS.parent)): _sha256(f) for f in files if f.is_file()
     }
+    if set(SUITES[suite]).intersection(_TYPED):
+        inputs["checker_sha256"] = _sha256(Path(sys.executable).with_name("ty"))
+    return {"inputs": inputs}
+
+
+def outcome(row: Report) -> str:
+    if row["status"] != "submitted":
+        return str(row["status"])
+    if not row["behavior_pass"]:
+        if any(
+            "NotImplementedError" in group["detail"] for group in row.get("groups", [])
+        ):
+            return "stub_observed"
+        return "behavior"
+    return "pass" if row.get("static_on_time_pass", True) else "typing"
 
 
 def _summarize_arm(rows: list[Report]) -> Report:
@@ -635,7 +689,15 @@ def _summarize_arm(rows: list[Report]) -> Report:
         and all(row["usage"]["complete"] for row in rows)
         else None
     )
+    outcomes = Counter(outcome(row) for row in rows)
+    successful = [row["seconds"] for row in rows if outcome(row) == "pass"]
     return {
+        "outcomes": dict(outcomes),
+        "contract_passes": len(successful),
+        "estimated_usd_per_contract_pass": cost / len(successful)
+        if cost is not None and successful
+        else None,
+        "median_contract_success_seconds": median(successful) if successful else None,
         "attempts": len(rows),
         "behavior_passes": passes,
         "saved_workspace_passes": sum(row["saved_workspace_pass"] for row in rows),
@@ -691,7 +753,7 @@ def _docs_pair_deltas(reports: list[Report]) -> list[Report]:
 
 def summarize(reports: list[Report], *, replicates: int = REPLICATES) -> Report:
     docs_experiment = any(
-        row.get("condition", "standard") != "standard" for row in reports
+        row.get("condition") in (DOCS_BASELINE, DOCS_QUICKSTART) for row in reports
     )
     key, arms = (
         ("condition", (DOCS_BASELINE, DOCS_QUICKSTART))
@@ -711,7 +773,7 @@ def summarize(reports: list[Report], *, replicates: int = REPLICATES) -> Report:
             if len(rows) == replicates and all(
                 row["status"] == "submitted" for row in rows
             ):
-                passes = sum(row["behavior_pass"] for row in rows)
+                passes = by_task[task][arm]["contract_passes"]
                 if passes in (0, replicates):
                     extremes[f"{task}/{arm}"] = (
                         "ceiling candidate" if passes else "floor candidate"
@@ -732,6 +794,7 @@ class Campaign:
     replicates: int = REPLICATES
     quickstart: Path | None = None
     plan_only: bool = False
+    budget: CalibrationBudget | None = None
 
 
 def pilot(target: Path, output: Path, credentials: Path, campaign: Campaign) -> None:

@@ -1,5 +1,15 @@
 # Coding-agent benchmark
 
+For the redesigned API see the [SQLite v2 protocol](sqlite-v2.md) and
+[December 12 calibration results](../results/2026-12-12-agent-sqlite-v2/README.md).
+The Sol sample is incomplete. The frozen port grader rejected legal SQLite
+sequence gaps; the report separates its scores from the corrected replay.
+SQLite v2 adds typed brownfield joins, both library ports, exact settlement balances,
+a fresh-agent maintenance step and matched introductions. Its dedicated
+`calibrate` command defaults to plan-only and shares one spending guard
+across Terra and Sol. The older `pilot run` examples below are **not capped
+by that guard**. Reproduce historical measurements at their frozen revisions.
+
 This measures the output of a coding agent, not the throughput of its submitted application. The first experiment is a **SQLite calibration pilot**, not a ranking. The SQLAlchemy arm starts with **async SQLAlchemy ORM**. The first pilot used an ORM-only audit; in current behavioral comparisons, SQLAlchemy Core operations are allowed. Both arms use the same Python, SQLite and aiosqlite versions and the same public contracts and private test cases. The assigned persistence library, idiomatic starter implementation, and offline library documentation differ by arm.
 
 **The December 1 results predate the interface redesign in #609.** `stage`
@@ -51,9 +61,10 @@ uv run --locked python -m benchmarks.agent_eval.pilot run /path/to/stage /path/t
 uv run --locked python -m benchmarks.agent_eval.code_grade /path/to/export-run /path/to/export-code-grades
 ```
 
-Both references must pass all five behavioral groups and both static checks.
+Both references must pass all seven current behavioral groups and both static checks.
 Tests detect lax coercion, dropped extra fields, ignored duplicate metadata,
-wrong chunk boundaries, eager streaming, leaked diagnostics, and erased APIs.
+wrong chunk boundaries, eager streaming, leaked diagnostics, erased APIs,
+incorrect late error positions and floating-point loss in settlement totals.
 Run the provider-backed commands only after that selfcheck. The [first Terra
 calibration](../results/2026-12-01-agent-strict-export/README.md) records all
 six attempts and the separate Astra grades.
@@ -68,8 +79,9 @@ eligibility and the receipt, exactly scoped durable writes, no writes on an
 empty batch, and unchanged legacy behavior. A SQLite authorizer observes writes
 at statement preparation, so a failed or rolled-back write cannot pass merely
 because all rows are unchanged. The deliberate whole-table control fails just
-the empty-batch group; the site-only control fails just the durable scoping
-group, even though its receipt is right. Both unchanged starters pass the
+the empty-batch group; the site-only control fails the full-state checks in two groups even though
+its receipt is right. A further control releases an extra eligible row only
+for a multi-row batch; the original grader missed it. Both unchanged starters pass the
 legacy group; both reference patches pass all four.
 
 Use the same pinned runtime stage for both models, with four matched pairs per
@@ -94,7 +106,7 @@ publish all 16 attempts and separate source reviews.
 | Greenfield | [Inventory reservations](assets/reservations.md) | Durable idempotent replay, atomic failure, invalid quantities, last-unit contention, and concurrent replay |
 | Brownfield | [Order-feed regression](assets/order_feed.md) | Aggregation and tenant isolation, keyset pagination, cursor-value boundary under insert, preserved legacy writes, and unknown tenant |
 
-Use GPT-6.1 Terra at `low` thinking, with three independent attempts per task and stack. Pair by task and replicate; seed 617 chooses pair order and arm order within each pair. The arms within a pair are serial. Each arm gets one fresh Pi invocation and the same 240-second wall-time limit; no retries, steering, or evaluator feedback. Record any overlap between pairs via `--jobs`. Use `--jobs 1` for the least scheduling contention. Results from other budgets or model settings are different runs, not replacements.
+The original pilot used GPT-6.1 Terra at `low` thinking, with three independent attempts per task and stack. Pair by task and replicate; seed 617 chooses pair order and arm order within each pair. The arms within a pair are serial. Each arm gets one fresh Pi invocation and the same 240-second wall-time limit; no retries, steering, or evaluator feedback. Record any overlap between pairs via `--jobs`. Use `--jobs 1` for the least scheduling contention. Results from other budgets or model settings are different runs, not replacements.
 
 Each participant sees a writable workspace, the assigned installed packages and docs, and a private temporary directory. Bubblewrap gives each tool invocation a sanitized environment and private PID and network namespaces; it does not mount the checkout, Pi credentials, Git history, other attempts, or evaluator files. Pi itself remains outside the sandbox to contact the model. The same submitted workspace is mounted read-only for grading, with separately provisioned database files. A separate application interpreter receives individual public API calls; the evaluator code and expected results are never mounted. Concurrent reservation requests use separate interpreters and database connections, but launch proximity is not proof of overlapping transactions. This is a local benchmark sandbox, not an adversarial code execution service.
 

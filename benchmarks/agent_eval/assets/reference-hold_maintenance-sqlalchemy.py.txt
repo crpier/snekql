@@ -11,6 +11,7 @@ async def expire_holds(db: str, site: str, cutoff: int, limit: int) -> list[int]
             .order_by(Hold.expires_at, Hold.hold_id).limit(limit)
         )
         ids = list(selected)
+        # BEGIN CONTROLS
         if _FAULT == "unscoped_rollback" and not ids:
             # Intentional bypass to prove the observer catches a write even after rollback.
             from contextlib import suppress
@@ -23,4 +24,11 @@ async def expire_holds(db: str, site: str, cutoff: int, limit: int) -> list[int]
                 update(Hold).where(Hold.site == site, Hold.state == "held").values(state="released")
             )
             return ids
+        if _FAULT == "eligible_without_limit" and limit > 1 and ids:
+            await session.execute(
+                update(Hold).where(Hold.site == site, Hold.state == "held", Hold.expires_at <= cutoff)
+                .values(state="released")
+            )
+            return ids
+        # END CONTROLS
         return await release_selected(session, site, ids)

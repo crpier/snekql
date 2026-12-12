@@ -1,0 +1,19 @@
+from typing import TypedDict
+
+from pydantic import Json, StrictStr
+
+
+type HandlingTags = Json[list[StrictStr]]
+
+
+class DispatchInstructions(TypedDict):
+    handling_tags: list[str]
+
+
+class DispatchRow(TypedDict):
+    shipment_id: int
+    instructions: DispatchInstructions | None
+
+
+class InvalidInstructions(ValueError):
+    """The warehouse stored instructions that dispatch cannot use."""

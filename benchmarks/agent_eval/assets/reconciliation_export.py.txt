@@ -8,6 +8,10 @@ async def read_export(db: str, report_id: str, account: str) -> list[Line]:
     raise NotImplementedError
 
 
+async def posted_balance(db: str, report_id: str, account: str) -> str:
+    raise NotImplementedError
+
+
 def stream_export(
     db: str, report_id: str, account: str, batch_size: int
 ) -> AbstractAsyncContextManager[AsyncIterator[list[Line]]]:

@@ -1,0 +1,29 @@
+from sqlalchemy import func, select
+
+
+async def preview_expiration(
+    db: str, site: str, cutoff: int, limit: int,
+) -> dict[str, int | list[int] | None]:
+    scoped = (Hold.site == site,)
+    held = (*scoped, Hold.state == "held")
+    future = scoped if _PREVIEW_FAULT == "next_includes_released" else held
+    due = (*held, Hold.expires_at <= cutoff)
+    async with maintenance(db) as session:
+        count = await session.scalar(select(func.count(Hold.hold_id)).where(*due))
+        next_expiry = await session.scalar(
+            select(func.min(Hold.expires_at)).where(*future, Hold.expires_at > cutoff)
+        )
+        ids = []
+        if limit:
+            query = (
+                select(Hold.hold_id).where(*due)
+                .order_by(Hold.expires_at, Hold.hold_id)
+            )
+            if _PREVIEW_FAULT != "unbounded_preview":
+                query = query.limit(limit)
+            ids = list(await session.scalars(query))[:limit]
+    return {
+        "hold_ids": ids,
+        "due_count": len(ids) if _PREVIEW_FAULT == "preview_count" else count,
+        "next_expiry": next_expiry,
+    }

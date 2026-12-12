@@ -23,6 +23,15 @@ def _bad_row(index: int, account: str) -> InvalidExport:
     return InvalidExport("invalid_row", index)
 
 
+async def posted_balance(db: str, report_id: str, account: str) -> str:
+    lines = await read_export(db, report_id, account)
+    net = sum(line.minor_units for line in lines if line.state == "posted" and line.minor_units is not None)
+    if _FAULT == "float_total":
+        return f"{net / 100:.2f}"
+    major, minor = divmod(abs(net), 100)
+    return f"{'-' if net < 0 else ''}{major}.{minor:02d}"
+
+
 async def _mutant_preload(source: AsyncIterator[list[Line]]) -> AsyncGenerator[list[Line]]:
     ready = []
     failure = None
