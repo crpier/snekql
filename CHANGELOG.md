@@ -288,8 +288,8 @@
 - Query builders reject model instances and structural lookalikes as sources.
   Explicit lifecycle specializations still require runtime rejection despite
   passing ty. Native aliases and CTEs remain supported query roles.
-- Only ty is supported for the class-body interface. See the [migration guide](docs/class-body-migration.md)
-  and [checker assessment](docs/typing-compatibility.md).
+- Only ty is supported for the class-body interface. See the
+  [checker assessment](docs/typing-compatibility.md).
 
 ### Fixed
 

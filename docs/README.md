@@ -59,10 +59,8 @@ does not replace or convert raw-SQL histories; keep deployment targets separate.
 - [MariaDB versions](mariadb-support.md)
 - [Optional JSON fields](optional-json.md)
 
-## Upgrade or evaluate a release
+## Evaluate a release
 
-- [Upgrade to 0.8's class-body models](class-body-migration.md)
-- [Migrate older binary UUID data](binary-uuid-migration.md)
 - [Release checks and adoption checklist](adoption.md)
 - [Compatibility policy](compatibility.md) and [changelog](../CHANGELOG.md)
 - [Tested failures and environments](failure-matrix.md)

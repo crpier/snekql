@@ -63,8 +63,8 @@ by replacing `README.md` in the command above with its filename:
 - Queries/results: `queries.md`, `results.md`, `api-reference.md`.
 - Connections/transactions/shutdown: `transactions.md`, `connection-lifecycle.md`.
 - Raw SQL reads with validation or streaming: `validated-raw-reads.md` (runnable SQLite example).
-- Raw-SQL migrations/upgrades: `migrations.md`, `class-body-migration.md`,
-  `compatibility.md`.
+- Raw-SQL migrations: `migrations.md`.
+- Package upgrades: `compatibility.md`.
 - Experimental recorded packages, original plans, lifetime joins or recovery:
   `recorded-migrations.md`, `recorded-migration-recovery.md`. Identify the existing
   runner family first; do not convert histories or share their deployment targets.

@@ -161,7 +161,7 @@ UUIDText = Annotated[UUID, PlainSerializer(str, return_type=str)]
 ```
 
 For a 16-byte Blob, use a serializer returning `value.bytes` and check the
-byte order against [existing data](binary-uuid-migration.md). A version
+byte order against existing data. A version
 constraint such as Pydantic's `UUID7` validates the UUID; it doesn't choose
 the driver representation or rewrite a factory's output.
 
