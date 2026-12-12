@@ -1446,6 +1446,7 @@ class Attr[
         self.unique: bool = unique
         self._adapters_cache: _ValueAdapters | None = None
         self._is_json_cache: bool | None = None
+        self.record_hint: object | None = None
         self._resolved_logical_type_cache: tuple[object, bool | None] | None = None
         self._temporal_type_cache: (
             tuple[type[UtcDatetime | LocalDatetime | ZonedDatetime] | None] | None

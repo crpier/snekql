@@ -181,6 +181,8 @@ _SQLITE_EXPECTED = _SHARED_EXPECTED | {
     "SQLiteQueryPlan",
     "read",
     "stream",
+    "integer",
+    "text",
     "transaction",
 }
 _MARIADB_EXPECTED = _SHARED_EXPECTED | _MARIADB_ONLY_NAMES

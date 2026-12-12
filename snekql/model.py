@@ -280,15 +280,28 @@ class ModelMeta(type):
     def _bind_row_type(model_class: type[object], backend: BackendFamily) -> None:
         """Require the class-body declaration to name this model's Row state."""
         name = model_class.__name__
-        if any(
+        is_record = any(
             vars(base).get("__snekql_record__") is _MODEL_BASE_MARKER
             for base in model_class.__bases__
-        ):
-            if "__row_type__" in vars(
-                model_class
-            ) or "__row_type__" in annotationlib.get_annotations(
+        )
+        hints = {
+            key: value.record_hint
+            for key, value in vars(model_class).items()
+            if isinstance(value, Attr) and value.record_hint is not None
+        }
+        if hints and not is_record:
+            msg = "constructor-owned column types require Record"
+            raise ModelDeclarationError(msg)
+        if is_record:
+            annotations = annotationlib.get_annotations(
                 model_class, format=annotationlib.Format.STRING
-            ):
+            )
+            if hints.keys() & annotations.keys():
+                msg = "use either a column annotation or a typed constructor, not both"
+                raise ModelDeclarationError(msg)
+            if hints:
+                type.__setattr__(model_class, "__snekql_hints__", hints)
+            if "__row_type__" in vars(model_class) or "__row_type__" in annotations:
                 msg = "Record already describes its own concrete result type"
                 raise ModelDeclarationError(msg)
             return

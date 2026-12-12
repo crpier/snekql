@@ -70,7 +70,18 @@ def prepare(workspace: Path, slot: Slot) -> str:
     stack = "sqlalchemy" if arm == "sqlalchemy" else "snekql"
     trial = pilot.Trial(task, stack, rep)
     prompt = pilot.prepare_trial(workspace.parent, workspace, trial)
-    version = "" if workspace.parents[1].name == "screen" else "v2-"
+    version = {"screen": "", "scope": "v2-"}.get(workspace.parents[1].name, "v3-")
+    if task == pilot.MAINTENANCE and arm == "candidate":
+        app = workspace / "app.py"
+        source = app.read_text()
+        prefix, rest = source.split("class Hold[", 1)
+        suffix = rest[rest.index("async def release_selected") :]
+        prefix = prefix.replace(
+            "from pathlib import Path\nfrom typing import ClassVar\n", ""
+        )
+        app.write_text(
+            prefix + (HERE / "maintenance.py.txt").read_text() + "\n\n" + suffix
+        )
     note = (HERE / f"{version}{arm}.md").read_text()
     if version:
         prompt += (
@@ -128,7 +139,8 @@ def attempt(
     checks, static = [], []
     if status in {"submitted", "timeout"}:
         checks = pilot.evaluate(sandbox, task, folder / "evaluation-data")
-        static = pilot._types(task, sandbox, folder / "evaluation-typing")
+        if task in DEV:
+            static = pilot._types(task, sandbox, folder / "evaluation-typing")
     row = {
         "task": task,
         "replicate": rep,
@@ -144,7 +156,7 @@ def attempt(
         and bool(checks)
         and all(c.passed for c in checks),
         "static_on_time_pass": status == "submitted"
-        and bool(static)
+        and (task == pilot.MAINTENANCE or bool(static))
         and all(c.passed for c in static),
         "activity": asdict(activity),
         "usage": asdict(usage),
@@ -162,13 +174,16 @@ def attempt(
 
 def run() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["screen", "scope"])
+    parser.add_argument("phase", choices=["screen", "scope", "fields"])
     parser.add_argument("--execute", action="store_true")
     args = parser.parse_args()
     model = MODELS["terra"]
     jobs = JOBS
-    slots = schedule(DEV, 2 if args.phase == "screen" else 3)
-    candidate = ROOT / ".git" / ("629-stage" if args.phase == "screen" else "629-scope")
+    tasks = (*DEV, pilot.MAINTENANCE) if args.phase == "fields" else DEV
+    slots = schedule(tasks, 2 if args.phase == "screen" else 3)
+    candidate = (
+        ROOT / ".git" / ("629-stage" if args.phase == "screen" else f"629-{args.phase}")
+    )
     STORE.mkdir(exist_ok=True, mode=0o700)
     with (STORE / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

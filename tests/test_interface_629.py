@@ -18,6 +18,57 @@ class Cost(BaseModel):
     amount: int
 
 
+@test(mark="fast")
+def two_sources_of_column_authority_are_not_accepted() -> None:
+    with assert_raises(db.ModelDeclarationError):
+
+        class Ambiguous(db.Record):
+            name: db.Col[str] = db.text()
+
+
+@test(mark="medium")
+async def constructor_owned_columns_preserve_contracts_and_scoped_writes() -> None:
+    class Entry(db.Record):
+        __tablename__ = "entry"
+        id = db.integer(primary_key=True)
+        name = db.text()
+        labels = db.text(Json[list[int]])
+        active = db.integer(bool)
+
+    assert_eq(db.describe(Entry).columns["labels"].nullable, True)
+    assert_eq(db.describe(Entry).columns["active"].annotation, bool)
+    assert_eq(db.describe(Entry).columns["id"].nullable, False)
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "demo.db"
+        with closing(sqlite3.connect(path)) as conn:
+            conn.executescript(
+                "CREATE TABLE entry(id INTEGER PRIMARY KEY, name TEXT, labels TEXT, active INTEGER); INSERT INTO entry VALUES(1,'first','[3]',1),(2,'next','[4]',0);"
+            )
+        async with db.transaction(path, mode="immediate") as tx:
+            changed = await tx.execute(
+                db.update(Entry)
+                .set(Entry.labels.to([6]))
+                .where(Entry.id.eq(1))
+                .returning(Entry.name)
+            )
+            assert_type(changed, list[str])
+            assert_eq(changed, ["first"])
+        rows = await db.read(path, db.select(Entry).order_by(Entry.id.asc()))
+        assert_type(rows, list[Entry])
+        assert_type(rows[0].id, int)
+        assert_type(rows[0].name, str)
+        assert_type(rows[0].labels, list[int])
+        assert_type(rows[0].active, bool)
+        assert_eq([r.labels for r in rows], [[6], [4]])
+        with assert_raises(db.ResultValidationError):
+            await db.read(path, db.select(Entry), parse="strict")
+        with closing(sqlite3.connect(path)) as conn:
+            assert_eq(
+                conn.execute("SELECT labels FROM entry ORDER BY id").fetchall(),
+                [("[6]",), ("[4]",)],
+            )
+
+
 @test(mark="medium")
 async def one_shot_reads_share_validation_and_withhold_bad_batches() -> None:
     class Entry(db.Record):

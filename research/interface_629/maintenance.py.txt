@@ -1,0 +1,12 @@
+class Hold(sqlite.Record):
+    __tablename__ = "holds"
+    site = sqlite.text(primary_key=True)
+    hold_id = sqlite.integer(primary_key=True)
+    expires_at = sqlite.integer()
+    state = sqlite.text()
+
+
+@asynccontextmanager
+async def maintenance(db: str) -> AsyncIterator[sqlite.Transaction]:
+    async with sqlite.transaction(db, mode="immediate") as tx:
+        yield tx

@@ -97,6 +97,7 @@ lazy from snekql.runtime import Database as _Database
 lazy from snekql.runtime import Transaction as _Transaction
 lazy from snekql.runtime import Unparsed
 lazy from snekql.sqlite._dialect_sql import SQLITE_QUERY_DIALECT
+lazy from snekql.sqlite._fields import integer, text
 lazy from snekql.sqlite._raw import RawStatement, raw
 lazy from snekql.sqlite._schema_ddl import scaffold_sqlite_ddl as scaffold
 lazy from snekql.sqlite._scoped import read, stream, transaction
@@ -265,6 +266,7 @@ __all__ = [
     "exists",
     "insert",
     "insert_many",
+    "integer",
     "is_complete",
     "literal",
     "not_exists",
@@ -276,6 +278,7 @@ __all__ = [
     "scalar",
     "select",
     "stream",
+    "text",
     "transaction",
     "update",
 ]
