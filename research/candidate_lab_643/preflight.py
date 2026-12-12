@@ -361,29 +361,52 @@ def _mariadb_finding(exc: MySQLError) -> Finding:
     )
 
 
+def _mariadb_wire(cursor: aiomysql.Cursor, dispatch: _Statement) -> str | Finding:
+    # This pinned driver's execute uses the same formatting as mogrify.
+    try:
+        wire = cursor.mogrify(dispatch.sql, dispatch.params or None)
+    except TypeError:
+        return Finding(
+            "invalid",
+            "binding",
+            "one value per driver slot",
+            "Correct the format markers and parameter arity.",
+        )
+    except ValueError:
+        return Finding(
+            "unverified",
+            "binding",
+            "the pinned driver's positional format",
+            "Check the placeholder style.",
+        )
+    if not isinstance(wire, str):
+        return Finding(
+            "unverified",
+            "binding",
+            "text from the pinned driver renderer",
+            "Check the fixture driver and dispatch type.",
+        )
+    # PREPARE recognizes server-side '?' slots that COM_QUERY does not.
+    # Do not try to distinguish slots from quoted text or comments.
+    if "?" in wire:
+        return Finding(
+            "unverified",
+            "binding.marker",
+            "rendered text without a possible server bind marker",
+            "Use driver slots for parameters; leave literal question-mark text unverified.",
+        )
+    return wire
+
+
 async def _mariadb_prepare(
     connection: aiomysql.Connection, dispatch: _Statement
 ) -> Finding | None:
     try:
         async with connection.cursor(_QuietCursor) as cursor:
-            # This pinned driver's execute uses the same formatting as mogrify.
+            wire = _mariadb_wire(cursor, dispatch)
+            if isinstance(wire, Finding):
+                return wire
             # PREPARE receives the exact inner SQL as data; never send it to EXECUTE.
-            try:
-                wire = cursor.mogrify(dispatch.sql, dispatch.params or None)
-            except TypeError:
-                return Finding(
-                    "invalid",
-                    "binding",
-                    "one value per driver slot",
-                    "Correct the format markers and parameter arity.",
-                )
-            except ValueError:
-                return Finding(
-                    "unverified",
-                    "binding",
-                    "the pinned driver's positional format",
-                    "Check the placeholder style.",
-                )
             try:
                 await cursor.execute("PREPARE candidate_lab_643_probe FROM %s", (wire,))
             except MySQLError as exc:

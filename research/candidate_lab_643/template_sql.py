@@ -14,7 +14,7 @@ from research.candidate_lab_643.core import (
     Row,
     Write,
 )
-from research.candidate_lab_643.filters import membership
+from research.candidate_lab_643.filters import membership, range_bound
 from research.candidate_lab_643.mapping import (
     NAME,
     ColumnRef,
@@ -30,8 +30,9 @@ _REF = rf"{NAME}\.{NAME}"
 _PROJECT = rf"{_REF} AS {NAME}"
 _PAIR = rf"{_REF} = {_REF}"
 _EQ = rf"{_REF} = \x00"
+_LT = rf"{_REF} < \x00"
 _IN = rf"\({_REF} IN \(\x00\)(?: OR {_REF} IS NULL)?\)"
-_PREDICATE = rf"(?:{_EQ}|{_IN})"
+_PREDICATE = rf"(?:{_EQ}|{_LT}|{_IN})"
 _SELECT = re.compile(
     rf"[ \t\r\n]*SELECT (?P<projection>{_PROJECT}(?:, {_PROJECT})*) FROM (?P<table>{NAME}) (?P<alias>{NAME})"  # noqa: S608 - grammar only
     rf"(?: LEFT JOIN (?P<right>{NAME}) (?P<right_alias>{NAME}) ON (?P<on>{_PAIR}(?: AND {_PAIR})*))?"
@@ -40,7 +41,7 @@ _SELECT = re.compile(
 )
 _PROJECTIONS = re.compile(rf"(?P<column>{_REF}) AS (?P<label>{NAME})")
 _PREDICATES = re.compile(
-    rf"(?P<eq_column>{_REF}) = (?P<eq>\x00)"
+    rf"(?P<binary_column>{_REF})(?: = (?P<eq>\x00)| < (?P<lt>\x00))"
     rf"|\((?P<in_column>{_REF}) IN \((?P<members>\x00)\)(?: OR (?P<null_column>{_REF}) IS NULL)?\)"
 )
 _GUARD = rf"{NAME} = \x00"
@@ -208,7 +209,7 @@ def _lower_where(
     offset = match.start("where")
     cursor = 0
     for term in _PREDICATES.finditer(match["where"] or ""):
-        name = "eq_column" if term["eq_column"] is not None else "in_column"
+        name = "binary_column" if term["binary_column"] is not None else "in_column"
         ref = _reference(term[name])
         span = offset + term.start(name), offset + term.end(name)
         field = mapping.resolve(ref, "WHERE column", joined=joined, span=span)
@@ -221,6 +222,13 @@ def _lower_where(
             )
             if ref.alias == mapping.root.alias:
                 guards.append(ref.name)
+        elif term["lt"] is not None:
+            position = offset + term.start("lt")
+            params.append(
+                range_bound(
+                    field, skeleton.holes[position], span=(span[0], position + 1)
+                )
+            )
         else:
             lowered, values = _membership(dialect, skeleton, term, offset, field.scalar)
             parts.extend((skeleton.source[cursor : offset + term.start()], lowered))

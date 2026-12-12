@@ -1,4 +1,4 @@
-"""Finite list-filter semantics, not an authoring IR."""
+"""Small filter rules shared without an authoring IR."""
 
 from enum import Enum
 from typing import Final, LiteralString, overload
@@ -9,7 +9,7 @@ from research.candidate_lab_643.core import (
     QueryContractError,
     require_integer,
 )
-from research.candidate_lab_643.mapping import Span
+from research.candidate_lab_643.mapping import Field, Span
 
 MAX_MEMBERS: Final = 16
 type Members = tuple[int | None, ...]
@@ -24,6 +24,26 @@ def split_members(values: Members) -> tuple[tuple[int, ...], bool]:
     return tuple(
         require_integer(value, "membership") for value in values if value is not None
     ), None in values
+
+
+def range_bound(field: Field, value: object, *, span: Span | None = None) -> int:
+    if field.scalar != "integer":
+        raise QueryContractError(
+            IssueKind.INVALID,
+            "range",
+            "a declared integer field",
+            "Choose an integer column.",
+            span=span,
+        )
+    if type(value) is not int:
+        raise QueryContractError(
+            IssueKind.INVALID,
+            "range",
+            "a non-null integer bound",
+            "Pass an integer, not NULL, bool, or a coerced value.",
+            span=span,
+        )
+    return value
 
 
 @overload

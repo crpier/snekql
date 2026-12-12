@@ -8,7 +8,7 @@
 
 Revision uses these same three seams: compile a second application from its declarations, check imported typed consumers, and run a real second SQLite workflow. MariaDB lowering for the second mapping is compilation evidence, not execution evidence. No new seam is added.
 
-Checkpoint 3 uses those same seams: compilation/schema covers native preparation, catalog facts, and staleness on pinned fixtures; native transactions check for side effects and exercise the separate runtime result decoder; imported typed consumers check that preflight does not refine structural rows into typed results.
+Checkpoint 3 and its review revision use those same seams: compilation/schema covers native preparation, catalog facts, staleness and range lowering; native transactions check side effects, text dispatch, range semantics and runtime decoding; imported typed consumers check that preflight is not a typed read and that a builder bound cannot be `None`.
 
 ## Application slices
 
@@ -35,10 +35,33 @@ The **specimen catalogue** (`specimens.py`) declares unrelated `specimen` and `c
 
 Both applications supply immutable `Table`, `Field`, `QueryMapping` and `LeftJoin` declarations plus a `ResultContract[T]` (expected labelled scalar/nullability facts and an explicit decoder). The reusable interfaces do not import either application:
 
-- Builder: `select(mapping, **labels).left_join().where_eq(...).where_in(...).order_by(...).compile(dialect, result)` as needed; `update(table, column, value).where_eq(...).compile(dialect)`.
+- Builder: `select(mapping, **labels).left_join().where_eq(...).where_in(...).where_lt(...).order_by(...).compile(dialect, result)` as needed; `update(table, column, value).where_eq(...).compile(dialect)`.
 - Checked templates: `check_select(dialect, mapping, template)` returns a structural statement or `.into(result)`; `check_update(dialect, table, template)` uses the same table policy. The grammar is identical for both applications. It resolves identifiers against declarations, validates the complete ON relationship, and checks each realized predicate and bind position before dispatch.
 
 These are two different authoring implementations. They share declaration/value checks, finite membership lowering, and execution adapters, not query syntax or an AST. For a third mapping, write its declarations, projection/decoder, queries, and fixtures; the reusable modules need no changes as long as those queries fit the subset. The query modules do not supply DDL, infer scope, or infer Python result types from SQL.
+
+### Strict integer bound in reads (checkpoint 3 review)
+
+For example, with a `parcel` table aliased as `p`, an integer `warehouse_id` equality scope, a nullable integer `weight_g`, and a `parcel_id` result contract:
+
+```python
+from research.candidate_lab_643 import builder, template_sql
+
+warehouse, limit = 12, 4
+built = (
+    builder.select(mapping, parcel_id=parcel.col("parcel_id"))
+    .where_eq(parcel.col("warehouse_id"), warehouse)
+    .where_lt(parcel.col("weight_g"), limit)
+    .compile(dialect, result)
+)
+checked = template_sql.check_select(
+    dialect,
+    mapping,
+    t"SELECT p.parcel_id AS parcel_id FROM parcel p WHERE p.warehouse_id = {warehouse} AND p.weight_g < {limit}",
+).into(result)
+```
+
+Both bind `(warehouse, limit)` separately from SQL. Use an exact Python `int` bound, including for a nullable integer column. `None`, `bool`, text and other types are rejected, not coerced or treated as omission. SQL `<` excludes rows at the boundary and rows with `NULL` in the compared column. The predicate is conjoined, never counts toward equality scope, does not narrow projection nullability in the checker, and is not supported in UPDATE. Other range operators remain outside this subset.
 
 ## What the prototypes compare
 
@@ -54,7 +77,7 @@ The adapters share the existing snekql transaction and raw structural-fetch mach
 
 - **Checked against a declaration:** builder output and the accepted template grammar support specific scope, binding, projection type and nullability claims *under the declared mapping*. Checked SQL can be used without a Python result check. Neither `Read` nor `Write` is a proof token or an authorization credential; these are trusted application-side execution inputs. No authoring surface proves the caller is allowed to use a given site ID, that rewritten joins encode application intent, or that a declared key is enforced on a live database.
 - **Invalid for the requested contract:** the typed routes reject an outer-joined reviewer ID as a non-null `visit_id`, even though the same checked SQL can be structurally fetched. The checker rejects a visit join missing the site pairing. Updates reject missing or wrong scope predicates, including an attempt to update specimens by `section` rather than `barcode`. Such failures do not mean the SQL is syntactically invalid. Where the template form is recognized, diagnostics identify the offending projection, key guard or hole and give a repair. Spans are zero-based, half-open offsets into assembled template text with each hole occupying one position; there is no mapping back to Python file/line spans across helpers. Builder diagnostics identify the operation or field, not a Python source span.
-- **Unknown/unsupported:** one explicitly aliased base table, at most one declared `LEFT JOIN` with ordered equality pairs, named column projections, conjoined equality or integer membership predicates, one allowlisted sort direction on a column, and single-column updates with bare-name equality guards. Template text uses uppercase keywords, simple lowercase unquoted names and canonical internal spacing; values go in unformatted holes only. No CTEs, arbitrary expressions, identifier holes, SQL dialect parser, generalized formatting, or native syntax proof. The raw route executes a CTE without implying verification. The checker rejects unrecognized forms and discovers nothing about an untaken branch. Membership is positive only with a 16-numeric-binding limit per list and explicit `IS NULL`; no claim about total driver parameter limits, collations, or SQL coercion.
+- **Unknown/unsupported:** one explicitly aliased base table, at most one declared `LEFT JOIN` with ordered equality pairs, named column projections, conjoined equality, strict integer `<`, or integer membership predicates, one allowlisted sort direction on a column, and single-column updates with bare-name equality guards. Template text uses uppercase keywords, simple lowercase unquoted names and canonical internal spacing; values go in unformatted holes only. No CTEs, arbitrary expressions, identifier holes, SQL dialect parser, generalized formatting, or native syntax proof. The raw route executes a CTE without implying verification. The checker rejects unrecognized forms and discovers nothing about an untaken branch. Membership is positive only with a 16-numeric-binding limit per list and explicit `IS NULL`; no claim about total driver parameter limits, collations, or SQL coercion.
 - **Stale evidence:** the authoring routes do not inspect a live schema. The separate checkpoint 3 probe observes selected catalog facts on pinned fixtures and detects certain changes to those facts, the issuing session, or the dispatch. It does not certify freshness at execution or persist a witness. A declaration, or a matching catalog sample, is not proven history.
 - **Runtime-checked:** all typed fetch routes check actual driver values before returning records. A legacy SQLite `VARCHAR ... NOT NULL` can contain a BLOB in the test fixture: checked SQL without the decoder returns the structural bytes; every typed route rejects them at `result.reviewer` without printing the bytes. Exact row labels are checked on actual rows; a zero-row result does not attest agreement with the Python contract. snekql still checks duplicate labels and structural width. No custom coercion, cardinality operators, streaming or per-row performance claim.
 
@@ -82,22 +105,25 @@ flock /tmp/sq603-maria.lock env PYTHON_CONTEXT_AWARE_WARNINGS=1 \
   uv run --frozen --no-sync snektest tests/experimental/test_candidate_lab_643.py \
   tests/experimental/test_candidate_lab_643_runtime.py \
   tests/experimental/test_candidate_lab_643_second.py \
-  tests/experimental/test_candidate_lab_643_preflight.py
+  tests/experimental/test_candidate_lab_643_preflight.py \
+  tests/experimental/test_candidate_lab_643_range.py
 
 uv run --frozen --no-sync ty check research/candidate_lab_643 \
   tests/experimental/test_candidate_lab_643*.py
 cp research/candidate_lab_643/typing_negative.py.txt "$TMPDIR/candidate_643_negative.py"
-# Expected nonzero: two invalid-return-type and three invalid-argument-type diagnostics.
+# Expected nonzero: two invalid-return-type and four invalid-argument-type diagnostics.
 uv run --frozen --no-sync ty check --output-format concise "$TMPDIR/candidate_643_negative.py"
 uv run --frozen --no-sync ruff check research/candidate_lab_643 tests/experimental/test_candidate_lab_643*.py
 uv run --frozen --no-sync ruff format --check research/candidate_lab_643 tests/experimental/test_candidate_lab_643*.py
 ```
 
-Reference run: CPython 3.15.0, SQLite 3.53.1 via aiosqlite 0.22.1, disposable MariaDB 13.0.2 via aiomysql 0.3.2 and PyMySQL 1.2.0, snektest 0.16.0, ty 0.0.84, Ruff 0.16.9. Checkpoint 2's schema-reuse revision passed 22 snektest cases. Checkpoint 3 passed those plus four native preflight cases; the imported positive consumers passed ty and the negative consumer reported five intended diagnostics (the original four plus rejecting a preparation observation as an executable read). Ruff lint/format and diff checks passed. This is a cross-check on one installed environment, not backend qualification or a benchmark. Remove your private scratch directory after the run; do not attach databases or raw session logs.
+Reference run: CPython 3.15.0, SQLite 3.53.1 via aiosqlite 0.22.1, disposable MariaDB 13.0.2 via aiomysql 0.3.2 and PyMySQL 1.2.0, snektest 0.16.0, ty 0.0.84, Ruff 0.16.9. Checkpoint 2's schema-reuse revision passed 22 snektest cases. Checkpoint 3 passed those plus four native preflight cases; the imported positive consumers passed ty and the negative consumer reported five intended diagnostics (the original four plus rejecting a preparation observation as an executable read). The checkpoint 3 review adds six cases (32 total) and a sixth intended ty diagnostic for a `None` builder bound. Ruff lint/format and diff checks passed. This is a cross-check on one installed environment, not backend qualification or a benchmark. Remove your private scratch directory after the run; do not attach databases or raw session logs.
 
 ## Revision TDD record
 
 At the compilation seam the specimen builder projection, scoped update and membership tests first failed on missing reusable operations. The specimen template SELECT and UPDATE tests first failed because the visit-only interfaces could not accept a mapping; the same tests passed after generalizing the grammar and applying the declared scope rules. At the transaction seam the specimen workflow first failed on missing application calls, then passed with calls to the same builder/checker and real SQLite. The queue's earlier compilation/driver controls were ported to the reusable interfaces, and the partial composite join is a regression control. The imported type assertions cover both records without claiming SQL-aware ty checks.
+
+In the checkpoint 3 review, the same native transaction/compilation test first reached the old probe's false `Prepared` result for bare `?` after confirming the direct-read error and server PREPARE success. The SQLite parcel transaction test first failed at the missing builder operation. After the narrow reusable extension, the SQLite and MariaDB parcel workflows both returned only the below-bound row at one warehouse, and changing the bound excluded that row too. Compilation controls check the exact markers, ordering across nullable membership, rejection of wrong bounds and field kinds, and refusal to count a range as scope.
 
 ## Future cold-guess study (not conducted or authorized here)
 

@@ -11,7 +11,13 @@ from research.candidate_lab_643.core import (
     Read,
     Write,
 )
-from research.candidate_lab_643.filters import Members, Sort, membership, split_members
+from research.candidate_lab_643.filters import (
+    Members,
+    Sort,
+    membership,
+    range_bound,
+    split_members,
+)
 from research.candidate_lab_643.mapping import (
     ColumnRef,
     Output,
@@ -29,6 +35,7 @@ class Select:
     equalities: tuple[tuple[ColumnRef, Binding], ...] = ()
     memberships: tuple[tuple[ColumnRef, Members], ...] = ()
     order: tuple[ColumnRef, Sort] | None = None
+    upper_bounds: tuple[tuple[ColumnRef, int], ...] = ()
 
     def left_join(self) -> Self:
         self.mapping.require_join()
@@ -39,6 +46,9 @@ class Select:
 
     def where_in(self, column: ColumnRef, values: Members) -> Self:
         return replace(self, memberships=(*self.memberships, (column, values)))
+
+    def where_lt(self, column: ColumnRef, bound: int) -> Self:
+        return replace(self, upper_bounds=(*self.upper_bounds, (column, bound)))
 
     def order_by(self, column: ColumnRef, sort: Sort) -> Self:
         if not isinstance(sort, Sort):
@@ -88,6 +98,10 @@ class Select:
                 membership(dialect, column.sql, values, include_null=include_null)
             )
             params.extend(values)
+        for column, bound in self.upper_bounds:
+            field = self.mapping.resolve(column, "range", joined=self.joined)
+            params.append(range_bound(field, bound))
+            conditions.append(f"{column.sql} < {dialect.marker}")
         return (" WHERE " + " AND ".join(conditions) if conditions else ""), tuple(
             params
         )

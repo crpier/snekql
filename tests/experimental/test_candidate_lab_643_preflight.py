@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import aiomysql
 from snektest import assert_eq, assert_raises, test
 
 from research.candidate_lab_643 import explicit_sql, preflight, template_sql, visits
@@ -289,6 +290,72 @@ async def native_sqlite_prepares_aggregate_report_outside_the_template_grammar()
                         (caught.exception.kind, caught.exception.location),
                         ("runtime", "result.priority_sum"),
                     )
+
+
+@test(mark="slow")
+async def mariadb_does_not_confuse_server_placeholders_with_text_dispatch() -> None:
+    dialect = Dialect.MARIADB
+    bare = raw_read(dialect, "SELECT ? AS value", (), lambda row: row)
+    secret = "private'? value"
+    mixed_secret = "private mixed value"
+    mixed = raw_read(
+        dialect, "SELECT ? AS value, %s AS other", (mixed_secret,), lambda row: row
+    )
+    bound = raw_read(dialect, "SELECT %s AS value", (secret,), lambda row: row)
+    literal = raw_read(
+        dialect, "SELECT 'is this a slot?' AS value", (), lambda row: row
+    )
+    with TemporaryDirectory(prefix="probe-643-") as temporary:
+        async with (
+            temporary_mariadb_server(
+                runtime_base_directory=Path(temporary), transports={"unix_socket"}
+            ) as server,
+            await mariadb.Database.initialize(server.config(pool_size=1)) as db,
+        ):
+            # Native compilation control only: PREPARE treats the fixed SQL as
+            # a server-side bind template. Do not execute the prepared statement.
+            assert server.socket_path is not None
+            async with (
+                aiomysql.connect(
+                    unix_socket=str(server.socket_path),
+                    user=server.user,
+                    password=server.password,
+                    db=server.database,
+                    charset="utf8mb4",
+                    autocommit=True,
+                ) as connection,
+                connection.cursor() as cursor,
+            ):
+                await cursor.execute("PREPARE marker_control FROM %s", (bare.sql,))
+                await cursor.execute("DEALLOCATE PREPARE marker_control")
+
+            # Separate ordinary transactions execute only these benign test constants.
+            for query in (bare, mixed):
+                with assert_raises(mariadb.ExecutionError) as caught:
+                    async with db.transaction() as tx:
+                        await fetch_mariadb(tx, query)
+                assert caught.exception.failure is not None
+                assert_eq(caught.exception.failure.code, 1064)
+            async with db.transaction() as tx:
+                assert_eq(await fetch_mariadb(tx, bound), [{"value": secret}])
+                assert_eq(
+                    await fetch_mariadb(tx, literal), [{"value": "is this a slot?"}]
+                )
+
+            async with preflight.mariadb_fixture_probe(server, ()) as probe:
+                for query in (bare, mixed, bound, literal):
+                    refused = await probe.check(query)
+                    assert isinstance(refused, preflight.Finding), refused
+                    assert_eq(
+                        (refused.kind, refused.location),
+                        ("unverified", "binding.marker"),
+                    )
+                    assert refused.native_code is None
+                    for description in (repr(refused), str(refused)):
+                        assert all(
+                            text not in description
+                            for text in (secret, mixed_secret, query.sql)
+                        )
 
 
 @test(mark="slow")
