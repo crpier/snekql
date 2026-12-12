@@ -1,0 +1,53 @@
+"""Additional offline falsification after selection, never shown to participants."""
+
+from collections.abc import Callable
+from typing import Annotated
+
+from pydantic import AfterValidator
+from snekql import sqlite as q
+
+calls: list[str] = []
+
+
+def factory() -> int:
+    calls.append("factory")
+    return 17
+
+
+def increment(n: int) -> int:
+    calls.append("validator")
+    return n + 1
+
+
+class Sample(q.Table):
+    id: q.GenCol[int] = q.Integer(primary_key=True, default=q.PENDING_GENERATION)
+    code: q.GenCol[int] = q.Integer(server_default=2)
+    amount: q.Col[Annotated[int, AfterValidator(increment)]] = q.Integer(
+        default_factory=factory, server_default=1
+    )
+
+
+def construct[T](f: Callable[[], T]) -> T:
+    return f()
+
+
+class Generated(q.Table):
+    id: q.GenCol[int] = q.Integer(primary_key=True, default=q.PENDING_GENERATION)
+
+
+fields = q.describe(Sample).columns
+assert fields["code"].required and not fields["amount"].required
+assert fields["amount"].server_default == 1
+assert not calls
+stmt = Sample.insert(code=3)
+assert calls == ["factory", "validator"]
+assert stmt.compile().params == stmt.returning().compile().params == (3, 18)
+assert calls == ["factory", "validator"]
+assert Sample.insert(code=3, amount=42).compile().params == (3, 43)
+assert calls == ["factory", "validator", "validator"]
+try:
+    construct(Generated)
+except q.ModelValidationError:
+    pass
+else:
+    raise AssertionError("erasing the constructor exposed an incomplete row")

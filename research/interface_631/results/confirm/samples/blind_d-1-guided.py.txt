@@ -1,0 +1,79 @@
+"""Public interface for the exhibition caption component."""
+
+from pathlib import Path
+from typing import ClassVar, TypedDict
+
+from snekql import sqlite as q
+
+
+class CaptionWriteFailed(Exception):
+    """SQLite did not accept the sheet and its captions."""
+
+
+class CaptionLine(TypedDict):
+    ordinal: int
+    text: str
+
+
+class CaptionPage(TypedDict):
+    sheet_id: int
+    title: str
+    lines: list[CaptionLine]
+    next_after: int | None
+
+
+class Sheet[S = q.Pending](q.Model[S]):
+    __tablename__ = "caption_sheets"
+    __row_type__: ClassVar[q.ReadType[Sheet[q.Row]]]
+    sheet_id: q.GenCol[int] = q.Integer(primary_key=True, auto_increment=True, default=q.PENDING_GENERATION)
+    title: q.Col[str] = q.Text()
+
+
+class Line[S = q.Pending](q.Model[S]):
+    __tablename__ = "caption_lines"
+    __row_type__: ClassVar[q.ReadType[Line[q.Row]]]
+    sheet_id: q.Col[int] = q.Integer()
+    ordinal: q.Col[int] = q.Integer()
+    text: q.Col[str] = q.Text()
+
+
+async def create_sheet(db: str, title: str, captions: list[str]) -> int:
+    if not 1 <= len(captions) <= 40:
+        raise ValueError("a sheet must have 1–40 captions")
+    try:
+        async with await q.Database.initialize(database=Path(db)) as database:
+            async with database.transaction(mode="immediate") as tx:
+                sheet = await tx.execute(q.insert(Sheet(title=title)).returning())
+                for ordinal, text in enumerate(captions, 1):
+                    await tx.execute(q.insert(Line(sheet_id=sheet.sheet_id, ordinal=ordinal, text=text)))
+                sheet_id = sheet.sheet_id
+        return sheet_id
+    except q.ExecutionError as exc:
+        raise CaptionWriteFailed("could not create caption sheet") from exc
+
+
+async def read_caption_page(
+    db: str, sheet_id: int, after: int, limit: int
+) -> CaptionPage | None:
+    if after < 0 or not 1 <= limit <= 50:
+        raise ValueError("invalid cursor or page limit")
+    async with await q.Database.initialize(database=Path(db)) as database:
+        async with database.transaction() as tx:
+            sheet = await tx.fetch_one_or_none(
+                q.select(Sheet).where(Sheet.sheet_id.eq(sheet_id))
+            )
+            if sheet is None:
+                return None
+            rows = await tx.fetch_all(
+                q.select(Line).where(Line.sheet_id.eq(sheet_id), Line.ordinal.gt(after))
+                .order_by(Line.ordinal.asc()).limit(limit + 1)
+            )
+            lines: list[CaptionLine] = [
+                {"ordinal": row.ordinal, "text": row.text} for row in rows[:limit]
+            ]
+            return {
+                "sheet_id": sheet.sheet_id,
+                "title": sheet.title,
+                "lines": lines,
+                "next_after": lines[-1]["ordinal"] if len(rows) > limit else None,
+            }

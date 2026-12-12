@@ -1,0 +1,97 @@
+"""Public interface for the exhibition caption component."""
+
+from typing import TypedDict
+
+import sqlalchemy as q
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class CaptionWriteFailed(Exception):
+    """SQLite did not accept the sheet and its captions."""
+
+
+class CaptionLine(TypedDict):
+    ordinal: int
+    text: str
+
+
+class CaptionPage(TypedDict):
+    sheet_id: int
+    title: str
+    lines: list[CaptionLine]
+    next_after: int | None
+
+
+class _Base(DeclarativeBase):
+    pass
+
+
+class _Sheet(_Base):
+    __tablename__ = "caption_sheets"
+
+    sheet_id: Mapped[int] = mapped_column(q.Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(q.Text)
+
+
+class _Line(_Base):
+    __tablename__ = "caption_lines"
+
+    sheet_id: Mapped[int] = mapped_column(q.Integer, primary_key=True)
+    ordinal: Mapped[int] = mapped_column(q.Integer, primary_key=True)
+    text: Mapped[str] = mapped_column(q.Text)
+
+
+async def create_sheet(db: str, title: str, captions: list[str]) -> int:
+    if not 1 <= len(captions) <= 40:
+        raise ValueError("a sheet must have 1–40 captions")
+    engine = create_async_engine(q.URL.create("sqlite+aiosqlite", database=db), connect_args={"autocommit": False})
+    try:
+        try:
+            async with engine.begin() as tx:
+                sheet_id = (await tx.execute(
+                    q.insert(_Sheet).values(title=title).returning(_Sheet.sheet_id)
+                )).scalar_one()
+                await tx.execute(
+                    q.insert(_Line),
+                    [dict(sheet_id=sheet_id, ordinal=i, text=text)
+                     for i, text in enumerate(captions, 1)],
+                )
+            return sheet_id
+        except SQLAlchemyError as exc:
+            raise CaptionWriteFailed("could not create caption sheet") from exc
+    finally:
+        await engine.dispose()
+
+
+async def read_caption_page(
+    db: str, sheet_id: int, after: int, limit: int
+) -> CaptionPage | None:
+    if after < 0 or not 1 <= limit <= 50:
+        raise ValueError("invalid cursor or page limit")
+    engine = create_async_engine(q.URL.create("sqlite+aiosqlite", database=db), connect_args={"autocommit": False})
+    try:
+        async with engine.begin() as tx:
+            title = (await tx.execute(
+                q.select(_Sheet.title).where(_Sheet.sheet_id == sheet_id)
+            )).scalar_one_or_none()
+            if title is None:
+                return None
+            rows = (await tx.execute(
+                q.select(_Line.ordinal, _Line.text)
+                .where(_Line.sheet_id == sheet_id, _Line.ordinal > after)
+                .order_by(_Line.ordinal)
+                .limit(limit + 1)
+            )).all()
+            lines: list[CaptionLine] = [
+                {"ordinal": row.ordinal, "text": row.text} for row in rows[:limit]
+            ]
+            return {
+                "sheet_id": sheet_id,
+                "title": title,
+                "lines": lines,
+                "next_after": lines[-1]["ordinal"] if len(rows) > limit else None,
+            }
+    finally:
+        await engine.dispose()

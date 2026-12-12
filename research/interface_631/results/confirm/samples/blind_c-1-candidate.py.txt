@@ -1,0 +1,72 @@
+"""Public interface for the nursery reporting component."""
+
+from typing import TypedDict
+from pathlib import Path
+
+from snekql import sqlite as q
+from snekql.sqlite.grouped import grouped
+
+
+class LotScore(TypedDict):
+    code: str
+    trials: int
+    sprouted: int
+    failed: int
+
+
+class SeedLot(q.Table):
+    __tablename__ = "seed_lots"
+    lot_id: q.Col[int] = q.Integer(primary_key=True)
+    nursery: q.Col[str] = q.Text()
+    code: q.Col[str] = q.Text()
+
+
+class Trial(q.Table):
+    __tablename__ = "germination_trials"
+    trial_id: q.Col[int] = q.Integer(primary_key=True)
+    lot_id: q.Col[int] = q.Integer()
+    day: q.Col[int] = q.Integer()
+    usable: q.Col[int] = q.Integer()
+    sprouted: q.Col[int] = q.Integer()
+    failed: q.Col[int] = q.Integer()
+
+
+class Counts: pass
+class Sprouted: pass
+class Failed: pass
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    if start_day >= stop_day or min_trials < 1 or not 1 <= limit <= 50:
+        raise ValueError("invalid reporting bounds")
+
+    eligible = Trial.usable.eq(1) & Trial.day.gte(start_day) & Trial.day.lt(stop_day)
+    counts = grouped(Trial, by=Trial.lot_id, value=Trial.trial_id.count(),
+                     where=eligible, role=Counts, name="counts")
+    sprouts = grouped(Trial, by=Trial.lot_id, value=Trial.sprouted.sum(),
+                      where=eligible, role=Sprouted, name="sprouts")
+    failures = grouped(Trial, by=Trial.lot_id, value=Trial.failed.sum(),
+                       where=eligible, role=Failed, name="failures")
+    query = (q.select(SeedLot.code, counts.value, sprouts.value, failures.value)
+             .join(counts, on=SeedLot.lot_id.eq_col(counts.key))
+             .join(sprouts, on=SeedLot.lot_id.eq_col(sprouts.key))
+             .join(failures, on=SeedLot.lot_id.eq_col(failures.key))
+             .where(SeedLot.nursery.eq(nursery), counts.value.gte(min_trials),
+                    sprouts.value.gt_col(failures.value))
+             .order_by(sprouts.value.desc(), failures.value.asc(), SeedLot.code.asc())
+             .limit(limit))
+    async with await q.Database.initialize(database=Path(db)) as database:
+        async with database.transaction() as tx:
+            rows = await tx.fetch_all(query)
+    result: list[LotScore] = []
+    for code, trials, sprouted, failed in rows:
+        if sprouted is not None and failed is not None:
+            result.append(LotScore(code=code, trials=trials, sprouted=sprouted, failed=failed))
+    return result

@@ -1,0 +1,83 @@
+"""Public interface for the nursery reporting component."""
+
+from pathlib import Path
+from typing import TypedDict
+from urllib.parse import quote
+
+import sqlalchemy as q
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class LotScore(TypedDict):
+    code: str
+    trials: int
+    sprouted: int
+    failed: int
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class SeedLot(Base):
+    __tablename__ = "seed_lots"
+    lot_id: Mapped[int] = mapped_column(primary_key=True)
+    nursery: Mapped[str]
+    code: Mapped[str]
+
+
+class GerminationTrial(Base):
+    __tablename__ = "germination_trials"
+    trial_id: Mapped[int] = mapped_column(primary_key=True)
+    lot_id: Mapped[int]
+    day: Mapped[int]
+    usable: Mapped[int]
+    sprouted: Mapped[int]
+    failed: Mapped[int]
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    if start_day >= stop_day or min_trials < 1 or not 1 <= limit <= 50:
+        raise ValueError("Invalid day range, minimum trial count, or limit")
+
+    trials = q.func.count(GerminationTrial.trial_id)
+    sprouted = q.func.sum(GerminationTrial.sprouted)
+    failed = q.func.sum(GerminationTrial.failed)
+    statement = (
+        q.select(SeedLot.code, trials, sprouted, failed)
+        .join(GerminationTrial, GerminationTrial.lot_id == SeedLot.lot_id)
+        .where(
+            SeedLot.nursery.collate("BINARY") == nursery,
+            GerminationTrial.usable == 1,
+            GerminationTrial.day >= start_day,
+            GerminationTrial.day < stop_day,
+        )
+        .group_by(SeedLot.lot_id, SeedLot.code)
+        .having(trials >= min_trials, sprouted > failed)
+        .order_by(sprouted.desc(), failed.asc(), SeedLot.code.collate("BINARY").asc())
+        .limit(limit)
+    )
+    # SQLite's read-only URI mode prevents creating a missing database file.
+    filename = quote(str(Path(db).absolute()), safe="/")
+    url = q.URL.create(
+        "sqlite+aiosqlite", database=f"file:{filename}",
+        query={"mode": "ro", "uri": "true"},
+    )
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+            rows = (await conn.execute(statement)).all()
+            return [
+                LotScore(code=code, trials=count, sprouted=grown, failed=lost)
+                for code, count, grown, lost in rows
+            ]
+    finally:
+        await engine.dispose()

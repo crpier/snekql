@@ -1,0 +1,69 @@
+"""Public interface for the nursery reporting component."""
+
+from pathlib import Path
+from typing import ClassVar, TypedDict
+
+from snekql import sqlite as q
+
+
+class LotScore(TypedDict):
+    code: str
+    trials: int
+    sprouted: int
+    failed: int
+
+
+class SeedLot[S = q.Pending](q.Model[S]):
+    __row_type__: ClassVar[q.ReadType[SeedLot[q.Row]]]
+    __tablename__ = 'seed_lots'
+    lot_id: q.Col[int] = q.Integer(primary_key=True)
+    nursery: q.Col[str] = q.Text()
+    code: q.Col[str] = q.Text()
+
+
+class Trial[S = q.Pending](q.Model[S]):
+    __row_type__: ClassVar[q.ReadType[Trial[q.Row]]]
+    __tablename__ = 'germination_trials'
+    trial_id: q.Col[int] = q.Integer(primary_key=True)
+    lot_id: q.Col[int] = q.Integer()
+    day: q.Col[int] = q.Integer()
+    usable: q.Col[int] = q.Integer()
+    sprouted: q.Col[int] = q.Integer()
+    failed: q.Col[int] = q.Integer()
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    if start_day >= stop_day or min_trials < 1 or not 1 <= limit <= 50:
+        raise ValueError('invalid report bounds')
+
+    count = Trial.trial_id.count()
+    sprouted = Trial.sprouted.sum()
+    failed = Trial.failed.sum()
+    query = (
+        q.select(SeedLot.code, count, sprouted, failed)
+        .join(Trial, on=SeedLot.lot_id.eq_col(Trial.lot_id))
+        .where(SeedLot.nursery.eq(nursery), Trial.usable.eq(1),
+               Trial.day.gte(start_day), Trial.day.lt(stop_day))
+        .group_by(SeedLot.lot_id, SeedLot.code)
+        .having(count.gte(min_trials), sprouted.gt_col(failed))
+        .order_by(sprouted.desc(), failed.asc(), SeedLot.code.asc())
+        .limit(limit)
+    )
+    async with await q.Database.initialize(database=Path(db)) as database:
+        async with database.transaction() as tx:
+            rows = await tx.fetch_all(query)
+    result: list[LotScore] = []
+    for code, trials, sprout_total, failed_total in rows:
+        # Each group contains at least one trial, and both inputs are NOT NULL.
+        if sprout_total is None or failed_total is None:
+            raise ValueError('unexpected NULL aggregate')
+        result.append({'code': code, 'trials': trials,
+                       'sprouted': sprout_total, 'failed': failed_total})
+    return result

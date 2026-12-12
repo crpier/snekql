@@ -1,0 +1,121 @@
+{
+  "blind_c-1-candidate": {
+    "journal": {
+      "after": "wal",
+      "before": "delete",
+      "returned": true
+    },
+    "rank_lots": {
+      "dispatches": 16,
+      "group_by": 1,
+      "returned": true,
+      "rows": 10,
+      "ticks": 341
+    }
+  },
+  "blind_c-1-current": {
+    "journal": {
+      "after": "wal",
+      "before": "delete",
+      "returned": true
+    },
+    "rank_lots": {
+      "dispatches": 16,
+      "group_by": 1,
+      "returned": true,
+      "rows": 10,
+      "ticks": 340
+    }
+  },
+  "blind_c-1-guided": {
+    "journal": {
+      "after": "wal",
+      "before": "delete",
+      "returned": true
+    },
+    "rank_lots": {
+      "dispatches": 16,
+      "group_by": 1,
+      "returned": true,
+      "rows": 10,
+      "ticks": 337
+    }
+  },
+  "blind_c-1-sqlalchemy": {
+    "journal": {
+      "after": "delete",
+      "before": "delete",
+      "returned": true
+    },
+    "rank_lots": {
+      "dispatches": 2,
+      "group_by": 1,
+      "returned": true,
+      "rows": 4,
+      "ticks": 337
+    }
+  },
+  "blind_d-1-candidate": {
+    "create_sheet": {
+      "dispatches": 16,
+      "group_by": 0,
+      "returned": true,
+      "rows": 10,
+      "ticks": 0
+    },
+    "journal": {
+      "after": "wal",
+      "before": "delete",
+      "returned": true
+    },
+    "read_caption_page": {
+      "dispatches": 17,
+      "group_by": 0,
+      "returned": true,
+      "rows": 12,
+      "ticks": 0
+    }
+  },
+  "blind_d-1-guided": {
+    "create_sheet": {
+      "dispatches": 14,
+      "group_by": 0,
+      "returned": true,
+      "rows": 10,
+      "ticks": 0
+    },
+    "journal": {
+      "after": "wal",
+      "before": "delete",
+      "returned": true
+    },
+    "read_caption_page": {
+      "dispatches": 17,
+      "group_by": 0,
+      "returned": true,
+      "rows": 12,
+      "ticks": 0
+    }
+  },
+  "blind_d-1-sqlalchemy": {
+    "create_sheet": {
+      "dispatches": 3,
+      "group_by": 0,
+      "returned": true,
+      "rows": 5,
+      "ticks": 0
+    },
+    "journal": {
+      "after": "delete",
+      "before": "delete",
+      "returned": true
+    },
+    "read_caption_page": {
+      "dispatches": 3,
+      "group_by": 0,
+      "returned": true,
+      "rows": 6,
+      "ticks": 0
+    }
+  }
+}

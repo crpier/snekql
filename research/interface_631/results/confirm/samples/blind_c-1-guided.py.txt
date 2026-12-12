@@ -1,0 +1,84 @@
+"""Public interface for the nursery reporting component."""
+
+from pathlib import Path
+from typing import ClassVar, TypedDict
+
+from pydantic import BaseModel
+from snekql import sqlite as q
+
+
+class LotScore(TypedDict):
+    code: str
+    trials: int
+    sprouted: int
+    failed: int
+
+
+class Lot[S = q.Pending](q.Model[S]):
+    __tablename__ = "seed_lots"
+    __row_type__: ClassVar[q.ReadType[Lot[q.Row]]]
+    lot_id: q.Col[int] = q.Integer(primary_key=True)
+    nursery: q.Col[str] = q.Text()
+    code: q.Col[str] = q.Text()
+
+
+class Trial[S = q.Pending](q.Model[S]):
+    __tablename__ = "germination_trials"
+    __row_type__: ClassVar[q.ReadType[Trial[q.Row]]]
+    trial_id: q.Col[int] = q.Integer(primary_key=True)
+    lot_id: q.Col[int] = q.Integer()
+    day: q.Col[int] = q.Integer()
+    usable: q.Col[int] = q.Integer()
+    sprouted: q.Col[int] = q.Integer()
+    failed: q.Col[int] = q.Integer()
+
+
+class Totals(BaseModel):
+    code: str
+    trials: int
+    sprouted: int | None
+    failed: int | None
+
+
+class Grouped:
+    pass
+
+
+async def rank_lots(
+    db: str,
+    nursery: str,
+    start_day: int,
+    stop_day: int,
+    min_trials: int,
+    limit: int,
+) -> list[LotScore]:
+    if start_day >= stop_day or min_trials < 1 or not 1 <= limit <= 50:
+        raise ValueError("Invalid reporting range, trial minimum, or limit")
+
+    code = Lot.code.label("code")
+    trials = Trial.trial_id.count().label("trials")
+    sprouted = Trial.sprouted.sum().label("sprouted")
+    failed = Trial.failed.sum().label("failed")
+    grouped = (q.select(Lot)
+        .join(Trial, on=Lot.lot_id.eq_col(Trial.lot_id))
+        .where(Lot.nursery.eq(nursery), Trial.usable.eq(1),
+               Trial.day.gte(start_day), Trial.day.lt(stop_day))
+        .project(Totals, code=code, trials=trials, sprouted=sprouted, failed=failed)
+        .group_by(Lot.lot_id, Lot.code)
+        .cte(Grouped, name="lot_totals"))
+    query = (q.select(grouped)
+        .where(grouped.column(trials).gte(min_trials),
+               grouped.column(sprouted).gt_col(grouped.column(failed)))
+        .order_by(grouped.column(sprouted).desc(), grouped.column(failed).asc(),
+                  grouped.column(code).asc())
+        .limit(limit))
+    async with await q.Database.initialize(database=Path(db)) as database:
+        async with database.transaction() as tx:
+            rows = await tx.fetch_all(query)
+    result: list[LotScore] = []
+    for row in rows:
+        if row.sprouted is None or row.failed is None:
+            raise ValueError("Unexpected null aggregate")
+        result.append(LotScore(code=row.code, trials=row.trials,
+                               sprouted=row.sprouted, failed=row.failed))
+    return result
