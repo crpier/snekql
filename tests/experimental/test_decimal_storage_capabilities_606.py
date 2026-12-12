@@ -1,13 +1,16 @@
-"""Research-only consumer acceptance at the two confirmed public seams (#606)."""
+"""Replay the #606 controls on the real declarations and runtime guards (#603)."""
 
 import json
-import re
 import subprocess
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TypedDict, cast
+from typing import Annotated, ClassVar, TypedDict, cast
 
-from snektest import assert_eq, test
+from pydantic import BaseModel, PlainSerializer
+from snektest import Param, assert_eq, assert_raises, test
+
+from snekql import mariadb, sqlite
 
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / "research" / "decimal_capabilities_606"
@@ -31,24 +34,10 @@ class _Diagnostic(TypedDict):
     location: _Location
 
 
-def _check(source: str, *, overlay: bool = False) -> list[_Diagnostic]:
+def _check(source: str) -> list[_Diagnostic]:
     with TemporaryDirectory(prefix="snekql606-") as directory:
         work = Path(directory)
         (work / "consumer.py").write_text(source)
-        if overlay:
-            # The builder copies real package sources, never imports the overlay.
-            subprocess.run(
-                [
-                    str(ROOT / ".venv/bin/python"),
-                    str(EVIDENCE / "make_overlay.py"),
-                    str(work),
-                    "--derived",
-                ],
-                cwd=ROOT,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
         result = subprocess.run(
             [
                 str(ROOT / ".venv/bin/ty"),
@@ -60,7 +49,7 @@ def _check(source: str, *, overlay: bool = False) -> list[_Diagnostic]:
                 "--python-version",
                 "3.15",
                 "--extra-search-path",
-                str(work if overlay else ROOT),
+                str(ROOT),
                 "--error",
                 "all",
                 "--ignore",
@@ -79,86 +68,119 @@ def _check(source: str, *, overlay: bool = False) -> list[_Diagnostic]:
         return cast("list[_Diagnostic]", json.loads(result.stdout))
 
 
-def _expected(source: str) -> list[tuple[int, str]]:
-    return [
-        (i, match[1])
-        for i, line in enumerate(source.splitlines(), 1)
-        if (match := re.search(r"# error: ([a-z-]+)", line))
-    ]
-
-
-def _observed(diagnostics: list[_Diagnostic]) -> list[tuple[int, str]]:
-    return [
-        (d["location"]["positions"]["begin"]["line"], d["check_name"])
-        for d in diagnostics
-    ]
-
-
-@test(mark="slow")
-def forbidden_operations_and_wrong_values_are_rejected() -> None:
-    source = (EVIDENCE / "negative.py.txt").read_text()
-    assert_eq(_observed(_check(source, overlay=True)), _expected(source))
-
-
-@test(mark="slow")
-def known_bypasses_and_regressions_remain_explicit() -> None:
-    source = (EVIDENCE / "known_holes.py.txt").read_text()
-    assert_eq(_observed(_check(source, overlay=True)), _expected(source))
-
-
-@test(mark="slow")
-def baseline_accepts_all_44_forbidden_storage_operations() -> None:
-    source = (EVIDENCE / "negative.py.txt").read_text()
-    source = source.replace(', Literal["numeric"]', "").replace(', Literal["text"]', "")
-    expected = [
-        (i, "invalid-argument-type")
-        for i, line in enumerate(source.splitlines(), 1)
-        if 'eq("not a decimal")' in line
-    ]
-    assert_eq(_observed(_check(source)), expected)
-
-
-@test(mark="slow")
-def baseline_distinguishes_missing_arithmetic_from_aggregate_regression() -> None:
-    source = (EVIDENCE / "known_holes.py.txt").read_text()
-    source = source.replace(', Literal["numeric"]', "").replace(', Literal["text"]', "")
-    expected = [
-        (i, "no-matching-overload")
-        for i, line in enumerate(source.splitlines(), 1)
-        if '.add(Decimal("1"))' in line
-    ]
-    assert_eq(_observed(_check(source)), expected)
-
-
-@test(mark="slow")
-def current_annotations_erase_storage_information() -> None:
-    source = (EVIDENCE / "baseline.py.txt").read_text()
-    assert_eq(_check(source), [])
-
-
-@test(mark="slow")
-def valid_operations_and_exact_result_types_survive() -> None:
-    source = (EVIDENCE / "positive.py.txt").read_text()
-    assert_eq(_check(source, overlay=True), [])
-
-
-@test(mark="slow")
-def storage_restrictions_survive_a_cte() -> None:
-    source = (EVIDENCE / "derived.py.txt").read_text()
-    assert_eq(_observed(_check(source, overlay=True)), _expected(source))
-
-
-@test(mark="slow")
-def canonical_text_rejects_ordering() -> None:
-    source = (EVIDENCE / "direct.py.txt").read_text()
-    diagnostics = _check(source, overlay=True)
-    expected_line = next(
-        i for i, line in enumerate(source.splitlines(), 1) if "# reject-order" in line
+def _consumer(case: str) -> str:
+    """Keep the original overlay fixtures intact; only adapt their declarations."""
+    source = (EVIDENCE / f"{case}.py.txt").read_text()
+    return (
+        source.replace(', Literal["numeric"]', "")
+        .replace(', Literal["text"]', "")
+        .replace("mariadb.CanonicalDecimal", "DecimalText")
+        .replace("sqlite.CanonicalDecimal", "DecimalText")
+        .replace(
+            "if TYPE_CHECKING:",
+            """from typing import Annotated
+from pydantic import PlainSerializer
+DecimalText = Annotated[Decimal, PlainSerializer(str, return_type=str)]
+if TYPE_CHECKING:""",
+        )
     )
-    assert_eq(
-        [
-            (d["location"]["positions"]["begin"]["line"], d["check_name"])
-            for d in diagnostics
-        ],
-        [(expected_line, "invalid-argument-type")],
+
+
+@test(
+    [
+        Param(name, name=name)
+        for name in (
+            "positive",
+            "known_holes",
+            "negative",
+            "baseline",
+            "direct",
+            "derived",
+        )
+    ],
+    mark="slow",
+)
+def decimal_consumers_use_the_installed_contract(case: str) -> None:
+    """ty catches wrong values, not the physical representation of a Col[Decimal]."""
+    source = _consumer(case)
+    expected: list[tuple[int, str]] = []
+    for number, line in enumerate(source.splitlines(), 1):
+        if 'eq("not a decimal")' in line:
+            expected.append((number, "invalid-argument-type"))
+        if '.add(Decimal("1"))' in line:
+            expected.append((number, "no-matching-overload"))
+    observed = [
+        (item["location"]["positions"]["begin"]["line"], item["check_name"])
+        for item in _check(source)
+    ]
+    assert_eq(observed, expected)
+
+
+DecimalText = Annotated[Decimal, PlainSerializer(str, return_type=str)]
+
+
+class Mixed[S = mariadb.Pending](mariadb.Model[S]):
+    __row_type__: ClassVar[mariadb.ReadType[Mixed[mariadb.Row]]]
+    native: mariadb.Col[Decimal] = mariadb.Decimal(12, 2)
+    text: mariadb.Col[DecimalText] = mariadb.Text()
+
+
+class Price[S = sqlite.Pending](sqlite.Model[S]):
+    __row_type__: ClassVar[sqlite.ReadType[Price[sqlite.Row]]]
+    amount: sqlite.Col[DecimalText] = sqlite.Text()
+
+
+class Pair(BaseModel):
+    native: Decimal
+    text: Decimal
+
+
+class Single(BaseModel):
+    amount: Decimal
+
+
+class Role:
+    """CTE identity."""
+
+
+@test(
+    [
+        Param(op, name=op)
+        for op in (
+            "lt",
+            "lte",
+            "gt",
+            "gte",
+            "between",
+            "asc",
+            "desc",
+            "min",
+            "max",
+            "sum",
+            "avg",
+            "gt_col",
+        )
+    ],
+    mark="fast",
+)
+def storage_guards_survive_projection_and_cte(operation: str) -> None:
+    """Run all 44 former forbidden calls and the column-comparison bypass."""
+    native = Mixed.native.label("native")
+    text = Mixed.text.label("text")
+    mixed = (
+        mariadb.select(Mixed)
+        .project(Pair, native=native, text=text)
+        .cte(Role, name="pairs")
     )
+    token = Price.amount.label("amount")
+    prices = sqlite.select(Price).project(Single, amount=token).cte(Role, name="prices")
+    for column in (Mixed.text, Price.amount, mixed.column(text), prices.column(token)):
+        args: tuple[object, ...] = ()
+        if operation in ("lt", "lte", "gt", "gte"):
+            args = (Decimal(1),)
+        elif operation == "between":
+            args = (Decimal(1), Decimal(2))
+        elif operation == "gt_col":
+            args = (column,)
+        with assert_raises(sqlite.QueryConstructionError):
+            getattr(column, operation)(*args)

@@ -1,10 +1,46 @@
-# Give query results names
+# Parse results and give fields names
 
-Tuples work well for a few columns. When a result needs names, return a Pydantic
-model instead. This is an output shape, not another table declaration.
+A query chooses the result shape. The fetch determines how to interpret the
+driver values. For named results, use a Pydantic model rather than another
+table declaration.
 
 These examples use the `User` with `id` and `email` from
 [getting started](getting-started.md).
+
+## Choose how to parse a result
+
+Choose `parse` on each fetch, including `fetch_chunks`, or on `execute` for
+a write with RETURNING. Omit it on writes without a result.
+
+```python
+from snekql import sqlite
+
+query = sqlite.select(User)
+rows = await tx.fetch_all(query)  # same as parse="default"
+strict_rows = await tx.fetch_all(query, parse="strict")
+driver_rows = await tx.fetch_all(query, parse="no")
+```
+
+- `"default"` uses the declared Pydantic rules, including any strict fields.
+- `"strict"` requests Pydantic strict validation. Explicit validators still
+  run. For example, an integer `1` from SQLite normally parses as `True` for
+  a `bool` field, but strict parsing rejects that integer.
+- `"no"` skips value parsing and model construction. It keeps result structure,
+  cardinality and join presence checks. Each element of `driver_rows` is a
+  plain dict such as `{"id": 7, "email": "ada@example.com"}`, statically
+  `sqlite.Unparsed[User[sqlite.Row]]`. It is not a Row or a Pending input.
+
+With `parse="no"`, a single column stays a driver scalar; multiple columns
+keep their tuple positions. Models and named projections become dicts keyed
+by Python field names. Joined models become tuples of dicts with `None` for
+absent sides. A present all-NULL side is not absent. See
+[result typing](typing.md#query-result-shapes) for containers and
+[raw SQL](raw-sql.md) for whole-row contracts.
+
+A failed parse raises `ResultValidationError`. A buffered fetch returns no partial
+list; a stream withholds the failing batch and closes, but earlier batches
+remain delivered. A RETURNING error does not undo the write. Let it escape
+the transaction or savepoint to roll back transactional changes.
 
 ## Named projections
 
@@ -61,13 +97,12 @@ not Pydantic validation/serialization aliases. Table models and `RootModel`
 are not named result models. A one-field named row is still a row object;
 use a scalar select, not a named projection, for a scalar subquery.
 
-Construction checks compatible known value types and whether a field can be
-NULL. On a read, snekql decodes UUIDs, JSON, dates, and other values before
-Pydantic validates the result model strictly. Constraints and types that cannot
-be decided while building the query are checked against the actual rows.
-`validate=False` can skip source-column validators, but never named result
-validation. Invalid result rows raise `ModelValidationError` without including
-Pydantic input values or validator messages.
+Construction checks known types and query-induced nullability. Parsed reads
+first apply each source contract, then validate the named model by field name
+using those Python values in the same mode. A looser destination cannot bypass
+a source constraint. For a `Json[dict[str, int]]` column, declare the result
+field as `dict[str, int]`: its JSON was already parsed. With `parse="no"`
+both steps are skipped and that field contains the original driver value.
 
 ## Named RETURNING results
 

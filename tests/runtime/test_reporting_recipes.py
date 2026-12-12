@@ -19,9 +19,7 @@ async def rankings_preserve_ties_with_deterministic_positions(
 ) -> None:
     """Rank skips tied places, dense rank does not, and positions break ties."""
     case = await load_fixture(provide_raw_case(backend))
-    statement = case.namespace.raw(
-        reporting.RANKING_SQL, validate=reporting.RankedScore
-    )
+    statement = case.namespace.raw(reporting.RANKING_SQL, result=reporting.RankedScore)
 
     async with case.database.transaction() as transaction:
         rows = await transaction.fetch_all(statement)
@@ -60,7 +58,7 @@ async def category_walk_returns_bounded_descendants(backend: BackendFamily) -> N
         if backend == "sqlite"
         else reporting.CATEGORY_MARIADB,
         params={"root_id": 1, "max_depth": 2},
-        validate=reporting.CategoryVisit,
+        result=reporting.CategoryVisit,
     )
 
     async with case.database.transaction() as transaction:
@@ -88,7 +86,7 @@ async def combined_results_keep_duplicates(backend: BackendFamily) -> None:
     """UNION ALL retains a row present in both inputs before final pagination."""
     case = await load_fixture(provide_raw_case(backend))
     statement = case.namespace.raw(
-        reporting.COMBINED_SQL, validate=reporting.EventIdentity
+        reporting.COMBINED_SQL, result=reporting.EventIdentity
     )
 
     async with case.database.transaction() as transaction:
@@ -112,7 +110,7 @@ async def combined_results_deduplicate_before_pagination(
     """UNION removes the repeated identifier before final offset and limit."""
     case = await load_fixture(provide_raw_case(backend))
     statement = case.namespace.raw(
-        reporting.DISTINCT_SQL, validate=reporting.EventIdentity
+        reporting.DISTINCT_SQL, result=reporting.EventIdentity
     )
 
     async with case.database.transaction() as transaction:
@@ -138,7 +136,7 @@ async def category_walk_depth_zero_keeps_only_root(backend: BackendFamily) -> No
         if backend == "sqlite"
         else reporting.CATEGORY_MARIADB,
         params={"root_id": 1, "max_depth": 0},
-        validate=reporting.CategoryVisit,
+        result=reporting.CategoryVisit,
     )
 
     async with case.database.transaction() as transaction:
@@ -162,7 +160,7 @@ async def category_walk_missing_root_returns_no_visits(backend: BackendFamily) -
         if backend == "sqlite"
         else reporting.CATEGORY_MARIADB,
         params={"root_id": 99, "max_depth": 2},
-        validate=reporting.CategoryVisit,
+        result=reporting.CategoryVisit,
     )
 
     async with case.database.transaction() as transaction:
@@ -188,7 +186,7 @@ async def category_walk_bounds_cycles_without_deduplicating(
         if backend == "sqlite"
         else reporting.CATEGORY_MARIADB,
         params={"root_id": 6, "max_depth": 3},
-        validate=reporting.CategoryVisit,
+        result=reporting.CategoryVisit,
     )
 
     async with case.database.transaction() as transaction:

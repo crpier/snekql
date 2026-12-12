@@ -13,7 +13,7 @@ async def undeclared_generated_column_is_drift(storage: str) -> None:
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        number: sqlite.Col[int] = sqlite.Integer()
+        number: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")
@@ -45,8 +45,8 @@ async def declared_generated_column_has_comparable_metadata(storage: str) -> Non
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
-        number: sqlite.Col[int] = sqlite.Integer()
-        doubled: sqlite.Col[int] = sqlite.Integer()
+        number: sqlite.Col[int] = sqlite.Integer(nullable=False)
+        doubled: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
     async with await sqlite.Database.initialize(
         sqlite.Config(database=":memory:")

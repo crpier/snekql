@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Annotated, Any, ClassVar
 
-from pydantic import Json
+from pydantic import Json, PlainSerializer
 from snektest import assert_eq, assert_raises, test
 
 from snekql import mariadb, sqlite
@@ -67,7 +67,11 @@ def a_named_bare_datetime_alias_does_not_opt_in_to_text_ordering() -> None:
 @test(mark="fast")
 def an_explicit_datetime_codec_marker_survives_the_alias() -> None:
     """An alias may still carry an explicit promise about text ordering."""
-    type Explicit = Annotated[datetime, sqlite.OrderPreserving]
+    type Explicit = Annotated[
+        datetime,
+        sqlite.OrderPreserving,
+        PlainSerializer(datetime.isoformat, return_type=str),
+    ]
 
     class Entry[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
@@ -75,7 +79,7 @@ def an_explicit_datetime_codec_marker_survives_the_alias() -> None:
 
     assert_eq(
         sqlite.insert(Entry(at=datetime(2026, 1, 2, tzinfo=UTC))).compile().params,
-        ("2026-01-02T00:00:00Z",),
+        ("2026-01-02T00:00:00+00:00",),
     )
 
 
@@ -246,7 +250,8 @@ def a_server_clock_cannot_supply_a_local_civil_value() -> None:
         class Wrong[S = sqlite.Pending](sqlite.Model[S]):
             __row_type__: ClassVar[sqlite.ReadType[Wrong[sqlite.Row]]]
             at: sqlite.GenCol[sqlite.LocalDatetime] = sqlite.Text(
-                default=sqlite.CurrentTimestamp
+                default=sqlite.PENDING_GENERATION,
+                server_default=sqlite.CurrentTimestamp,
             )
 
         sqlite.scaffold([Wrong])
@@ -259,7 +264,8 @@ def json_text_cannot_use_an_unquoted_server_clock_default() -> None:
         class Entry[S = sqlite.Pending](sqlite.Model[S]):
             __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
             at: sqlite.GenCol[Json[sqlite.UtcDatetime]] = sqlite.Text(
-                default=sqlite.CurrentTimestamp
+                default=sqlite.PENDING_GENERATION,
+                server_default=sqlite.CurrentTimestamp,
             )
 
         sqlite.scaffold([Entry])

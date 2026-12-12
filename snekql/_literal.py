@@ -8,7 +8,7 @@ lazy from snekql._output_domain import OutputDomain
 lazy from snekql._output_label import _OutputLabel
 lazy from snekql._query_dialect import query_dialect_for_backend
 lazy from snekql._value_expression import _encode_native_literal
-lazy from snekql.errors import ModelValidationError, QueryConstructionError
+lazy from snekql.errors import ModelValidationError, ParseMode, QueryConstructionError
 lazy from snekql.model import BackendFamily
 lazy from snekql.storage import StorageBackend
 
@@ -36,7 +36,7 @@ class _IntegerLiteral[FamilyT: BackendFamily]:
         return sql, (self.value,)
 
     def __decode_with_policy__(
-        self, raw: object, *, backend: StorageBackend, validate: bool
+        self, raw: object, *, backend: StorageBackend, parse: ParseMode
     ) -> int:
         """Native SQL integer results require no source-column codec or coercion."""
         if backend != self.backend:

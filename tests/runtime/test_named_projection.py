@@ -120,8 +120,8 @@ async def named_projection_fetches_more_than_eight_values() -> None:
 
 
 @test(mark="medium")
-async def named_result_constraints_survive_disabled_column_validation() -> None:
-    """Disabling source validators does not waive the named result contract."""
+async def named_result_constraints_apply_only_to_parsed_rows() -> None:
+    """Only unchecked reads bypass the named result contract."""
     database = await load_fixture(provide_people())
 
     class ShortName(BaseModel):
@@ -130,8 +130,9 @@ async def named_result_constraints_survive_disabled_column_validation() -> None:
     query = sqlite.select(Person).project(ShortName, name=Person.name)
 
     async with database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
-            await transaction.fetch_all(query, validate=False)
+        with assert_raises(sqlite.ResultValidationError):
+            await transaction.fetch_all(query)
+        assert_eq(await transaction.fetch_all(query, parse="no"), [{"name": "Ada"}])
 
 
 class MariaPerson[S = mariadb.Pending](mariadb.Model[S]):
@@ -319,7 +320,7 @@ async def named_result_rejects_validator_replacement() -> None:
     query = sqlite.select(Person).project(Discarded, id=Person.id)
 
     async with database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
+        with assert_raises(sqlite.ResultValidationError):
             await transaction.fetch_all(query)
 
 

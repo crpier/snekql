@@ -1,7 +1,8 @@
 # Json[T], dump_python and the actual async drivers (#603)
 
 2026-11-15. Bounded research in the existing redesign issue #603 / draft PR #609.
-No new work queue, production implementation, default-flag adoption or merge.
+This experiment used the drivers directly. The later [Item integration tests](../../tests/runtime/test_interface_item.py)
+exercise the chosen flags through actual snekql models on both backends.
 
 ## Question and confirmed public boundaries
 

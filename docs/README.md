@@ -29,7 +29,7 @@ does not replace or convert raw-SQL histories; keep deployment targets separate.
 
 - [Joins, aliases, and subqueries](joins.md)
 - [Arithmetic, text functions, and CASE](expressions.md)
-- [Named results and RETURNING](results.md)
+- [Result parsing, named projections and RETURNING](results.md)
 - [CTEs](ctes.md), [UNION](unions.md), and [recursive queries](recursive-ctes.md)
 - [Integer literals](literals.md) for constants in named query results
 - [Validated raw reads](validated-raw-reads.md): run a typed SQLite read and stream chunks.
@@ -89,9 +89,9 @@ Design documents include working proposals and decision records; they are
 **not current usage instructions**:
 
 - [Working purpose and interface design brief](design-brief.md)
-- [Interface design](design-checkpoint.md): start here for the target caller experience, behavior and evidence limits
+- [Interface design](design-checkpoint.md): caller experience, behavior and evidence limits
 - [Defaults and nullability](default-nullability-contract.md): declaration rules and per-backend SQL defaults
-- [Implementation plan](interface-implementation-plan.md): baseline, first working example and test boundaries
+- [Implementation record](interface-implementation-plan.md#implementation-evidence): baseline, worked example and test evidence
 - [Declaration comparison](declaration-design-sheet.md): historical alternatives and rationale
 - [Design research inventory](design-research-index.md): experiments and preserved evidence
 - [Architecture decisions](adr/)

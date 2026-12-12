@@ -13,6 +13,7 @@ Backend Namespace, so it stays compatible with the dialect-blindness invariant.
 """
 
 lazy from snekql._compiled import CompiledQuery
+lazy from snekql._describe import describe
 lazy from snekql._explain import ExplainResult
 lazy from snekql._migrations import MigrationResult, MigrationStatus
 lazy from snekql._schema_verification import (
@@ -21,7 +22,6 @@ lazy from snekql._schema_verification import (
     SchemaVerificationResult,
 )
 lazy from snekql.constraints import CheckConstraint, ForeignKeyConstraint
-lazy from snekql.defaults import LiteralDefault
 lazy from snekql.errors import (
     DatabaseClosedError,
     DatabaseCloseTimeoutError,
@@ -50,7 +50,6 @@ lazy from snekql.errors import (
     QueryConstructionError,
     QueryError,
     RawResultShapeError,
-    RawResultValidationError,
     ResultCardinalityError,
     SchemaError,
     SchemaVerificationError,
@@ -99,7 +98,6 @@ lazy from snekql.runtime import (
 lazy from snekql.storage import (
     PENDING_GENERATION,
     Canonical,
-    CanonicalDecimal,
     Duration,
     LocalDatetime,
     OrderPreserving,
@@ -114,7 +112,6 @@ __all__ = [
     "Aggregate",
     "Assignment",
     "Canonical",
-    "CanonicalDecimal",
     "CheckConstraint",
     "ChunkStream",
     "Col",
@@ -144,7 +141,6 @@ __all__ = [
     "JoinOn",
     "LexicalDecimalWarning",
     "LexicalDurationWarning",
-    "LiteralDefault",
     "LocalDatetime",
     "MigrationDeclarationError",
     "MigrationError",
@@ -169,7 +165,6 @@ __all__ = [
     "QueryConstructionError",
     "QueryError",
     "RawResultShapeError",
-    "RawResultValidationError",
     "ResultCardinalityError",
     "Row",
     "Scalar",
@@ -192,6 +187,7 @@ __all__ = [
     "Write",
     "ZonedDatetime",
     "ZonedDatetimeError",
+    "describe",
     "exists",
     "not_exists",
     "scalar",

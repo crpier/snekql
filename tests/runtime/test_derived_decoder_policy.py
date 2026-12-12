@@ -1,13 +1,13 @@
 """Derived reads retain source codecs without validating intermediate results."""
 
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, Literal, cast
 
 from annotated_types import Ge
 from pydantic import BaseModel, field_validator
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from tests.helpers import initialized_database
 from tests.query.test_column_protocol_dispatch import (
     PolicyOnlySqlReading,
@@ -76,18 +76,21 @@ async def nested_aliased_reads_retain_each_source_policy(kind: str, mode: str) -
             .cte(OuterRole, name="outer_values")
         )
         query = sqlite.select(sqlite.alias(outer, AliasRole, name="readings"))
-        for validate in (False, True, False):
+        for parse in ("no", "default", "strict", "no"):
             if mode == "buffered":
-                rows = await tx.fetch_all(query, validate=validate)
+                rows = await tx.fetch_all(query, parse=parse)
             else:
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     rows = [row async for chunk in chunks for row in chunk]
             expected = {
                 "dialect": 1327,
-                "policy": 1127 if validate else 1227,
-                "policy_only": 1107 if validate else 1207,
+                "policy": 1127 if parse == "default" else 1227,
+                "policy_only": 1107 if parse == "default" else 1207,
             }[kind]
-            assert_eq([cast("Final", row).value for row in rows], [expected])
+            if parse == "no":
+                assert_eq(rows, [{"value": 7 if kind == "policy_only" else 27}])
+            else:
+                assert_eq([cast("Final", row).value for row in rows], [expected])
 
 
 class Input[S = sqlite.Pending](sqlite.Model[S]):
@@ -110,21 +113,16 @@ async def derived_query_reuse_does_not_retain_validation_policy(mode: str) -> No
         )
         query = sqlite.select(definition).project(Final, value=definition.column(token))
 
-        async def read(*, validate: bool) -> list[int]:
+        async def read(*, parse: Literal["default", "strict", "no"]) -> list[object]:
             if mode == "buffered":
-                return [
-                    cast("Final", row).value
-                    for row in await tx.fetch_all(query, validate=validate)
-                ]
-            async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
-                return [
-                    cast("Final", row).value async for chunk in chunks for row in chunk
-                ]
+                return list(await tx.fetch_all(query, parse=parse))
+            async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
+                return [row async for chunk in chunks for row in chunk]
 
-        assert_eq(await read(validate=False), [995])
-        with assert_raises(ModelValidationError):
-            await read(validate=True)
-        assert_eq(await read(validate=False), [995])
+        assert_eq(await read(parse="no"), [{"value": -5}])
+        with assert_raises(ResultValidationError):
+            await read(parse="default")
+        assert_eq(await read(parse="no"), [{"value": -5}])
 
 
 class NullableResult(BaseModel):
@@ -220,17 +218,27 @@ async def joined_named_rows_keep_source_policy_and_missing_rows(
             .left_join(alias, on=model.key.eq(1))
             .order_by(model.key.asc())
         )
-        for validate in (False, True, False):
+        for parse in ("no", "default", "strict", "no"):
             if mode == "buffered":
-                rows = await tx.fetch_all(query, validate=validate)
+                rows = await tx.fetch_all(query, parse=parse)
             else:
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     rows = [row async for chunk in chunks for row in chunk]
             expected = {
                 "dialect": 1327,
-                "policy": 1127 if validate else 1227,
-                "policy_only": 1107 if validate else 1207,
+                "policy": 1127 if parse == "default" else 1227,
+                "policy_only": 1107 if parse == "default" else 1207,
             }[kind]
+            if parse == "no":
+                first, second = (7, 8) if kind == "policy_only" else (27, 28)
+                assert_eq(
+                    rows,
+                    [
+                        ({"key": 1, "value": first}, {"value": first}),
+                        ({"key": 2, "value": second}, None),
+                    ],
+                )
+                continue
             pairs = cast("Any", rows)
             assert_eq(
                 [(a.key, None if b is None else b.value) for a, b in pairs],
@@ -263,15 +271,13 @@ async def joined_named_query_reuses_current_column_validation(mode: str) -> None
         )
         query = sqlite.select(Anchor).join(outer, on=Anchor.id.eq(1))
 
-        async def read(*, validate: bool) -> list[int]:
+        async def read(*, parse: Literal["default", "strict", "no"]) -> list[object]:
             if mode == "buffered":
-                rows = await tx.fetch_all(query, validate=validate)
-            else:
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
-                    rows = [row async for chunk in chunks for row in chunk]
-            return [cast("tuple[object, Final]", pair)[1].value for pair in rows]
+                return list(await tx.fetch_all(query, parse=parse))
+            async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
+                return [row async for chunk in chunks for row in chunk]
 
-        assert_eq(await read(validate=False), [995])
-        with assert_raises(ModelValidationError):
-            await read(validate=True)
-        assert_eq(await read(validate=False), [995])
+        assert_eq(await read(parse="no"), [({"id": 1}, {"value": -5})])
+        with assert_raises(ResultValidationError):
+            await read(parse="default")
+        assert_eq(await read(parse="no"), [({"id": 1}, {"value": -5})])

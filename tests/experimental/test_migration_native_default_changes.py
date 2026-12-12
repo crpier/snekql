@@ -31,7 +31,7 @@ class Seven[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[Seven[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     value: mariadb.GenCol[int | None] = mariadb.Integer(
-        nullable=True, default=mariadb.LiteralDefault(7)
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default=7
     )
 
 
@@ -42,7 +42,7 @@ class Eight[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[Eight[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     value: mariadb.GenCol[int | None] = mariadb.Integer(
-        nullable=True, default=mariadb.LiteralDefault(8)
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default=8
     )
 
 
@@ -92,7 +92,7 @@ class Required[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "settings"
     __row_type__: ClassVar[mariadb.ReadType[Required[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.Col[int] = mariadb.Integer()
+    value: mariadb.Col[int] = mariadb.Integer(nullable=False)
 
 
 @test(mark="slow")
@@ -210,7 +210,7 @@ class NoClockDefaults[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[NoClockDefaults[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     label: mariadb.Col[str | None] = mariadb.Text(nullable=True)
-    clock: mariadb.Col[UtcDatetime] = mariadb.DateTime()
+    clock: mariadb.Col[UtcDatetime] = mariadb.DateTime(nullable=False)
 
 
 class ClockDefaults[S = mariadb.Pending](mariadb.Model[S]):
@@ -220,10 +220,14 @@ class ClockDefaults[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[ClockDefaults[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     label: mariadb.GenCol[str | None] = mariadb.Text(
-        nullable=True, default=mariadb.LiteralDefault("new'\\\0é DEFAULT")
+        nullable=True,
+        default=mariadb.PENDING_GENERATION,
+        server_default="new'\\\0é DEFAULT",
     )
     clock: mariadb.GenCol[UtcDatetime] = mariadb.DateTime(
-        default=mariadb.CurrentTimestamp
+        nullable=False,
+        default=mariadb.PENDING_GENERATION,
+        server_default=mariadb.CurrentTimestamp,
     )
 
 
@@ -452,7 +456,7 @@ class NullDefault[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[NullDefault[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
     value: mariadb.GenCol[int | None] = mariadb.Integer(
-        nullable=True, default=mariadb.LiteralDefault(None)
+        nullable=True, default=mariadb.PENDING_GENERATION, server_default=None
     )
 
 
@@ -500,7 +504,9 @@ class RequiredEight[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "settings"
     __row_type__: ClassVar[mariadb.ReadType[RequiredEight[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(8))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=8
+    )
 
 
 @test(mark="slow")

@@ -189,7 +189,9 @@ class Smaller[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[sqlite.ReadType[Smaller[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
 
     @classmethod
     def __checks__(cls) -> list[sqlite.CheckConstraint[Smaller[S]]]:
@@ -202,7 +204,9 @@ class NativeSmaller[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeSmaller[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
 
     @classmethod
     def __checks__(cls) -> list[mariadb.CheckConstraint[NativeSmaller[S]]]:
@@ -486,7 +490,9 @@ class NativeTextChecked[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeTextChecked[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[str] = mariadb.Text(default=mariadb.LiteralDefault("a\\"))
+    value: mariadb.GenCol[str] = mariadb.Text(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default="a\\"
+    )
 
     @classmethod
     def __checks__(cls) -> list[mariadb.CheckConstraint[NativeTextChecked[S]]]:

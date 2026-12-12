@@ -32,6 +32,15 @@ async def nullable_scaffold_verifies(policy: SchemaPolicy) -> None:
         await migrate_models(database, [Entry])
         result = await database.verify([Entry], policy=policy)
     assert_eq(result.issues, ())
+    assert_eq(
+        sorted(
+            (fact.object_name, fact.status)
+            for fact in result.facts
+            if fact.kind == "column.server_default_explicitness"
+            and fact.object_name is not None
+        ),
+        [("amount", "unchecked"), ("text", "unchecked")],
+    )
 
 
 @test(

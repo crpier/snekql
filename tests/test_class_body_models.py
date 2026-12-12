@@ -76,7 +76,7 @@ def mariadb_complete_preserves_logical_values() -> None:
     class Product[State = mariadb.Pending](mariadb.Model[State]):
         __row_type__: ClassVar[mariadb.ReadType[Product[mariadb.Row]]]
         price: mariadb.Col[Decimal] = mariadb.Decimal(precision=12, scale=2)
-        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     product = mariadb.complete(Product, price=Decimal("12.50"), payload={"answer": 42})
 
@@ -319,7 +319,7 @@ async def mariadb_select_materializes_the_declared_row() -> None:
             primary_key=True, auto_increment=True, default=mariadb.PENDING_GENERATION
         )
         price: mariadb.Col[Decimal] = mariadb.Decimal(precision=12, scale=2)
-        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     async with await initialized_database(
         server.config(), models=[Product]
@@ -366,11 +366,11 @@ def sqlite_freezing_leaves_nested_json_mutable(
 def mariadb_freezing_leaves_nested_json_mutable(
     state: str,
 ) -> None:
-    """MariaDB JsonCol has the same shallow freezing contract."""
+    """A MariaDB JSON field has the same shallow freezing contract."""
 
     class Account[State = mariadb.Pending](mariadb.Model[State]):
         __row_type__: ClassVar[mariadb.ReadType[Account[mariadb.Row]]]
-        counters: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        counters: mariadb.Col[Json[dict[str, int]]] = mariadb.Json()
 
     account = (
         mariadb.complete(Account, counters={"visits": 1})

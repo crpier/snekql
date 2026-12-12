@@ -35,7 +35,9 @@ class User[S = Pending](Model[S]):
     )
     email: User.Col[str] = Text(nullable=False)
     status: User.Col[str] = Text(nullable=False, default="active")
-    created_at: User.GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+    created_at: User.GenCol[UtcDatetime] = Text(
+        default=PENDING_GENERATION, server_default=CurrentTimestamp
+    )
 
 
 def _count_rows(database_path: Path) -> int:

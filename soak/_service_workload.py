@@ -15,8 +15,8 @@ class SQLiteRecord[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "soak_record"
     __row_type__: ClassVar[sqlite.ReadType[SQLiteRecord[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    sequence: sqlite.Col[int] = sqlite.Integer()
-    payload: sqlite.Col[str] = sqlite.Text()
+    sequence: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    payload: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 class MariaDBRecord[S = mariadb.Pending](mariadb.Model[S]):
@@ -25,8 +25,8 @@ class MariaDBRecord[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "soak_record"
     __row_type__: ClassVar[mariadb.ReadType[MariaDBRecord[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    sequence: mariadb.Col[int] = mariadb.Integer()
-    payload: mariadb.Col[str] = mariadb.Text(length=512)
+    sequence: mariadb.Col[int] = mariadb.Integer(nullable=False)
+    payload: mariadb.Col[str] = mariadb.Text(length=512, nullable=False)
 
 
 class SoakError(Exception):

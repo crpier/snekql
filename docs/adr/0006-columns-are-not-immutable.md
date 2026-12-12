@@ -2,6 +2,8 @@
 
 Status: **Accepted**.
 
+**#603:** The update ownership rule remains. [ADR 0024](0024-independent-declaration-and-result-contracts.md) supersedes the historical clock/default restrictions below.
+
 snekql does not model immutable columns. The update builder rejects an
 assignment only when the column does not belong to the target model; generated
 columns and primary-key columns are update-assignable like any other. This

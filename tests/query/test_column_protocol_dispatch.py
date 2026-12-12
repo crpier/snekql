@@ -1,6 +1,6 @@
 """Column extensions keep their public compilation and decoding contracts."""
 
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 from snektest import Param, assert_eq, assert_in, test
 
@@ -59,9 +59,14 @@ def policy_extended(
     if sql_hooks:
         column = extended(column)
 
-    def decode(raw: object, *, backend: StorageBackend, validate: bool) -> object:
-        value = cast("int", column.decode(raw, backend=backend, validate=validate))
-        return value + (100 if validate else 200)
+    def decode(
+        raw: object,
+        *,
+        backend: StorageBackend,
+        parse: Literal["default", "strict", "no"],
+    ) -> object:
+        value = cast("int", column.decode(raw, backend=backend, parse=parse))
+        return value + (100 if parse == "default" else 200)
 
     column.__decode_with_policy__ = decode
     return column
@@ -105,15 +110,15 @@ async def instance_column_hooks_keep_each_executions_decode_policy(
         whole = await tx.fetch_one(sqlite.select(model))
         assert_eq(whole.value, 7 if kind == "policy_only" else 27)
         query = sqlite.select(model.value)
-        for validate in (False, True, False):
+        for parse in ("no", "default", "strict", "no"):
             if consumption == "buffered":
-                values = await tx.fetch_all(query, validate=validate)
+                values = await tx.fetch_all(query, parse=parse)
             else:
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     values = [value async for batch in chunks for value in batch]
             expected = {
-                "dialect": {False: 327, True: 327},
-                "policy": {False: 227, True: 127},
-                "policy_only": {False: 207, True: 107},
-            }[kind][validate]
+                "dialect": {"no": 27, "default": 327, "strict": 327},
+                "policy": {"no": 27, "default": 127, "strict": 227},
+                "policy_only": {"no": 7, "default": 107, "strict": 207},
+            }[kind][parse]
             assert_eq(values, [expected])

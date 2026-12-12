@@ -2,6 +2,7 @@
 
 from typing import ClassVar
 
+from pydantic import Json
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import mariadb, sqlite
@@ -71,7 +72,7 @@ def json_projection_cannot_hide_an_ungrouped_column() -> None:
 
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
-        payload: Document.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: Document.JsonCol[Json[dict[str, int]]] = mariadb.Json()
 
     query = mariadb.select(
         Document.payload.json_extract_int("$.score"), Document.count_all()
@@ -87,7 +88,7 @@ def grouped_json_projection_retains_its_path_binding() -> None:
 
     class Document[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Document[mariadb.Row]]]
-        payload: Document.JsonCol[dict[str, int]] = mariadb.Json()
+        payload: Document.JsonCol[Json[dict[str, int]]] = mariadb.Json()
 
     compiled = (
         mariadb.select(

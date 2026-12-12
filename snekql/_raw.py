@@ -6,82 +6,24 @@ lazy from dataclasses import dataclass, field
 lazy from typing import Literal, cast
 lazy from warnings import catch_warnings
 
-lazy from pydantic import TypeAdapter, ValidationError
+lazy from pydantic import BaseModel, TypeAdapter
 
 lazy from snekql._telemetry import QueryDiagnostics
 lazy from snekql.errors import (
     MultipleResultsError,
     NoResultError,
+    ParseMode,
     QueryConstructionError,
     RawResultShapeError,
-    RawResultValidationError,
-    _RawValidationDetail,
+    ResultOperation,
+    ResultValidationError,
+    _validation_details,
+    _ValidationDetail,
 )
 lazy from snekql.model import BackendFamily
 
 type RowMode = Literal["mapping", "tuple"]
-type RawOperation = Literal[
-    "execute", "fetch_all", "fetch_one", "fetch_one_or_none", "fetch_chunks"
-]
-
 type NativeParameters = tuple[object, ...] | dict[str, object] | None
-
-
-_SAFE_VALIDATION_CODES = {
-    code: code
-    for code in (
-        "missing",
-        "int_parsing",
-        "int_type",
-        "int_from_float",
-        "float_parsing",
-        "float_type",
-        "string_type",
-        "string_too_short",
-        "string_too_long",
-        "bool_parsing",
-        "bool_type",
-        "tuple_type",
-        "list_type",
-        "dict_type",
-        "model_type",
-        "dataclass_type",
-        "extra_forbidden",
-        "none_required",
-        "greater_than",
-        "greater_than_equal",
-        "less_than",
-        "less_than_equal",
-        "literal_error",
-        "value_error",
-        "assertion_error",
-        "too_short",
-        "too_long",
-    )
-}
-"""Reviewed built-in codes; custom and unknown codes never cross the boundary."""
-
-
-def _validation_details(error: Exception) -> tuple[_RawValidationDetail, ...]:
-    """Discard input, context and arbitrary messages, including custom codes."""
-
-    if isinstance(error, ValidationError):
-        try:
-            return tuple(
-                _RawValidationDetail(
-                    code=_SAFE_VALIDATION_CODES.get(
-                        detail["type"], "custom_validation_error"
-                    ),
-                    location=tuple("<redacted>" for _ in detail["loc"]),
-                )
-                for detail in error.errors(
-                    include_url=False, include_input=False, include_context=False
-                )
-            )
-        except Exception:
-            # Even rendering a user-defined validation context can fail.
-            return (_RawValidationDetail(code="custom_validation_error", location=()),)
-    return (_RawValidationDetail(code="custom_validation_error", location=()),)
 
 
 def _snapshot_parameters(
@@ -116,7 +58,7 @@ def _snapshot_parameters(
 
 
 @dataclass(frozen=True, repr=False, init=False)
-class RawStatement[FamilyT: BackendFamily, RowT]:
+class RawStatement[FamilyT: BackendFamily, RowT, TypedT: bool = Literal[True]]:
     """A statement constructed through a backend's `raw` factory.
 
     SQL inspection is deliberate through `.sql`. Ordinary representations omit
@@ -125,6 +67,7 @@ class RawStatement[FamilyT: BackendFamily, RowT]:
 
     _adapter: TypeAdapter[object] | None
     _params: NativeParameters
+    _labels: tuple[str, ...]
     backend: FamilyT
     row_mode: RowMode
     sql: str
@@ -139,9 +82,9 @@ def build_raw[FamilyT: BackendFamily](
     sql: str,
     *,
     params: Mapping[str, object] | Sequence[object] | None,
-    validate: object,
+    result: object,
     row_mode: RowMode,
-) -> RawStatement[FamilyT, object]:
+) -> RawStatement[FamilyT, object, bool]:
     """Snapshot membership without decoding values or interpreting SQL text."""
 
     if not isinstance(sql, str):
@@ -151,7 +94,8 @@ def build_raw[FamilyT: BackendFamily](
         msg = "raw row mode must be mapping or tuple"
         raise QueryConstructionError(msg)
     adapter: TypeAdapter[object] | None = None
-    if validate is not None:
+    labels: tuple[str, ...] = ()
+    if result is not None:
         if not sys.flags.context_aware_warnings:
             msg = "raw validation requires Python context_aware_warnings=1"
             raise QueryConstructionError(msg)
@@ -159,15 +103,17 @@ def build_raw[FamilyT: BackendFamily](
             # Skip this constructor and the backend factory when resolving
             # forward annotations, just as a direct caller's TypeAdapter would.
             with catch_warnings(action="ignore"):
-                adapter = TypeAdapter(validate, _parent_depth=4)
+                adapter = TypeAdapter(result, _parent_depth=4)
                 adapter.rebuild(raise_errors=True, _parent_namespace_depth=4)
+                if isinstance(result, type) and issubclass(result, BaseModel):
+                    labels = tuple(result.model_fields)
         except Exception:
             msg = "could not construct raw result validator"
             raise QueryConstructionError(msg) from None
     snapshot = _snapshot_parameters(params)
     # The factory assigns the family witness and mode before exposing the value.
     statement = cast(
-        "RawStatement[FamilyT, object]",
+        "RawStatement[FamilyT, object, bool]",
         object.__new__(RawStatement),
     )
     object.__setattr__(statement, "backend", backend)
@@ -175,6 +121,7 @@ def build_raw[FamilyT: BackendFamily](
     object.__setattr__(statement, "row_mode", row_mode)
     object.__setattr__(statement, "_params", snapshot)
     object.__setattr__(statement, "_adapter", adapter)
+    object.__setattr__(statement, "_labels", labels)
     return statement
 
 
@@ -184,15 +131,16 @@ class RawPlan:
 
     adapter: TypeAdapter[object] | None
     backend: BackendFamily
-    operation: RawOperation
+    operation: ResultOperation
     params: NativeParameters
     row_mode: RowMode
     sql: str
+    labels: tuple[str, ...] = ()
+    parse: ParseMode = "default"
     requires_write_transaction: bool = False
     # Result state is fresh for every execution, never stored on the statement.
     additional_results: bool = field(default=False, init=False)
     columns: tuple[str, ...] | None = field(default=None, init=False)
-    row_index: int = field(default=0, init=False)
 
     @property
     def diagnostics(self) -> QueryDiagnostics:
@@ -239,7 +187,7 @@ class RawPlan:
             raise MultipleResultsError(msg)
         return self.materialize_row(rows[0])
 
-    def materialize_row(self, row: Sequence[object]) -> object:
+    def materialize_row(self, row: Sequence[object], *, row_index: int = 0) -> object:
         if self.columns is None or len(row) != len(self.columns):
             msg = "raw row width does not match result columns"
             raise RawResultShapeError(msg)
@@ -248,50 +196,59 @@ class RawPlan:
             if self.row_mode == "tuple"
             else dict(zip(self.columns, row, strict=True))
         )
-        if self.adapter is None:
+        if self.adapter is None or self.parse == "no":
             return packaged
         if self.operation == "execute":
             msg = "raw execute cannot materialize rows"
             raise RawResultShapeError(msg)
+        validated: object = None
+        failure = None
         with catch_warnings(action="ignore"):
             try:
-                validated = self.adapter.validate_python(packaged)
-            except Exception as e:
-                raise RawResultValidationError(
-                    operation=self.operation,
-                    row_index=self.row_index,
-                    details=_validation_details(e),
-                ) from None
-        if validated is None and self.operation == "fetch_one_or_none":
-            raise RawResultValidationError(
+                validated = self.adapter.validate_python(
+                    packaged, strict=True if self.parse == "strict" else None
+                )
+            except Exception as error:
+                failure = _validation_details(
+                    error,
+                    labels=self.labels if self.row_mode == "mapping" else (),
+                    width=len(row) if self.row_mode == "tuple" else 0,
+                )
+            else:
+                if validated is None and self.operation == "fetch_one_or_none":
+                    failure = (_ValidationDetail(code="none_result", location=()),)
+        if failure is not None:
+            raise ResultValidationError(
                 operation=self.operation,
-                row_index=self.row_index,
-                details=(_RawValidationDetail(code="none_result", location=()),),
+                parse=self.parse,
+                row_index=row_index,
+                details=failure,
             )
-        self.row_index += 1
         return validated
 
 
 def lower_raw(
-    statement: RawStatement[BackendFamily, object],
+    statement: RawStatement[BackendFamily, object, bool],
     *,
     backend: BackendFamily,
-    operation: RawOperation,
-    validate: bool,
+    operation: ResultOperation,
+    parse: ParseMode,
 ) -> RawPlan:
     """Check operation options without executing or mutating the declaration."""
 
     if statement.backend != backend:
         msg = "raw statement backend does not match transaction"
         raise QueryConstructionError(msg)
-    if validate is not True:
-        msg = "raw operations require validate=True"
+    if parse == "strict" and statement._adapter is None:  # noqa: SLF001
+        msg = "strict parsing requires a raw result contract"
         raise QueryConstructionError(msg)
     params = statement._params  # noqa: SLF001
     return RawPlan(
         adapter=statement._adapter,  # noqa: SLF001
+        labels=statement._labels,  # noqa: SLF001
         backend=backend,
         operation=operation,
+        parse=parse,
         sql=statement.sql,
         params=dict(params) if isinstance(params, dict) else params,
         row_mode=statement.row_mode,

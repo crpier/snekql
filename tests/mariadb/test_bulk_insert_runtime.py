@@ -38,7 +38,8 @@ class _BulkUser[S = Pending](mariadb.Model[S]):
     email: _BulkUser.Col[str] = mariadb.Text(nullable=False)
     status: _BulkUser.Col[str] = mariadb.Text(nullable=False, default="active")
     created_at: _BulkUser.GenCol[UtcDatetime] = mariadb.DateTime(
-        default=CurrentTimestamp,
+        default=PENDING_GENERATION,
+        server_default=CurrentTimestamp,
     )
 
 

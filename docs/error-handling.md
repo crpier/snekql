@@ -29,9 +29,25 @@ Logical type errors:
 Model errors:
 
 - `ModelDeclarationError`: invalid table model class or column declaration.
-- `ModelValidationError`: invalid pending or fetched model value.
+- `ModelValidationError`: invalid application input, including a model default.
 - `FrozenModelError`: attempt to mutate an immutable model instance or finalized
   column metadata.
+
+Result errors:
+
+- `ResultValidationError`: a returned value failed its Pydantic contract.
+  This applies to builder reads, raw result contracts and RETURNING. Inspect
+  `operation`, `parse`, `row_index` (zero-based across batches), `path` (field
+  or slot when known) and `code`. Do not log the row. The error omits input
+  values, arbitrary mapping keys, validator messages and value-bearing causes.
+- `RawResultShapeError`: a raw response violated its structural contract,
+  for example duplicate mapping labels. Skipping parsing does not bypass
+  structural or cardinality checks.
+
+A failed list fetch returns no partial list. A stream closes without yielding
+the failing batch; previous batches were already delivered. A RETURNING error
+does not undo a write. Let it escape a transaction or savepoint to roll back
+transactional changes. Catching it inside does not force a rollback or retry.
 
 Query errors:
 
@@ -240,8 +256,7 @@ filter and accidentally retry ambiguous commits.
 
 `DatetimeError` rejects invalid UTC/local value construction; `ZonedDatetimeError`
 is its zoned-value subclass. Model validation translates value failures to
-`ModelValidationError`. Bare datetime temporal declarations raise
-`ModelDeclarationError`; the former `LexicalDatetimeWarning` is removed.
+`ModelValidationError` for application input.
 
 ## Warnings
 
@@ -257,21 +272,11 @@ from snekql.sqlite import SnekqlWarning
 warnings.filterwarnings("ignore", category=SnekqlWarning)
 ```
 
-- `LexicalDecimalWarning`: a `Text()` column on either backend carries a
-  `decimal.Decimal` logical type without a canonical wire form. SQL equality,
-  `IN`, and unique indexes can miss because the same decimal value can serialize
-  as different text, and ordering remains lexical. Use `CanonicalDecimal` for
-  equality-safe text storage, integer minor units for SQLite ordering and
-  aggregation, or MariaDB native `Decimal(precision, scale)` when that backend is
-  available.
-- `LexicalDurationWarning`: a `Text()` column on either backend carries a
-  `datetime.timedelta` logical type without a text-order-preserving wire form.
-  The wire form is signed integer total milliseconds, so stored as text it sorts
-  lexically — `"10000"` sorts before `"9000"` though it is the longer duration,
-  and negative durations sort wrong — making SQL `=`, `ORDER BY`, and range
-  predicates disagree with elapsed-time order. `Duration` shares this integer
-  wire form, so it warns over `Text()` too: store durations over `Integer()`,
-  where integer order equals duration order.
+- `LexicalDecimalWarning`: [decimal text](storage.md#decimals-choose-equality-or-numeric-calculations)
+  uses text equality, not numeric equality. Even `"1.0"` and `"1.00"` can differ.
+- `LexicalDurationWarning`: text durations can sort incorrectly, for example
+  `"10000"` before `"9000"`. Use an integer representation with an explicit
+  time unit when numeric ordering matters.
 
 ## Transaction lifecycle contract
 
@@ -659,43 +664,16 @@ warning text is not forwarded, under either visibility policy; unrelated Python
 warnings remain unchanged. See [security boundaries](security.md) for the limits
 of diagnostic redaction.
 
-## JSON annotation enforcement
+## Input, binding and result failures
 
-`pydantic.Json[T]` selects the JSON wire codec. Other `Annotated` metadata,
-including constraints, validators and serializers, still applies to `T` in its
-original order. This holds for SQLite text and MariaDB JSON/text storage.
+A `Json[T]` column accepts a decoded payload in application code. A malformed
+document in storage can still fail a parsed fetch. See
+[JSON nullability](optional-json.md) to distinguish SQL NULL from the JSON
+document `null`.
 
-Versions affected by metadata stripping, including 0.7.0, could accept values
-that violated these rules or ignore a custom serializer. Corrected validation
-can reject existing invalid rows during normal reads. Audit and repair those
-rows explicitly; the fix does not rewrite stored data. Restoring a serializer
-can also change future wire output, so check that old rows remain readable and
-plan any required data migration. `validate=False` remains an explicit read-side
-escape hatch for controlled inspection, not a substitute for repairing data.
-
-## Agent guidance
-
-When adding intentional failures inside snekql:
-
-1. Raise a `SnekqlError` subclass.
-2. Wrap external exceptions with exception chaining:
-   `raise SnekqlErrorSubclass(message) from error`.
-3. Preserve query context in `ExecutionError` when SQLite execution fails.
-
-## Decimal precision and existing data
-
-`CanonicalDecimal` normalization and native MariaDB `Decimal(precision, scale)`
-checks are independent of Python's active decimal context. Canonical text keeps
-all significant digits, removes fractional trailing zeros and writes signed zero
-as `0`. Native decimal columns reject values that need rounding or exceed their
-integer capacity; they do not silently round values to fit.
-
-Versions affected by context-sensitive normalization, including 0.7.0, could
-round canonical text or accept native values MariaDB then rounded. The corrected
-code does not rewrite existing rows. Lost digits cannot be recovered from the
-stored value alone. Audit affected data against a trusted source and reconcile it
-through explicit application migrations. Check equality queries and unique keys
-when repairing previously rounded values. Normal in-range canonical wire forms
-remain unchanged; no blanket data conversion is required.
+A valid Python value can serialize to something the driver cannot bind. That
+driver failure is an `ExecutionError`, not a result error. A successful write
+does not guarantee exact precision. See [storage](storage.md) for decimal text,
+numeric storage and comparison behavior.
 
 [All guides](README.md)

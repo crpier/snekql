@@ -1,8 +1,9 @@
 """General ON predicates through public Query Builder compilation."""
 
-from typing import ClassVar
+from typing import Annotated, ClassVar
 from uuid import UUID
 
+from pydantic import PlainSerializer
 from snektest import Param, assert_eq, assert_raises, assert_true, test
 
 from snekql import sqlite
@@ -156,7 +157,9 @@ def on_values_use_the_column_codec() -> None:
 
     class Token[S = sqlite.Pending](sqlite.Model[S]):
         __row_type__: ClassVar[sqlite.ReadType[Token[sqlite.Row]]]
-        token: Token.Col[UUID] = sqlite.Text(primary_key=True)
+        token: Token.Col[Annotated[UUID, PlainSerializer(str, return_type=str)]] = (
+            sqlite.Text(primary_key=True)
+        )
 
     compiled = (
         sqlite.select(User)

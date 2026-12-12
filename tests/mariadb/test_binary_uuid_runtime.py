@@ -9,8 +9,13 @@ from pydantic import UUID4, BeforeValidator, PlainSerializer
 from snektest import Param, assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from tests.helpers import initialized_database, provide_mariadb_server
+
+
+def encode_uuid(value: UUID) -> bytes:
+    """Bind the network-order bytes that the unchecked reads below inspect."""
+    return value.bytes
 
 
 class Account[S = mariadb.Pending](mariadb.Model[S]):
@@ -19,7 +24,9 @@ class Account[S = mariadb.Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[Account[mariadb.Row]]]
 
     id: Account.Col[int] = mariadb.Integer(primary_key=True)
-    account_id: Account.Col[UUID] = mariadb.Blob(nullable=False)
+    account_id: Account.Col[
+        Annotated[UUID, PlainSerializer(encode_uuid, return_type=bytes)]
+    ] = mariadb.Blob(nullable=False)
 
 
 @test(mark="medium")
@@ -41,7 +48,7 @@ async def uuid_blob_stores_sixteen_bytes() -> None:
             )
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(mariadb.select(Account.account_id), validate=False)
+            raw = await tx.fetch_one(mariadb.select(Account.account_id), parse="no")
 
     assert_eq(raw, bytes.fromhex("00112233445546778899aabbccddeeff"))
 
@@ -94,7 +101,7 @@ async def uuid_update_writes_binary_values() -> None:
             )
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(mariadb.select(Account.account_id), validate=False)
+            raw = await tx.fetch_one(mariadb.select(Account.account_id), parse="no")
 
     assert_eq(raw, bytes.fromhex("00112233445546778899aabbccddeeff"))
 
@@ -111,7 +118,9 @@ async def constrained_uuid_versions_still_validate_on_fetch() -> None:
         __row_type__: ClassVar[mariadb.ReadType[Versioned[mariadb.Row]]]
 
         id: Versioned.Col[int] = mariadb.Integer(primary_key=True)
-        account_id: Versioned.Col[UUID4] = mariadb.Blob(nullable=False)
+        account_id: Versioned.Col[
+            Annotated[UUID4, PlainSerializer(encode_uuid, return_type=bytes)]
+        ] = mariadb.Blob(nullable=False)
 
     account_id = UUID("00112233-4455-4677-8899-aabbccddeeff")
     async with await initialized_database(
@@ -130,7 +139,7 @@ async def constrained_uuid_versions_still_validate_on_fetch() -> None:
             valid = await tx.fetch_one(
                 mariadb.select(Versioned.account_id).where(Versioned.id.eq(1))
             )
-            with assert_raises(ModelValidationError):
+            with assert_raises(ResultValidationError):
                 await tx.fetch_one(
                     mariadb.select(Versioned.account_id).where(Versioned.id.eq(2))
                 )
@@ -173,7 +182,7 @@ async def custom_uuid_bytes_serializer_keeps_control_of_wire_form() -> None:
             await setup.execute(mariadb.insert(Custom(account_id=account_id)))
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(mariadb.select(Custom.account_id), validate=False)
+            raw = await tx.fetch_one(mariadb.select(Custom.account_id), parse="no")
             logical = await tx.fetch_one(
                 mariadb.select(Custom.account_id).where(
                     Custom.account_id.eq(account_id)
@@ -195,7 +204,9 @@ async def text_uuid_encoding_is_unchanged() -> None:
 
         __row_type__: ClassVar[mariadb.ReadType[TextAccount[mariadb.Row]]]
 
-        account_id: TextAccount.Col[UUID] = mariadb.Text(nullable=False)
+        account_id: TextAccount.Col[
+            Annotated[UUID, PlainSerializer(str, return_type=str)]
+        ] = mariadb.Text(nullable=False)
 
     async with await initialized_database(
         server.config(), models=[TextAccount]
@@ -208,9 +219,7 @@ async def text_uuid_encoding_is_unchanged() -> None:
             )
 
         async with database.transaction() as tx:
-            raw = await tx.fetch_one(
-                mariadb.select(TextAccount.account_id), validate=False
-            )
+            raw = await tx.fetch_one(mariadb.select(TextAccount.account_id), parse="no")
 
     assert_eq(raw, "00112233-4455-4677-8899-aabbccddeeff")
 
@@ -248,7 +257,7 @@ async def legacy_ascii_uuids_remain_readable_but_need_equality_migration() -> No
             matched = await tx.fetch_all(
                 mariadb.select(Account.id).where(Account.account_id.eq(account_id))
             )
-            raw = await tx.fetch_one(mariadb.select(Account.account_id), validate=False)
+            raw = await tx.fetch_one(mariadb.select(Account.account_id), parse="no")
 
     assert_eq(logical, account_id)
     assert_eq(matched, [])
@@ -287,7 +296,7 @@ async def explicit_rewrite_by_stable_key_restores_binary_uuid_equality() -> None
                 mariadb.select(Account.account_id).where(
                     Account.account_id.eq(UUID("00112233-4455-4677-8899-aabbccddeeff"))
                 ),
-                validate=False,
+                parse="no",
             )
 
     assert_eq(raw, bytes.fromhex("00112233445546778899aabbccddeeff"))

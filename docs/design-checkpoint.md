@@ -1,9 +1,10 @@
 # snekql interface design — 2026-12-12
 
-**Design target, not a usage guide.** This is the current record for #603 and
+**Decision record, not a usage guide.** This is the current record for #603 and
 [draft PR #609](https://github.com/crpier/snekql/pull/609). Keep later work in that
-pair. The [API reference](api-reference.md) describes the shipped interface. No
-production implementation, release or merge follows from this document.
+pair. The [API reference](api-reference.md) describes this branch. See the
+[implementation evidence](interface-implementation-plan.md#implementation-evidence)
+for what has actually been exercised. The draft is not a release.
 
 The purpose is **trustworthy Python results from databases we don't control**.
 The [brief](design-brief.md) explains why. Pydantic interprets values. snekql owns
@@ -23,7 +24,7 @@ Where a historical comparison or experiment differs, this document and the
 
 ## One example from declaration to result
 
-The examples describe the target. `tx` is an open SQLite transaction over an
+In these examples, `tx` is an open SQLite transaction over an
 existing table, not a request to create or alter it.
 
 ```python
@@ -103,7 +104,10 @@ unchanged to the driver. This is one policy for INSERT, batch INSERT, UPDATE,
 conflict assignments, comparison bounds and membership elements. No storage-based
 mode switch, serializer registry, global phase flag, public dump knobs or second
 snekql converter. SQL expressions, clocks, schema defaults and omitted markers
-are not values to dump. Native raw parameters are already driver inputs.
+are not values to dump. Native raw parameters are already driver inputs. LIKE
+patterns are SQL patterns, not stored field values. Rendered CHECK integers must
+fit the signed 64-bit literal domain. The [native temporal precision guard](temporal-contracts.md#preserve-precision)
+rejects lossy UTC/civil writes, not finer-grained query bounds.
 
 Round-trip output is for subsequent input, not presentation. Computed fields are
 normally omitted; serializers can observe the flag. Python mode does not turn
@@ -233,7 +237,7 @@ is not an invalid value from a present column.
   expression's own result contract, not the source field's write constraints.
   `COUNT` is an integer; an empty `SUM`, `AVG`, `MIN` or `MAX` can be `None`.
 - Use `db.raw(sql, params=..., row_mode=..., result=RowShape)` for trusted SQL
-  with native parameters. **`result=` is target syntax.** Validate the whole driver
+  with native parameters. Validate the whole driver
   mapping or ordered tuple directly with Pydantic, not model column adapters.
   The same `parse` policy applies at execution. Without `result`, return structural
   `dict[str, object]` or `tuple[object, ...]` rows with no logical promise; require
@@ -304,7 +308,7 @@ DecimalText = Annotated[Decimal, PlainSerializer(str, return_type=str)]
 amount: db.Col[DecimalText] = db.Text(nullable=False)
 ```
 
-No `CanonicalDecimal` in the target interface. Preserve the supplied decimal text
+Preserve the supplied decimal text
 representation produced by the serializer; no intermediate float. Default parsing
 can consume the stored string. Strict parsing can reject it. Text equality,
 membership and uniqueness use database text and collation rules: `1.0` and `1.00`
@@ -332,7 +336,7 @@ or that every successful write is exact.
   storage marker to appease the checker. A physical capability erased by `Col[T]`
   remains a runtime responsibility. Keep ordinary integer operations working.
 
-## D11. Inspection, verification and evidence still needed
+## D11. Inspection, verification and evidence
 
 Keep query construction, `ready`, `.compile()` and redacted `.inspect()` free of
 I/O. Native plan inspection is explicit; execution-based analysis can have effects.
@@ -351,7 +355,7 @@ no authority to modify the database. Keep `matched`, `drift` and `unchecked` dis
 Development advice can point out a scale mismatch or explain a serializer; do not
 turn that advice into a second general-purpose runtime storage validator.
 
-### What is evidence, not implementation
+### Historical experiments and their limits
 
 - The [split-default experiment](../research/split_defaults_610/README.md) checked
   copied `Text` signatures and imported consumers. The bodies ignored the new
@@ -363,14 +367,7 @@ turn that advice into a second general-purpose runtime storage validator.
   unchecked-scalar proofs. None proves the complete interface. The
   [archive](design-evidence/redesign-consolidation-2026-11-15/README.md) preserves
   the original tasks, alternatives and closure records.
-- The remaining work is proof, not another option menu. First check imported
-  declarations and consumers (including dynamic parse choices, unchecked misuse
-  and nested shapes) and exercise the Item example end to end. Then challenge
-  JSON unions, metadata, serializer modes, invalid rows, all-NULL joins, failed
-  streams and RETURNING. Check real driver types, SQL-default rendering/catalog
-  pairs, native precision and guarded operations on both backends. Measure costs
-  on representative queries. Do not claim support from examples alone.
 
-The [implementation plan](interface-implementation-plan.md) records the current
-baseline, proposed public test boundaries and order of work, starting with
-`Item.active`. No production changes are part of this design pass.
+The [implementation plan](interface-implementation-plan.md) records the baseline,
+confirmed public boundaries and implementation checks. Historical overlays are not
+production code or the evidence for the current interface.

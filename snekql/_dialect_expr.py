@@ -24,6 +24,8 @@ lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
 lazy from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+lazy from snekql.errors import ParseMode
+
 if TYPE_CHECKING:
     lazy from snekql.expressions import Predicate
     lazy from snekql.model import Table
@@ -105,7 +107,7 @@ class PolicySelectable(Protocol):
     """A derived output that retains its source's column-validation policy."""
 
     def __decode_with_policy__(
-        self, raw: object, *, backend: StorageBackend, validate: bool
+        self, raw: object, *, backend: StorageBackend, parse: ParseMode
     ) -> object: ...
 
 

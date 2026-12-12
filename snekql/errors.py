@@ -2,6 +2,9 @@
 
 lazy from dataclasses import dataclass, field
 lazy from typing import TYPE_CHECKING, Literal
+lazy from warnings import catch_warnings
+
+lazy from pydantic import ValidationError
 
 lazy from snekql._telemetry import ParameterVisibility, format_bound_params
 
@@ -54,7 +57,7 @@ class ModelDeclarationError(ModelError):
 
 
 class ModelValidationError(ModelError):
-    """Raised when pending or fetched table model values fail validation."""
+    """Raised when application model values fail validation."""
 
 
 class FrozenModelError(ModelError):
@@ -243,36 +246,145 @@ class RawResultShapeError(DatabaseRuntimeError):
     """Raw result metadata or row structure violates its consumption contract."""
 
 
+type ParseMode = Literal["default", "strict", "no"]
+type ResultOperation = Literal[
+    "execute", "fetch_all", "fetch_one", "fetch_one_or_none", "fetch_chunks"
+]
+type _ResultPath = tuple[str | int, ...]
+
+
 @dataclass(frozen=True)
-class _RawValidationDetail:
+class _ValidationDetail:
     """A fixed error code and redacted path, never original validator data."""
 
     code: str
     location: tuple[Literal["<redacted>"], ...]
+    path: _ResultPath = ()
 
 
-class RawResultValidationError(DatabaseRuntimeError):
-    """A fetched raw row failed its declared result contract.
+_SAFE_VALIDATION_CODES = {
+    code: code
+    for code in (
+        "missing",
+        "json_invalid",
+        "json_type",
+        "int_parsing",
+        "int_type",
+        "int_from_float",
+        "float_parsing",
+        "float_type",
+        "string_type",
+        "string_too_short",
+        "string_too_long",
+        "bool_parsing",
+        "bool_type",
+        "tuple_type",
+        "list_type",
+        "dict_type",
+        "model_type",
+        "dataclass_type",
+        "extra_forbidden",
+        "none_required",
+        "greater_than",
+        "greater_than_equal",
+        "less_than",
+        "less_than_equal",
+        "literal_error",
+        "value_error",
+        "assertion_error",
+        "too_short",
+        "too_long",
+    )
+}
+"""Reviewed built-in codes; custom and unknown codes never cross the boundary."""
 
-    `details` contains only redacted locations and package-approved error codes.
-    `row_index` is zero-based across the entire operation, including streams.
+
+def _safe_path(
+    location: tuple[int | str, ...], labels: tuple[str, ...], width: int
+) -> _ResultPath:
+    """Only the first component can be matched against the declared shape."""
+    if location:
+        first = location[0]
+        if type(first) is int and 0 <= first < width:
+            return (first,)
+        if type(first) is str and first in labels:
+            return (first,)
+    return ()
+
+
+def _validation_details(
+    error: Exception, *, labels: tuple[str, ...] = (), width: int = 0
+) -> tuple[_ValidationDetail, ...]:
+    """Discard input, context and arbitrary messages, including custom codes."""
+
+    if isinstance(error, ValidationError):
+        try:
+            # Pydantic also formats user-supplied context when include_context
+            # is false. Keep those warnings inside the diagnostic boundary.
+            with catch_warnings(action="ignore"):
+                details = error.errors(
+                    include_url=False, include_input=False, include_context=False
+                )
+            return tuple(
+                _ValidationDetail(
+                    code=_SAFE_VALIDATION_CODES.get(
+                        detail["type"], "custom_validation_error"
+                    ),
+                    location=tuple("<redacted>" for _ in detail["loc"][:16]),
+                    path=_safe_path(detail["loc"], labels, width),
+                )
+                for detail in details[:16]
+            )
+        except Exception:
+            # Even rendering a user-defined validation context can fail.
+            return (_ValidationDetail(code="custom_validation_error", location=()),)
+    return (_ValidationDetail(code="custom_validation_error", location=()),)
+
+
+class ResultValidationError(SnekqlError):
+    """A value contract failed. Row indices count from zero across batches.
+
+    Paths contain only declared fields or output slots, never driver keys.
     """
 
     def __init__(
         self,
         *,
-        operation: Literal[
-            "fetch_all", "fetch_one", "fetch_one_or_none", "fetch_chunks"
-        ],
+        operation: ResultOperation,
+        parse: ParseMode,
         row_index: int,
-        details: tuple[_RawValidationDetail, ...],
+        details: tuple[_ValidationDetail, ...],
+        path: _ResultPath = (),
     ) -> None:
-        super().__init__("raw result validation failed")
-        self.operation: Literal[
-            "fetch_all", "fetch_one", "fetch_one_or_none", "fetch_chunks"
-        ] = operation
-        self.row_index: int = row_index
-        self.details: tuple[_RawValidationDetail, ...] = details
+        super().__init__("result validation failed")
+        self.operation = operation
+        self.parse = parse
+        self.row_index = row_index
+        self.path = path or (details[0].path if details else ())
+        self.details = details
+        self.code = details[0].code if details else "custom_validation_error"
+
+
+class _InvalidValueError(Exception):
+    """Carry only trusted path components across nested materializers."""
+
+    def __init__(
+        self, error: Exception, *path: str | int, labels: tuple[str, ...] = ()
+    ) -> None:
+        super().__init__()
+        self.details = _validation_details(error, labels=labels)
+        self.path = path or (self.details[0].path if self.details else ())
+
+    def public(
+        self, operation: ResultOperation, parse: ParseMode, row_index: int
+    ) -> ResultValidationError:
+        return ResultValidationError(
+            operation=operation,
+            parse=parse,
+            row_index=row_index,
+            path=self.path,
+            details=self.details,
+        )
 
 
 class SchemaError(SnekqlError):

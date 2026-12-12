@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import ClassVar
 
-from snektest import Param, assert_eq, assert_in, assert_raises, load_fixture, test
+from snektest import Param, assert_eq, assert_in, load_fixture, test
 
 from snekql import mariadb
 from tests.helpers import initialized_database, provide_mariadb_server
@@ -88,10 +88,10 @@ def direct_decimal_reference_comparison_encodes() -> None:
     [Param(value="1000000.00", name="precision"), Param(value="1.251", name="scale")],
     mark="fast",
 )
-def direct_decimal_reference_rejects_out_of_bounds(amount: str) -> None:
-    """Copying native dimensions must retain precision and scale validation."""
-    with assert_raises(mariadb.ModelValidationError):
-        mariadb.insert(Reference(amount=Decimal(amount))).compile()
+def direct_decimal_reference_preserves_parameter(amount: str) -> None:
+    """The copied SQL dimensions are not an application input constraint."""
+    compiled = mariadb.insert(Reference(amount=Decimal(amount))).compile()
+    assert_eq(compiled.params, (Decimal(amount), None))
 
 
 @test(mark="slow")

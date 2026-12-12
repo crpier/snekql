@@ -10,8 +10,8 @@ from snekql import sqlite
 class BinStock[State = sqlite.Pending](sqlite.Model[State]):
     __row_type__: ClassVar[sqlite.ReadType[BinStock[sqlite.Row]]]
     code: sqlite.Col[str] = sqlite.Text(primary_key=True)
-    stock: sqlite.Col[int] = sqlite.Integer()
-    capacity: sqlite.Col[int] = sqlite.Integer()
+    stock: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    capacity: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
 
 MIGRATIONS = {

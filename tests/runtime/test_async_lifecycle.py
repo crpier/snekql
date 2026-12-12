@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 
 import anyio
 import anyio.lowlevel
@@ -209,13 +209,13 @@ class _CannedQueryCodec:
         query: _ExecutableSelect[Any, Any, Any, ResultT],
         *,
         cardinality: SelectCardinality,
-        validate: bool = True,
+        parse: Literal["default", "strict", "no"] = "default",
         allow_buffered_limit: bool = False,
     ) -> SelectPlan[object]:
         return SQLITE_CODEC.compile_select_plan(
             query,
             cardinality=cardinality,
-            validate=validate,
+            parse=parse,
             allow_buffered_limit=allow_buffered_limit,
         )
 
@@ -223,20 +223,20 @@ class _CannedQueryCodec:
         self,
         query: _ExecutableWrite[Any, ResultT],
         *,
-        validate: bool = True,
+        parse: Literal["default", "strict", "no"] = "default",
     ) -> WritePlan[object]:
-        return SQLITE_CODEC.compile_write_plan(query, validate=validate)
+        return SQLITE_CODEC.compile_write_plan(query, parse=parse)
 
     def materialize_select_row(
         self,
         query: AnySelectQuery,
         row: Sequence[object],
         *,
-        validate: bool = True,
+        parse: Literal["default", "strict", "no"] = "default",
     ) -> object:
         _ = query
         _ = row
-        _ = validate
+        _ = parse
         return object()
 
     def materialize_write_rows(
@@ -244,11 +244,11 @@ class _CannedQueryCodec:
         query: object,
         rows: Sequence[Sequence[object]],
         *,
-        validate: bool = True,
+        parse: Literal["default", "strict", "no"] = "default",
     ) -> list[object]:
         _ = query
         _ = rows
-        _ = validate
+        _ = parse
         return []
 
 

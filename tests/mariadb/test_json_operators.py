@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from pydantic import Json
 from snektest import assert_eq, assert_raises, test
 
 from snekql import mariadb
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from snekql.mariadb import Pending, Row, select
 from tests.helpers import MARIADB_CODEC
 
@@ -24,7 +25,7 @@ class _Profiled[S = Pending](mariadb.Model[S]):
     __row_type__: ClassVar[mariadb.ReadType[_Profiled[Row]]]
 
     name: _Profiled.Col[str] = mariadb.Text(nullable=False)
-    profile: _Profiled.JsonCol[dict[str, object]] = mariadb.Json(nullable=False)
+    profile: _Profiled.JsonCol[Json[dict[str, object]]] = mariadb.Json(nullable=False)
 
 
 @test(mark="fast")
@@ -125,9 +126,10 @@ def json_extract_int_rejects_a_non_integer_value() -> None:
     query = select(_Profiled.profile.json_extract_int("$.age"))
     # The spec-enumerated non-integer JSON scalars: a string, a float, and a
     # JSON null literal (distinct from SQL NULL, which decodes to ``None``).
+    plan = MARIADB_CODEC.compile_select_plan(query, cardinality="one")
     for raw in (b'"hello"', b"12.5", b"null"):
-        with assert_raises(ModelValidationError):
-            _ = MARIADB_CODEC.materialize_select_row(query, (raw,))
+        with assert_raises(ResultValidationError):
+            _ = plan.materialize([(raw,)])
 
 
 @test(mark="fast")

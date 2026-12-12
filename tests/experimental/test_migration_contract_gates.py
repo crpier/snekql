@@ -13,7 +13,7 @@ class Checked[S = mariadb.Pending](mariadb.Model[S]):
     """An ordinary generated CHECK must not be mistaken for JSON validity proof."""
 
     __row_type__: ClassVar[mariadb.ReadType[Checked[mariadb.Row]]]
-    value: mariadb.Col[int] = mariadb.Integer()
+    value: mariadb.Col[int] = mariadb.Integer(nullable=False)
 
     @classmethod
     def __checks__(cls) -> list[mariadb.CheckConstraint[Checked[S]]]:
@@ -94,7 +94,7 @@ async def generated_check_language_survives_native_rendering(case: str) -> None:
     class Rules[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Rules[mariadb.Row]]]
         value: mariadb.Col[int | None] = mariadb.Integer(nullable=True)
-        label: mariadb.Col[str] = mariadb.Text()
+        label: mariadb.Col[str] = mariadb.Text(nullable=False)
 
         @classmethod
         def __checks__(cls) -> list[mariadb.CheckConstraint[Rules[S]]]:

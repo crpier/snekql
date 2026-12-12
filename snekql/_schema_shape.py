@@ -19,7 +19,11 @@ lazy from dataclasses import dataclass, field
 lazy from snekql._check_catalog import CheckShape, normalize_check
 lazy from snekql._checks import CheckExpression
 lazy from snekql._schema_verification import SchemaVerificationFact
-lazy from snekql._server_defaults import LiteralDefaultShape, compare_literal_default
+lazy from snekql._server_defaults import (
+    ClockDefaultShape,
+    LiteralDefaultShape,
+    compare_literal_default,
+)
 
 _COMMON_LIMITS = (
     (
@@ -64,10 +68,11 @@ class ColumnShape:
     nullable: bool
     primary_key: bool
     auto_increment: bool
-    server_default: str | LiteralDefaultShape | None
+    server_default: str | ClockDefaultShape | LiteralDefaultShape | None
     collation: str | None
     datetime_precision: int | None = None
     unsigned: bool | None = None
+    null_default_ambiguous: bool = False
 
 
 @dataclass(frozen=True)
@@ -233,21 +238,6 @@ def _column_differences(
             )
             if status == "drift":
                 differences.append(default_detail)
-            if (
-                expected_value.backend == "mariadb"
-                and expected_value.value is None
-                and actual_value is None
-                and actual.nullable
-            ):
-                comparison.facts.append(
-                    SchemaVerificationFact(
-                        comparison.table_name,
-                        expected.name,
-                        "column.server_default_explicitness",
-                        "unchecked",
-                        "MariaDB does not distinguish implicit NULL from an explicit DEFAULT NULL clause",
-                    )
-                )
             continue
         # Missing optional metadata is not evidence of a successful inspection.
         if (
@@ -263,6 +253,22 @@ def _column_differences(
             detail=detail,
         ):
             differences.append(detail)
+    if actual.null_default_ambiguous and (
+        expected.server_default is None
+        or (
+            isinstance(expected.server_default, LiteralDefaultShape)
+            and expected.server_default.value is None
+        )
+    ):
+        comparison.facts.append(
+            SchemaVerificationFact(
+                comparison.table_name,
+                expected.name,
+                "column.server_default_explicitness",
+                "unchecked",
+                "MariaDB does not distinguish implicit NULL from an explicit DEFAULT NULL clause",
+            )
+        )
     return differences
 
 

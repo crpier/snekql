@@ -1,11 +1,12 @@
-"""Bare timedelta storage behavior over MariaDB Integer and Text columns."""
+"""Plain and explicitly serialized timedelta behavior over MariaDB Integer and Text columns."""
 
 from __future__ import annotations
 
 import warnings
 from datetime import timedelta
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
+from pydantic import PlainSerializer, TypeAdapter, ValidationError
 from snektest import assert_eq, assert_raises, load_fixture, test
 
 from snekql import mariadb
@@ -19,6 +20,17 @@ from snekql.mariadb import (
 )
 from tests.helpers import initialized_database, provide_mariadb_server
 
+_DURATION = TypeAdapter(timedelta)
+
+
+def _iso_duration(value: timedelta) -> str:
+    text = _DURATION.dump_python(value, mode="json")
+    assert isinstance(text, str)
+    return text
+
+
+IsoDuration = Annotated[timedelta, PlainSerializer(_iso_duration, return_type=str)]
+
 
 class IntegerDurationRow[S = Pending](mariadb.Model[S]):
     """Table declaring a timedelta over an Integer storage class."""
@@ -28,7 +40,22 @@ class IntegerDurationRow[S = Pending](mariadb.Model[S]):
     __tablename__ = "timedelta_integer_duration"
 
     id: IntegerDurationRow.Col[int] = mariadb.Integer(primary_key=True)
-    elapsed: IntegerDurationRow.Col[timedelta] = mariadb.Integer(nullable=False)
+    elapsed: IntegerDurationRow.Col[IsoDuration] = mariadb.Integer(nullable=False)
+
+
+@test()
+def plain_timedelta_keeps_python_mode_on_integer_storage() -> None:
+    """Without a serializer, neither integer units nor ISO text are inferred."""
+
+    class Plain[S = Pending](mariadb.Model[S]):
+        __row_type__: ClassVar[mariadb.ReadType[Plain[Row]]]
+
+        elapsed: Plain.Col[timedelta] = mariadb.Integer()
+
+    value = timedelta(seconds=9, microseconds=1)
+    assert_eq(insert(Plain(elapsed=value)).compile().params, (value,))
+    with assert_raises(ValidationError):
+        Plain.elapsed.decode("PT9S", backend="mariadb", parse="strict")
 
 
 with warnings.catch_warnings():
@@ -42,7 +69,7 @@ with warnings.catch_warnings():
         __tablename__ = "timedelta_text_roundtrip"
 
         id: RoundTripRow.Col[int] = mariadb.Integer(primary_key=True)
-        elapsed: RoundTripRow.Col[timedelta] = mariadb.Text(nullable=False)
+        elapsed: RoundTripRow.Col[IsoDuration] = mariadb.Text(nullable=False)
 
     class OrderedRow[S = Pending](mariadb.Model[S]):
         """Text-stored timedelta table for ordering checks."""
@@ -52,7 +79,7 @@ with warnings.catch_warnings():
         __tablename__ = "timedelta_text_order"
 
         id: OrderedRow.Col[int] = mariadb.Integer(primary_key=True)
-        elapsed: OrderedRow.Col[timedelta] = mariadb.Text(nullable=False)
+        elapsed: OrderedRow.Col[IsoDuration] = mariadb.Text(nullable=False)
 
 
 @test(mark="medium")
@@ -66,11 +93,11 @@ async def strict_bigint_column_rejects_duration_text_at_insert() -> None:
     server = await load_fixture(provide_mariadb_server())
     database = await initialized_database(server.config(), models=[IntegerDurationRow])
     try:
+        statement = insert(IntegerDurationRow(id=1, elapsed=timedelta(seconds=9)))
+        assert_eq(statement.compile().params, (1, "PT9S"))
         with assert_raises(ExecutionError):
             async with database.transaction() as tx:
-                await tx.execute(
-                    insert(IntegerDurationRow(id=1, elapsed=timedelta(seconds=9)))
-                )
+                await tx.execute(statement)
     finally:
         await database.close()
 
@@ -85,9 +112,9 @@ async def text_column_round_trips_timedelta_values() -> None:
         async with database.transaction() as tx:
             await tx.execute(insert(RoundTripRow(id=1, elapsed=timedelta(seconds=9))))
             await tx.execute(insert(RoundTripRow(id=2, elapsed=timedelta(seconds=-5))))
-            fetched = await tx.fetch_all(
-                select(RoundTripRow.elapsed).order_by(RoundTripRow.id.asc())
-            )
+            query = select(RoundTripRow.elapsed).order_by(RoundTripRow.id.asc())
+            assert_eq(await tx.fetch_all(query, parse="no"), ["PT9S", "-PT5S"])
+            fetched = await tx.fetch_all(query)
     finally:
         await database.close()
 

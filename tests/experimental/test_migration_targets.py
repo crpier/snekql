@@ -53,7 +53,7 @@ class Entry[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[Entry[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    title: mariadb.Col[str] = mariadb.Text()
+    title: mariadb.Col[str] = mariadb.Text(nullable=False)
 
 
 @test(mark="slow")
@@ -224,7 +224,7 @@ class EntryWithNote[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entry"
     __row_type__: ClassVar[mariadb.ReadType[EntryWithNote[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    title: mariadb.Col[str] = mariadb.Text()
+    title: mariadb.Col[str] = mariadb.Text(nullable=False)
     note: mariadb.Col[str | None] = mariadb.Text(nullable=True)
 
 
@@ -269,7 +269,7 @@ class RequiredEntry[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entry"
     __row_type__: ClassVar[mariadb.ReadType[RequiredEntry[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    note: mariadb.Col[str] = mariadb.Text()
+    note: mariadb.Col[str] = mariadb.Text(nullable=False)
 
 
 @test(mark="slow")
@@ -311,7 +311,7 @@ class Counter[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[Counter[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    count: mariadb.Col[int] = mariadb.Integer()
+    count: mariadb.Col[int] = mariadb.Integer(nullable=False)
 
 
 @test(mark="slow")
@@ -1411,16 +1411,16 @@ class NativeTypes[S = mariadb.Pending](mariadb.Model[S]):
 
     __row_type__: ClassVar[mariadb.ReadType[NativeTypes[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    label: mariadb.Col[str] = mariadb.Text(length=12)
-    amount: mariadb.Col[Decimal] = mariadb.Decimal(12, 3)
-    at: mariadb.Col[mariadb.UtcDatetime] = mariadb.DateTime(precision=6)
-    day: mariadb.Col[date] = mariadb.Date()
-    enabled: mariadb.Col[bool] = mariadb.Boolean()
-    ratio: mariadb.Col[float] = mariadb.Real()
-    payload: mariadb.Col[bytes] = mariadb.Blob()
-    notes: mariadb.Col[str] = mariadb.LongText()
-    metadata: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
-    key: mariadb.Col[UUID] = mariadb.Uuid()
+    label: mariadb.Col[str] = mariadb.Text(nullable=False, length=12)
+    amount: mariadb.Col[Decimal] = mariadb.Decimal(12, 3, nullable=False)
+    at: mariadb.Col[mariadb.UtcDatetime] = mariadb.DateTime(nullable=False, precision=6)
+    day: mariadb.Col[date] = mariadb.Date(nullable=False)
+    enabled: mariadb.Col[bool] = mariadb.Boolean(nullable=False)
+    ratio: mariadb.Col[float] = mariadb.Real(nullable=False)
+    payload: mariadb.Col[bytes] = mariadb.Blob(nullable=False)
+    notes: mariadb.Col[str] = mariadb.LongText(nullable=False)
+    metadata: mariadb.JsonCol[dict[str, int]] = mariadb.Json(nullable=False)
+    key: mariadb.Col[UUID] = mariadb.Uuid(nullable=False)
 
 
 @test(mark="slow")
@@ -1899,7 +1899,7 @@ async def mariadb_auto_increment_binds_by_name_without_claiming_counter_values()
     class AutoEntry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[AutoEntry[mariadb.Row]]]
         id: mariadb.Col[int] = mariadb.Integer(primary_key=True, auto_increment=True)
-        auto_increment: mariadb.Col[int] = mariadb.Integer()
+        auto_increment: mariadb.Col[int] = mariadb.Integer(nullable=False)
 
     draft = migrations.generate("001", [AutoEntry], backend="mariadb")
     original = draft.target.tables[0]
@@ -2712,9 +2712,9 @@ async def mariadb_generated_indexes_coexist_with_primary_and_json_claims() -> No
     class Indexed[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[Indexed[mariadb.Row]]]
         id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-        title: mariadb.Col[str] = mariadb.Text(index=True)
-        code: mariadb.Col[str] = mariadb.Text(unique=True)
-        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json()
+        title: mariadb.Col[str] = mariadb.Text(nullable=False, index=True)
+        code: mariadb.Col[str] = mariadb.Text(nullable=False, unique=True)
+        payload: mariadb.JsonCol[dict[str, int]] = mariadb.Json(nullable=False)
 
     package = migrations.compile(
         migrations.generate("001", [Indexed], backend="mariadb")
@@ -2737,8 +2737,8 @@ async def mariadb_generated_composite_prefix_index_can_complete() -> None:
     class PrefixEntry[S = mariadb.Pending](mariadb.Model[S]):
         __row_type__: ClassVar[mariadb.ReadType[PrefixEntry[mariadb.Row]]]
         id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-        tenant: mariadb.Col[int] = mariadb.Integer()
-        title: mariadb.Col[str] = mariadb.Text(length=255)
+        tenant: mariadb.Col[int] = mariadb.Integer(nullable=False)
+        title: mariadb.Col[str] = mariadb.Text(nullable=False, length=255)
         __indexes__: ClassVar = [
             mariadb.Index(
                 tenant, title, prefix_lengths=(None, 16), name="by_tenant_title"

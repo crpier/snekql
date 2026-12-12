@@ -1,7 +1,7 @@
 # Defaults and nullability
 
-**Design target, 2026-12-12.** Part of the [interface design](design-checkpoint.md)
-for #603 / draft #609, not the shipped runtime. The maintainer chose independent
+**Declaration contract, 2026-12-12.** Part of the [interface design](design-checkpoint.md)
+for #603 / draft #609, not a released version. The maintainer chose independent
 Python and SQL defaults, SQL-style nullability, explicit pending defaults and the
 initial backend lists. Timing, diagnostics and the detailed restrictions below
 are decisions made under the delegated design brief. Backend support is conditional
@@ -92,8 +92,8 @@ not arbitrary objects convertible to those kinds. Never infer SQL from a string:
 | MariaDB | `Integer()` | `int` in range, not `bool` | Integer literal |
 | MariaDB | `Boolean()` | `bool` | Backend boolean literal |
 | MariaDB | `Text()` or `LongText()` | `str` | Quoted text within declared capacity |
-| MariaDB | `Decimal(p, s)` | Exact finite `decimal.Decimal` | Exact decimal literal, conditional on verification |
-| MariaDB | `Json()` | Encoded JSON `str` | JSON document text, conditional on verification |
+| MariaDB | `Decimal(p, s)` | Exact finite `decimal.Decimal` | Exact decimal literal without rounding |
+| MariaDB | `Json()` | Encoded JSON `str` | JSON document text without reserialization |
 | Both | Eligible nullable non-key storage | `None` | SQL NULL, not a document |
 | Both | Supported UTC timestamp storage | `db.CurrentTimestamp` | Database clock, never a Python factory |
 
@@ -136,8 +136,8 @@ rewrite applied history or grant ownership of the schema.
 Distinguish **matched**, **drift** and **unchecked**. Unknown expressions are not
 matches. If a catalog cannot distinguish an implicit NULL from explicit `DEFAULT
 NULL`, report the limit rather than certify clause identity. Treat an unsupported
-live default as a limitation, not permission to replace it. Keep MariaDB exact
-Decimal and JSON defaults unavailable until backend tests demonstrate safe DDL,
-actual omission behavior and reliable catalog comparison, including negative cases.
-The [typing experiment](../research/split_defaults_610/README.md) established none
-of those database guarantees.
+live default as a limitation, not permission to replace it. The draft supports
+MariaDB exact Decimal and encoded JSON defaults: [driver checks](../tests/runtime/test_independent_defaults_603_mariadb.py)
+exercise DDL, actual omission, catalog comparison and negative cases. The earlier
+[typing experiment](../research/split_defaults_610/README.md) established none of
+those database guarantees.

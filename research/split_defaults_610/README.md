@@ -2,6 +2,11 @@
 
 **2026-11-15. Static feasibility result, not a production implementation.**
 
+**Replay note for #609:** The commands and counts below describe the historical
+checkout. The [live harness](../../tests/experimental/test_split_defaults_610.py)
+now runs imported consumers against the actual package. The old missing-keyword
+probe must pass, not fail. Use the archive for the original overlay.
+
 **Current tracking: issue #603 / draft PR #609 only.** Former #610/#611 are
 provenance, not separate ongoing queues. Original source/context is preserved in
 the [consolidation archive](../../docs/design-evidence/redesign-consolidation-2026-11-15/README.md).

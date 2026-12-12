@@ -6,7 +6,9 @@ lazy from typing import Literal, TypeForm, overload
 lazy from snekql._raw import RawStatement as _RawStatement
 lazy from snekql._raw import RowMode, build_raw
 
-type RawStatement[RowT] = _RawStatement[Literal["sqlite"], RowT]
+type RawStatement[RowT, TypedT: bool = Literal[True]] = _RawStatement[
+    Literal["sqlite"], RowT, TypedT
+]
 
 
 @overload
@@ -14,9 +16,9 @@ def raw(
     sql: str,
     *,
     params: Mapping[str, object] | Sequence[object] | None = None,
-    validate: None = None,
+    result: None = None,
     row_mode: Literal["mapping"] = "mapping",
-) -> RawStatement[dict[str, object]]: ...
+) -> RawStatement[dict[str, object], Literal[False]]: ...
 
 
 @overload
@@ -24,9 +26,9 @@ def raw(
     sql: str,
     *,
     params: Mapping[str, object] | Sequence[object] | None = None,
-    validate: None = None,
+    result: None = None,
     row_mode: Literal["tuple"],
-) -> RawStatement[tuple[object, ...]]: ...
+) -> RawStatement[tuple[object, ...], Literal[False]]: ...
 
 
 @overload
@@ -34,9 +36,9 @@ def raw(
     sql: str,
     *,
     params: Mapping[str, object] | Sequence[object] | None = None,
-    validate: None = None,
+    result: None = None,
     row_mode: RowMode,
-) -> RawStatement[dict[str, object] | tuple[object, ...]]: ...
+) -> RawStatement[dict[str, object] | tuple[object, ...], Literal[False]]: ...
 
 
 @overload
@@ -44,7 +46,7 @@ def raw[RowT](
     sql: str,
     *,
     params: Mapping[str, object] | Sequence[object] | None = None,
-    validate: TypeForm[RowT],
+    result: TypeForm[RowT],
     row_mode: RowMode = "mapping",
 ) -> RawStatement[RowT]: ...
 
@@ -53,9 +55,9 @@ def raw(
     sql: str,
     *,
     params: Mapping[str, object] | Sequence[object] | None = None,
-    validate: object = None,
+    result: object = None,
     row_mode: RowMode = "mapping",
-) -> RawStatement[object]:
+) -> RawStatement[object, bool]:
     """Declare trusted SQL with native parameters, without database IO.
 
     Values belong in parameters, never interpolated into SQL. Each Transaction
@@ -67,4 +69,4 @@ def raw(
     'SELECT 1 AS answer'
     """
 
-    return build_raw("sqlite", sql, params=params, validate=validate, row_mode=row_mode)
+    return build_raw("sqlite", sql, params=params, result=result, row_mode=row_mode)

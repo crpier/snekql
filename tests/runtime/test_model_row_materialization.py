@@ -1,12 +1,12 @@
 """Whole-model reads retain descriptor and model assignment contracts (#498)."""
 
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar, Literal, cast
 
 from annotated_types import Ge
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
-from snekql.errors import FrozenModelError, ModelValidationError
+from snekql.errors import FrozenModelError, ResultValidationError
 from snekql.storage import Attr, StorageBackend
 from tests.helpers import initialized_database
 
@@ -16,9 +16,13 @@ class ScaledColumn(Attr[Any, Any, Any, Any, Any]):
         super().__set__(instance, value * 2)
 
     def decode(
-        self, value: object, *, backend: StorageBackend, validate: bool = True
+        self,
+        value: object,
+        *,
+        backend: StorageBackend,
+        parse: Literal["default", "strict", "no"] = "default",
     ) -> object:
-        decoded = super().decode(value, backend=backend, validate=validate)
+        decoded = super().decode(value, backend=backend, parse=parse)
         # Whole-model aliases must decode using the original model's columns.
         return decoded if self.owner is SetterReading else 1000
 
@@ -95,18 +99,13 @@ async def reused_model_query_preserves_each_validation_policy(mode: str) -> None
         )
         query = sqlite.select(ValidatedReading)
 
-        async def read(*, validate: bool) -> list[int]:
+        async def read(*, parse: Literal["default", "strict", "no"]) -> list[object]:
             if mode == "buffered":
-                return [
-                    cast("Any", row).value
-                    for row in await tx.fetch_all(query, validate=validate)
-                ]
-            async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
-                return [
-                    cast("Any", row).value async for chunk in chunks for row in chunk
-                ]
+                return list(await tx.fetch_all(query, parse=parse))
+            async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
+                return [row async for chunk in chunks for row in chunk]
 
-        assert_eq(await read(validate=False), [-5])
-        with assert_raises(ModelValidationError):
-            await read(validate=True)
-        assert_eq(await read(validate=False), [-5])
+        assert_eq(await read(parse="no"), [{"value": -5}])
+        with assert_raises(ResultValidationError):
+            await read(parse="default")
+        assert_eq(await read(parse="no"), [{"value": -5}])

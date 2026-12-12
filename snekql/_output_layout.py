@@ -4,6 +4,7 @@ lazy from dataclasses import dataclass
 lazy from typing import Any, Protocol, runtime_checkable
 
 lazy from snekql._dialect_expr import SqlCompilable
+lazy from snekql._materialization_shape import ProjectionPresence
 lazy from snekql._output_domain import OutputDomain, output_domain
 lazy from snekql._output_label import _OutputLabel
 lazy from snekql._output_provenance import OutputProvenance
@@ -15,7 +16,7 @@ lazy from snekql._query_state import (
 )
 lazy from snekql._value_decode import _decode_projection_field
 lazy from snekql._value_expression import ValueExpression
-lazy from snekql.errors import QueryConstructionError
+lazy from snekql.errors import ParseMode, QueryConstructionError
 lazy from snekql.expressions import _Scalar
 lazy from snekql.model import BackendFamily, require_model_backend
 lazy from snekql.storage import Attr
@@ -33,14 +34,14 @@ class OutputSlot:
     backend: BackendFamily
     nullable_models: frozenset[type[object]]
 
-    def decode(self, raw: object, *, validate: bool) -> object:
+    def decode(self, raw: object, *, parse: ParseMode) -> object:
         """Decode source values, never intermediate application result models."""
         return _decode_projection_field(
             self.source,
             raw,
             nullable_models=self.nullable_models,
             backend=self.backend,
-            validate=validate,
+            parse=parse,
         )
 
     def encode_comparison(self, value: object) -> object:
@@ -60,9 +61,12 @@ class OutputLayout:
 
     slots: tuple[OutputSlot, ...]
     presence_name: str
+    witness_names: tuple[str | None, ...]
 
 
-def build_output_layout(state: SelectState) -> OutputLayout:
+def build_output_layout(
+    state: SelectState, alternate: SelectState | None = None
+) -> OutputLayout:
     projection = state.named_projection
     if projection is None or len(projection.labels) != len(state.fields):
         msg = "CTE layout requires a complete named projection"
@@ -82,7 +86,9 @@ def build_output_layout(state: SelectState) -> OutputLayout:
                 source, nullable_models=nullable_models
             ),
             backend=backend,
-            nullable_models=nullable_models,
+            # The materializer bypasses proven absence before calling the
+            # decoder. A present NULL must traverse every source contract.
+            nullable_models=frozenset(),
         )
         for label, token, source in zip(
             projection.labels, tokens, state.fields, strict=True
@@ -92,7 +98,22 @@ def build_output_layout(state: SelectState) -> OutputLayout:
     presence_name = "__snekql_present"
     while presence_name.casefold() in names:
         presence_name += "_"
-    return OutputLayout(slots, presence_name)
+    witnesses = ProjectionPresence.for_state(state).witnesses
+    other = (
+        ProjectionPresence.for_state(alternate).witnesses
+        if alternate is not None
+        else ()
+    )
+    witness_names: list[str | None] = []
+    for index, witness in enumerate(witnesses):
+        if witness is None and (not other or other[index] is None):
+            witness_names.append(None)
+            continue
+        name = f"{presence_name}_{index}"
+        while name.casefold() in names:
+            name += "_"
+        witness_names.append(name)
+    return OutputLayout(slots, presence_name, tuple(witness_names))
 
 
 def definition_output_domain(state: SelectState, source: object) -> OutputDomain:

@@ -1,13 +1,13 @@
 """Multi-field results preserve decoder order and fail rather than truncate."""
 
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Literal, cast
 from uuid import UUID
 
 from pydantic import BaseModel, field_validator
 from snektest import Param, assert_eq, assert_is, assert_raises, load_fixture, test
 
 from snekql import mariadb, sqlite
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from snekql.storage import StorageBackend
 from tests.helpers import initialized_database
 from tests.runtime.test_named_codecs import (
@@ -26,13 +26,17 @@ class OrderedColumn(PolicyColumn):
     calls: ClassVar[list[tuple[str, object]]] = []
 
     def __decode_with_policy__(
-        self, raw: object, *, backend: StorageBackend, validate: bool
+        self,
+        raw: object,
+        *,
+        backend: StorageBackend,
+        parse: Literal["default", "strict", "no"],
     ) -> object:
         OrderedColumn.calls.append((cast("str", self.name), raw))
         if raw == -1:
             msg = "decoder stopped"
             raise StopIteration(msg)
-        return super().__decode_with_policy__(raw, backend=backend, validate=validate)
+        return super().__decode_with_policy__(raw, backend=backend, parse=parse)
 
 
 class OrderedReading[S = sqlite.Pending](sqlite.Model[S]):
@@ -70,7 +74,9 @@ async def multi_field_decoder_order_policy_and_stop_failure(mode: str) -> None:
     ):
         await tx.execute(sqlite.insert(OrderedReading(first=1, second=2, third=3)))
 
-        async def read(*, named: bool, validate: bool) -> Any:
+        async def read(
+            *, named: bool, parse: Literal["default", "strict", "no"]
+        ) -> Any:
             if mode == "returning":
                 write = (
                     sqlite.update(OrderedReading).all().set(OrderedReading.first.to(1))
@@ -89,7 +95,7 @@ async def multi_field_decoder_order_policy_and_stop_failure(mode: str) -> None:
                         OrderedReading.third,
                     )
                 )
-                return (await tx.execute(q, validate=validate))[0]
+                return (await tx.execute(q, parse=parse))[0]
             q = (
                 sqlite.select(OrderedReading).project(
                     OrderedResult,
@@ -103,17 +109,22 @@ async def multi_field_decoder_order_policy_and_stop_failure(mode: str) -> None:
                 )
             )
             if mode == "buffered":
-                return (await tx.fetch_all(q, validate=validate))[0]
+                return (await tx.fetch_all(q, parse=parse))[0]
             if mode == "one":
-                return await tx.fetch_one(q, validate=validate)
-            async with tx.fetch_chunks(q, size=1, validate=validate) as chunks:
+                return await tx.fetch_one(q, parse=parse)
+            async with tx.fetch_chunks(q, size=1, parse=parse) as chunks:
                 rows = [row async for chunk in chunks for row in chunk]
                 return rows[0]
 
-        for validate in (False, True, False):
+        for parse in ("no", "default", "no"):
             for named in (False, True):
                 OrderedColumn.calls.clear()
-                row = await read(named=named, validate=validate)
+                row = await read(named=named, parse=parse)
+                if parse == "no":
+                    assert_eq(OrderedColumn.calls, [])
+                    assert_is(type(row), dict if named else tuple)
+                    assert_eq(row, {"a": 1, "b": 2, "c": 3} if named else (1, 2, 3))
+                    continue
                 assert_eq(
                     OrderedColumn.calls, [("first", 1), ("second", 2), ("third", 3)]
                 )
@@ -121,27 +132,27 @@ async def multi_field_decoder_order_policy_and_stop_failure(mode: str) -> None:
                     assert_is(type(row), OrderedResult)
                     assert_eq(
                         (row.a, row.b, row.c),
-                        (101, 102, 1103) if validate else (201, 202, 1203),
+                        (101, 102, 1103),
                     )
                 else:
-                    assert_eq(row, (101, 102, 103) if validate else (201, 202, 203))
+                    assert_eq(row, (101, 102, 103))
 
         await tx.execute(
             sqlite.update(OrderedReading).all().set(OrderedReading.second.to(-1))
         )
         for named in (False, True):
             OrderedColumn.calls.clear()
-            with assert_raises(RuntimeError) as caught:
-                await read(named=named, validate=True)
-            assert_eq(str(caught.exception), "generator raised StopIteration")
-            assert_is(type(caught.exception.__cause__), StopIteration)
+            with assert_raises(ResultValidationError) as caught:
+                await read(named=named, parse="default")
+            assert_eq(caught.exception.code, "custom_validation_error")
+            assert_is(caught.exception.__cause__, None)
             assert_eq(OrderedColumn.calls, [("first", 1), ("second", -1)])
             # Application decoding is outside the driver failure boundary.
             assert_eq(await tx.fetch_one(sqlite.select(OrderedReading.third)), 103)
         await tx.execute(
             sqlite.update(OrderedReading).all().set(OrderedReading.second.to(2))
         )
-        assert_eq(await read(named=False, validate=True), (101, 102, 103))
+        assert_eq(await read(named=False, parse="default"), (101, 102, 103))
 
 
 class RejectOrdered(OrderedResult):
@@ -160,7 +171,7 @@ async def multi_field_named_failure_keeps_write_effects_and_transaction() -> Non
     ):
         await tx.execute(sqlite.insert(OrderedReading(first=1, second=2, third=3)))
         OrderedColumn.calls.clear()
-        with assert_raises(ModelValidationError):
+        with assert_raises(ResultValidationError):
             await tx.execute(
                 sqlite.update(OrderedReading)
                 .all()

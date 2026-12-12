@@ -1,5 +1,6 @@
 """COUNT/AVG normalize SQL results independently of source-column policies."""
 
+from decimal import Decimal
 from typing import Annotated, Any, ClassVar, cast
 
 from annotated_types import Ge
@@ -73,18 +74,16 @@ async def fixed_aggregates_preserve_numeric_types_nulls_and_policy_independence(
             model.custom.count(),
             model.custom.avg(),
         )
-        for validate in (False, True, False):
+        for parse in ("no", "default", "no"):
             for selected, expected in (
                 (query, (3, 2, -1.5, 2, -1.5)),
                 (query.where(model.units.gt(99)), (0, 0, None, 0, None)),
                 (query.where(model.units.is_null()), (1, 0, None, 0, None)),
             ):
                 if mode == "buffered":
-                    rows = await tx.fetch_all(selected, validate=validate)
+                    rows = await tx.fetch_all(selected, parse=parse)
                 else:
-                    async with tx.fetch_chunks(
-                        selected, size=1, validate=validate
-                    ) as chunks:
+                    async with tx.fetch_chunks(selected, size=1, parse=parse) as chunks:
                         rows = [row async for chunk in chunks for row in chunk]
                 assert_eq(rows, [expected])
                 row = cast("tuple[object, ...]", rows[0])
@@ -92,7 +91,12 @@ async def fixed_aggregates_preserve_numeric_types_nulls_and_policy_independence(
                     assert_is(type(row[index]), int)
                 for index in (2, 4):
                     if expected[index] is not None:
-                        assert_is(type(row[index]), float)
+                        assert_is(
+                            type(row[index]),
+                            Decimal
+                            if parse == "no" and backend == "mariadb"
+                            else float,
+                        )
         scalar_query = api.select(
             model.id,
             api.scalar(api.select(model.count_all()).limit(0)),

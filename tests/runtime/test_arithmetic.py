@@ -173,7 +173,7 @@ async def sqlite_integer_overflow_is_not_decoded_as_integer() -> None:
     database = await load_fixture(provide_sqlite_inventory())
 
     async with database.transaction() as transaction:
-        with assert_raises(sqlite.ModelValidationError):
+        with assert_raises(sqlite.ResultValidationError):
             await transaction.fetch_all(
                 sqlite.select(Inventory.quantity.add(2**63 - 1))
             )

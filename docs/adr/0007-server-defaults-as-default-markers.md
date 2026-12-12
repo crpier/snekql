@@ -1,6 +1,7 @@
 # Server defaults are declared as `default` markers, not a `server_default` parameter
 
-Status: **Accepted**. Supersedes the `server_default` open question in
+Status: **Superseded by [ADR 0024](0024-independent-declaration-and-result-contracts.md)**.
+This historical decision addressed the `server_default` open question in
 [ADR 0005](0005-storage-primitive-constructors-with-derived-codecs.md).
 
 A server default is declared by passing a distinguished marker as a column's

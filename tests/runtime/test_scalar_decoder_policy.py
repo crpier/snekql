@@ -1,12 +1,12 @@
 """Scalar reads keep source policy and unconditional no-match NULL results."""
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
-from snekql.errors import ModelValidationError
+from snekql.errors import ResultValidationError
 from tests.helpers import initialized_database
 from tests.query.test_column_protocol_dispatch import (
     PolicyOnlySqlReading,
@@ -40,16 +40,19 @@ async def scalar_source_hooks_keep_validation_and_missing_nulls(
             sqlite.select(model.value).where(model.key.eq_col(Anchor.id))
         )
         query = sqlite.select(Anchor.id, scalar).order_by(Anchor.id.asc())
-        for validate in (False, True, False):
+        for parse in ("no", "default", "strict", "no"):
             if mode == "buffered":
-                rows = await tx.fetch_all(query, validate=validate)
+                rows = await tx.fetch_all(query, parse=parse)
             else:
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     rows = [row async for chunk in chunks for row in chunk]
+            if parse == "no":
+                assert_eq(rows, [(1, 7 if kind == "policy_only" else 27), (2, None)])
+                continue
             expected = {
                 "dialect": 327,
-                "policy": 127 if validate else 227,
-                "policy_only": 107 if validate else 207,
+                "policy": 127 if parse == "default" else 227,
+                "policy_only": 107 if parse == "default" else 207,
             }[kind]
             assert_eq(rows, [(1, expected), (2, None)])
 
@@ -67,16 +70,16 @@ async def scalar_query_reuse_retains_column_validation(mode: str) -> None:
         )
         query = sqlite.select(Anchor.id, scalar).order_by(Anchor.id.asc())
 
-        async def read(*, validate: bool) -> list[object]:
+        async def read(*, parse: Literal["default", "strict", "no"]) -> list[object]:
             if mode == "buffered":
-                return list(await tx.fetch_all(query, validate=validate))
-            async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                return list(await tx.fetch_all(query, parse=parse))
+            async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                 return [row async for chunk in chunks for row in chunk]
 
-        assert_eq(await read(validate=False), [(-5, -5), (2, None)])
-        with assert_raises(ModelValidationError):
-            await read(validate=True)
-        assert_eq(await read(validate=False), [(-5, -5), (2, None)])
+        assert_eq(await read(parse="no"), [(-5, -5), (2, None)])
+        with assert_raises(ResultValidationError):
+            await read(parse="default")
+        assert_eq(await read(parse="no"), [(-5, -5), (2, None)])
 
 
 class ScalarRows(BaseModel):
@@ -121,10 +124,12 @@ async def scalar_through_named_scalar_output_keeps_original_policy(mode: str) ->
             )
         )
         query = sqlite.select(Anchor.id, rebound).order_by(Anchor.id.asc())
-        for validate in (False, True, False):
+        for parse in ("no", "default", "strict", "no"):
             if mode == "buffered":
-                rows = await tx.fetch_all(query, validate=validate)
+                rows = await tx.fetch_all(query, parse=parse)
             else:
-                async with tx.fetch_chunks(query, size=1, validate=validate) as chunks:
+                async with tx.fetch_chunks(query, size=1, parse=parse) as chunks:
                     rows = [row async for chunk in chunks for row in chunk]
-            assert_eq(rows, [(1, 127 if validate else 227), (2, None)])
+            assert_eq(
+                rows, [(1, {"default": 127, "strict": 227, "no": 27}[parse]), (2, None)]
+            )

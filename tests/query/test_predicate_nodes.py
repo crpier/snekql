@@ -263,17 +263,17 @@ def between_node_compiles_bounds_in_order_and_rejects_none() -> None:
 
 @test(mark="fast")
 def like_nodes_compile_pattern_and_gate_on_text_storage() -> None:
-    """LIKE / NOT LIKE encode the pattern; non-text operands are rejected."""
+    """LIKE / NOT LIKE bind patterns unchanged; non-text operands are rejected."""
 
     compiler = _StubCompiler()
 
     sql, params = User.email.like("%a%").__compile_predicate_sql__(compiler)
     assert_eq(sql, "operand LIKE ?")
-    assert_eq(params, (("encoded", "%a%"),))
+    assert_eq(params, ("%a%",))
 
     sql, params = User.email.not_like("%a%").__compile_predicate_sql__(compiler)
     assert_eq(sql, "operand NOT LIKE ?")
-    assert_eq(params, (("encoded", "%a%"),))
+    assert_eq(params, ("%a%",))
 
     raw_like: Predicate[User] = LikePredicate[User](
         operand=User.id,

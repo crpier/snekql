@@ -17,6 +17,7 @@ lazy from snekql.errors import QueryConstructionError
 lazy from snekql.expressions import _Aggregate
 lazy from snekql.storage import (
     Attr,
+    _annotation_admits_none,
     _extract_logical_type,
     _resolve_model_hint,
     _strip_json_marker,
@@ -25,7 +26,7 @@ lazy from snekql.storage import (
 
 @dataclass(frozen=True, slots=True)
 class OutputDomain:
-    """Known logical values and SQL nullability; None means nullability is unknown."""
+    """Parsed output and whether it can be None, independent of physical SQL NULL."""
 
     logical: object = Any
     nullable: bool | None = None
@@ -58,7 +59,7 @@ def output_domain(operand: object) -> OutputDomain:
                 _resolve_model_hint(operand.owner, operand.name), operand.name
             )
         )
-        return OutputDomain(logical, operand.nullable)
+        return OutputDomain(logical, _annotation_admits_none(logical))
     if isinstance(operand, ValueExpression):
         return OutputDomain(operand.value_type, operand.nullable)
     if isinstance(operand, _Aggregate):

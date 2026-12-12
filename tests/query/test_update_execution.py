@@ -298,7 +298,7 @@ async def update_writes_a_server_default_generated_timestamp() -> None:
     """One GenCol fills from the server clock on insert and is writable on update.
 
     The managed-timestamp use case (ADR 0006): ``updated_at`` is omitted on insert
-    so the database fills it via ``default=CurrentTimestamp``, then the same
+    so the database fills it via ``default=PENDING_GENERATION, server_default=CurrentTimestamp``, then the same
     generated column accepts both an explicit value and a ``CurrentTimestamp``
     refresh on update -- assignments the old immutability guard rejected.
     """
@@ -310,7 +310,9 @@ async def update_writes_a_server_default_generated_timestamp() -> None:
 
         id: Memory.GenCol[int] = Integer(primary_key=True, default=PENDING_GENERATION)
         content: Memory.Col[str] = Text(nullable=False)
-        updated_at: Memory.GenCol[UtcDatetime] = Text(default=CurrentTimestamp)
+        updated_at: Memory.GenCol[UtcDatetime] = Text(
+            default=PENDING_GENERATION, server_default=CurrentTimestamp
+        )
 
     explicit = UtcDatetime(datetime(2000, 1, 1, tzinfo=UTC))
     database = await initialized_database(database=":memory:", models=[Memory])

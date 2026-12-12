@@ -23,7 +23,9 @@ class Indexed[S = sqlite.Pending](sqlite.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[sqlite.ReadType[Indexed[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    value: sqlite.GenCol[int] = sqlite.Integer(default=sqlite.LiteralDefault(7))
+    value: sqlite.GenCol[int] = sqlite.Integer(
+        nullable=False, default=sqlite.PENDING_GENERATION, server_default=7
+    )
     __indexes__: ClassVar = [sqlite.Index(value, name="by_value", unique=True)]
 
 
@@ -74,7 +76,9 @@ class NativeIndexed[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "entries"
     __row_type__: ClassVar[mariadb.ReadType[NativeIndexed[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    value: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    value: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
     __indexes__: ClassVar = [mariadb.Index(value, name="by_value", unique=True)]
 
 
@@ -332,7 +336,7 @@ class OptionalIndexed[S = sqlite.Pending](sqlite.Model[S]):
     __row_type__: ClassVar[sqlite.ReadType[OptionalIndexed[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     value: sqlite.GenCol[int | None] = sqlite.Integer(
-        nullable=True, default=sqlite.LiteralDefault(7)
+        nullable=True, default=sqlite.PENDING_GENERATION, server_default=7
     )
     __indexes__: ClassVar = [sqlite.Index(value, name="on", unique=True)]
 

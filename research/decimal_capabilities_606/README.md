@@ -2,6 +2,11 @@
 
 **2026-11-08 — partial feasibility, not a production change or selected API.**
 
+**Replay note for #609:** The commands and counts below describe the historical
+checkout. The [live harness](../../tests/experimental/test_decimal_storage_capabilities_606.py)
+now checks the real package, including runtime guards where ty cannot recover
+storage identity. Use the archive for the original overlay.
+
 **Current tracking: issue #603 / draft PR #609 only.** Former #606/#607 are
 provenance, not separate ongoing queues. Original source/context is preserved in
 the [consolidation archive](../../docs/design-evidence/redesign-consolidation-2026-11-15/README.md).

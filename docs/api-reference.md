@@ -30,26 +30,31 @@ application code inside a transaction.
 
 | Transaction operation | Result and failure behavior |
 | --- | --- |
-| `await fetch_one(query)` | Exactly one decoded row; `NoResultError` or `MultipleResultsError` otherwise |
-| `await fetch_one_or_none(query)` | Zero or one decoded row for supported model/tuple/join and raw contracts; multiple rows still fail |
+| `await fetch_one(query)` | Exactly one row; `NoResultError` or `MultipleResultsError` otherwise |
+| `await fetch_one_or_none(query)` | Zero or one row for supported model, tuple, joined, named and raw results; multiple rows still fail |
 | `await fetch_all(query)` | A list with the query's declared row shape |
 | `async with fetch_chunks(query, size=...) as stream` | Iterate bounded delivered partitions; keep it inside the Transaction; does not promise bounded native memory |
 | `await execute(insert_query)` | `None` without RETURNING; projected result(s) with supported RETURNING |
 | `await execute(update_or_delete)` | Affected-row count without RETURNING; returned projections when supported |
-| `await execute(raw_statement)` | Execute a raw non-fetch operation using its declared contract |
+| `await execute(raw_statement)` | Execute a command without result columns; return the driver row count |
 | `await explain(query, format="native")` | Native columns/rows plus typed SQLite steps; MariaDB `format="json"` adds a typed structural plan |
 | `await explain_analyze(query, format="native")` | Executes supported MariaDB queries; `format="json"` adds typed actual rows, loops and timings; can have effects |
 
-[Typing](typing.md) defines scalar, tuple, Row Model and named Pydantic result
-shapes. [Raw SQL](raw-sql.md) defines construction-time validation and raw consumer
-restrictions. Do not pass `validate=False` at raw consumption sites; validation
-belongs to `raw(...)`. See [plan inspection](inspecting-queries.md#explaining-query-plans)
+All fetches and `execute` with RETURNING take a keyword-only `parse`:
+`"default"` uses the declared Pydantic rules, `"strict"` requests strict
+parsing, and `"no"` returns driver values marked `Unparsed[T]` for a declared
+result `T`. Invalid parsed values raise `ResultValidationError`. Omit `parse` for
+commands without results. See [result shapes](results.md),
+[typing](typing.md#parsed-and-unchecked-types) and [raw SQL](raw-sql.md)
+for contract requirements.
+See [plan inspection](inspecting-queries.md#explaining-query-plans)
 before using EXPLAIN/ANALYZE in production.
 
 ## Query construction and expression annotations
 
 | Name or method | Meaning and restrictions |
 | --- | --- |
+| `raw(sql, params=..., row_mode=..., result=...)` | Trusted SQL with driver-native parameters and an optional whole-row result contract |
 | `select(...)` | Build an immediately executable typed SELECT; add filters with `.where(...)` |
 | `.where(...)`, `.group_by(...)`, `.having(...)` | SQL predicates and aggregate filtering with checked ownership |
 | `.join(...)`, `.left_join(...)` | Join explicit declared relationships; LEFT joins make the right result optional |
@@ -99,10 +104,12 @@ CTEs and named set operators from future builder syntax.
 | `Col[T]`, `GenCol[T]`, `PENDING_GENERATION` | Logical type and generated-value availability; storage comes from the column constructor |
 | `ForeignKey`, `ForeignKeyConstraint`, `FKCol` | Explicit columns, callable targets with Python defaults, and composite constraints; see [binding timing](typing.md#callable-self-reference-targets). These are not loaded relationships |
 | `Integer`, `Real`, `Text`, `Blob` | SQLite storage classes and corresponding MariaDB namespace constructors |
-| `Boolean`, `Date`, `DateTime`, `Decimal`, `Json`, `JsonCol`, `Uuid`, `LongText` | Additional MariaDB-only declarations; not SQLite exports |
-| `CurrentTimestamp`, `LiteralDefault` | Supported server defaults; distinguish them from Python defaults |
-| `UtcDatetime`, `LocalDatetime`, `ZonedDatetime`, `CanonicalDecimal`, `Duration` | Curated logical types with documented wire equality/order behavior |
-| `Canonical`, `OrderPreserving` | Annotations for declared wire-form guarantees; see restrictions in the typing guide |
+| `Boolean`, `Date`, `DateTime`, `Decimal`, `Json`, `Uuid`, `LongText` | Additional MariaDB-only declarations; not SQLite exports |
+| `nullable=False` | Require NOT NULL; ordinary columns permit SQL NULL regardless of Python annotation unless configured otherwise |
+| `default`, `default_factory`, `server_default` | [Python omission and SQL defaults](models.md#defaults-are-not-all-the-same) are independent; `CurrentTimestamp` denotes a supported UTC clock |
+| `describe(Model)` | Read-only declaration metadata including SQL nullability, constructor requiredness and defaults; no SQL or factory calls |
+| `UtcDatetime`, `LocalDatetime`, `ZonedDatetime`, `Duration` | Curated logical types with documented wire equality/order behavior |
+| `Canonical`, `OrderPreserving` | Annotations for representation guarantees, not serializers |
 | `Index`, `CheckConstraint` | Explicit schema facts, not automatic database alteration |
 | `scaffold([Model, ...])` | Dev-time initial DDL text for review; never regenerate deployed migration bodies at startup |
 | `await database.migrate(chain)` | Apply an explicitly supplied canonical ordered migration chain |
@@ -184,7 +191,6 @@ against both namespaces' `__all__` lists.
 | `Blob` | yes | yes |
 | `Boolean` | no | yes |
 | `Canonical` | yes | yes |
-| `CanonicalDecimal` | yes | yes |
 | `CheckConstraint` | yes | yes |
 | `ChunkStream` | yes | yes |
 | `ClosedOptional` | yes | yes |
@@ -225,7 +231,6 @@ against both namespaces' `__all__` lists.
 | `JsonCol` | no | yes |
 | `LexicalDecimalWarning` | yes | yes |
 | `LexicalDurationWarning` | yes | yes |
-| `LiteralDefault` | yes | yes |
 | `LongText` | no | yes |
 | `MariaDBPlanNode` | no | yes |
 | `MariaDBQueryPlan` | no | yes |
@@ -257,12 +262,12 @@ against both namespaces' `__all__` lists.
 | `QueryConstructionError` | yes | yes |
 | `QueryError` | yes | yes |
 | `RawResultShapeError` | yes | yes |
-| `RawResultValidationError` | yes | yes |
 | `RawStatement` | yes | yes |
 | `Real` | yes | yes |
 | `ReadQuery` | yes | yes |
 | `ReadType` | yes | yes |
 | `ResultCardinalityError` | yes | yes |
+| `ResultValidationError` | yes | yes |
 | `Row` | yes | yes |
 | `SQLitePlanStep` | yes | no |
 | `SQLiteQueryPlan` | yes | no |
@@ -284,6 +289,7 @@ against both namespaces' `__all__` lists.
 | `TransactionNotStartedError` | yes | yes |
 | `TransactionReuseError` | yes | yes |
 | `TransactionStateError` | yes | yes |
+| `Unparsed` | yes | yes |
 | `UtcDatetime` | yes | yes |
 | `LocalDatetime` | yes | yes |
 | `DatetimeError` | yes | yes |
@@ -295,6 +301,7 @@ against both namespaces' `__all__` lists.
 | `case` | yes | yes |
 | `complete` | yes | yes |
 | `delete` | yes | yes |
+| `describe` | yes | yes |
 | `exists` | yes | yes |
 | `insert` | yes | yes |
 | `insert_many` | yes | yes |

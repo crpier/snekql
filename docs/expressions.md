@@ -27,8 +27,8 @@ from snekql import sqlite
 class Inventory[State = sqlite.Pending](sqlite.Model[State]):
     __row_type__: ClassVar[sqlite.ReadType[Inventory[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
-    quantity: sqlite.Col[int] = sqlite.Integer()
-    version: sqlite.Col[int] = sqlite.Integer()
+    quantity: sqlite.Col[int] = sqlite.Integer(nullable=False)
+    version: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
 
 async def reserve_stock(
@@ -75,8 +75,8 @@ Before using these expressions, check their limits:
   NULL, not zero. Assignments require matching numeric domains. A non-null
   expression may target nullable storage, but not the reverse.
 - Arithmetic follows backend numeric behavior, not Python unlimited integers.
-  SQLite may promote overflowing integer arithmetic to REAL; integer projection
-  decoding rejects that result rather than truncating it. MariaDB integer
+  SQLite may promote overflowing integer arithmetic to REAL; a successful
+  parse cannot restore lost precision. MariaDB integer
   overflow remains an execution error. Floating arithmetic uses backend
   precision and overflow behavior.
 - Computed writes use database constraints, not Python field validators. Final
@@ -103,7 +103,7 @@ class Profile[State = sqlite.Pending](sqlite.Model[State]):
     __row_type__: ClassVar[sqlite.ReadType[Profile[sqlite.Row]]]
     id: sqlite.Col[int] = sqlite.Integer(primary_key=True)
     nickname: sqlite.Col[str | None] = sqlite.Text()
-    score: sqlite.Col[int] = sqlite.Integer()
+    score: sqlite.Col[int] = sqlite.Integer(nullable=False)
 
 
 select(Profile.nickname.coalesce("anonymous").lower())  # str

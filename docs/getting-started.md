@@ -34,7 +34,7 @@ class User[State = sqlite.Pending](sqlite.Model[State]):
         auto_increment=True,
         default=sqlite.PENDING_GENERATION,
     )
-    email: sqlite.Col[str] = sqlite.Text()
+    email: sqlite.Col[str] = sqlite.Text(nullable=False)
 
 
 MIGRATIONS = {
@@ -79,9 +79,10 @@ usually not what you want.
 
 ## Read the model
 
-`email: sqlite.Col[str] = sqlite.Text()` says two things: Python sees a string,
-and SQLite stores it as text. `GenCol[int]` says the database can fill in the ID.
-The generation marker lets you omit that ID when creating a user.
+The `str` in `Col[str]` is the Python contract. `Text(nullable=False)` matches
+the migration's `TEXT NOT NULL`; ordinary columns otherwise allow SQL NULL.
+`GenCol[int]` lets the ID be pending. Its explicit `default=sqlite.PENDING_GENERATION`
+lets you omit it when creating a user.
 
 The longer line, `__row_type__`, tells the type checker what a complete row looks
 like. You write the table's columns only once.

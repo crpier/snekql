@@ -35,8 +35,8 @@ def json_marker_preserves_mariadb_constraints(storage: str) -> None:
     [Param(value="native", name="native"), Param(value="text", name="text")],
     mark="fast",
 )
-def json_marker_preserves_mariadb_serializer(storage: str) -> None:
-    """Metadata controls JSON output for both MariaDB storage choices."""
+def json_marker_uses_python_mode_on_mariadb(storage: str) -> None:
+    """Neither storage choice switches dump mode for a JSON-only serializer."""
 
     def reverse_values(values: list[int]) -> list[int]:
         return list(reversed(values))
@@ -55,4 +55,4 @@ def json_marker_preserves_mariadb_serializer(storage: str) -> None:
             ]
         ] = mariadb.Json() if storage == "native" else mariadb.Text()
 
-    assert_eq(Batch.items.encode([1, 2], backend="mariadb"), "[2,1]")
+    assert_eq(Batch.items.encode([1, 2], backend="mariadb"), "[1,2]")

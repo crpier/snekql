@@ -20,7 +20,11 @@ from pydantic import (
 from snektest import Param, assert_eq, assert_raises, test
 
 from snekql import sqlite
-from snekql.errors import ModelDeclarationError, ModelValidationError
+from snekql.errors import (
+    ModelDeclarationError,
+    ModelValidationError,
+    ResultValidationError,
+)
 from tests.helpers import initialized_database
 
 
@@ -60,7 +64,7 @@ class InnerOptional[S = sqlite.Pending](sqlite.Model[S]):
 
 @test(mark="medium")
 async def optional_json_construction_and_assignment_round_trip() -> None:
-    """Both optional spellings support SQL NULL and decoded list assignments."""
+    """The outer optional writes SQL NULL; the inner optional writes JSON null."""
 
     async with await initialized_database(
         database=":memory:", models=[Document, InnerOptional]
@@ -84,7 +88,7 @@ async def optional_json_construction_and_assignment_round_trip() -> None:
                         InnerOptional.payload.is_null()
                     )
                 ),
-                1,
+                0,
             )
 
         async with database.transaction() as tx:
@@ -185,8 +189,8 @@ async def nested_payload_json_items_round_trip() -> None:
 
 
 @test(mark="medium")
-async def json_without_nested_json_preserves_computed_wire_fields() -> None:
-    """Old and new writes of the same logical model keep equal SQLite JSON text."""
+async def round_trip_omits_computed_wire_fields_even_without_nested_json() -> None:
+    """Legacy computed keys remain readable but are not part of new JSON bindings."""
 
     class Payload(BaseModel):
         n: int
@@ -218,7 +222,11 @@ async def json_without_nested_json_preserves_computed_wire_fields() -> None:
             .where(Entry.payload.eq(Payload(n=3)))
             .order_by(Entry.id.asc())
         )
-        assert_eq(await tx.fetch_all(query), [1, 2])
+        assert_eq(await tx.fetch_all(query), [2])
+        assert_eq(
+            await tx.fetch_all(sqlite.select(Entry.payload).order_by(Entry.id.asc())),
+            [Payload(n=3), Payload(n=3)],
+        )
 
 
 @test(mark="medium")
@@ -240,7 +248,7 @@ async def json_with_pydantic_field_alias_reads_its_own_stored_payload() -> None:
         await tx.execute(sqlite.insert(Entry(payload=payload)))
         assert_eq(await tx.fetch_one(sqlite.select(Entry.payload)), payload)
         assert_eq(
-            await tx.fetch_one(sqlite.select(Entry.payload), validate=False), {"n": 3}
+            await tx.fetch_one(sqlite.select(Entry.payload), parse="no"), '{"n":3}'
         )
         await tx.execute(
             sqlite.raw("UPDATE entry SET payload = ?", params=('{"value":3}',))
@@ -295,11 +303,8 @@ async def json_payload_omits_computed_keys_that_would_be_read_as_extra_input(
         query = sqlite.select(Entry.payload)
         assert_eq(await tx.fetch_one(query), value)
         assert_eq(
-            await tx.fetch_one(query, validate=False),
-            {
-                "strict_record": {"at": "2026-01-01T00:00:00Z"},
-                "ordinary_record": {"n": 3, "twice": 6},
-            },
+            await tx.fetch_one(query, parse="no"),
+            '{"strict_record":{"at":"2026-01-01T00:00:00Z"},"ordinary_record":{"n":3}}',
         )
 
 
@@ -322,8 +327,8 @@ async def dataclass_json_round_trip_with_nested_json() -> None:
         await tx.execute(sqlite.insert(Entry(payload=value)))
         assert_eq(await tx.fetch_one(sqlite.select(Entry.payload)), value)
         assert_eq(
-            await tx.fetch_one(sqlite.select(Entry.payload), validate=False),
-            {"x": 1, "labels": ["2"]},
+            await tx.fetch_one(sqlite.select(Entry.payload), parse="no"),
+            '{"x":1,"labels":["2"]}',
         )
 
 
@@ -354,8 +359,8 @@ async def tagged_union_round_trip_uses_serialized_discriminator_key() -> None:
         await tx.execute(sqlite.insert(Entry(id=2, payload=Dog(kind="dog", tricks=2))))
         query = sqlite.select(Entry.payload).order_by(Entry.id.asc())
         assert_eq(
-            await tx.fetch_all(query, validate=False),
-            [{"species": "cat", "lives": 9}, {"species": "dog", "tricks": 2}],
+            await tx.fetch_all(query, parse="no"),
+            ['{"species":"cat","lives":9}', '{"species":"dog","tricks":2}'],
         )
         assert_eq(
             await tx.fetch_all(query),
@@ -413,10 +418,10 @@ async def nested_tagged_union_round_trip_uses_both_serialized_discriminator_keys
         await tx.execute(sqlite.insert(Entry(id=2, payload=bicycle)))
         query = sqlite.select(Entry.payload).order_by(Entry.id.asc())
         assert_eq(
-            await tx.fetch_all(query, validate=False),
+            await tx.fetch_all(query, parse="no"),
             [
-                {"days": 2, "family": "parcel", "service": "ground"},
-                {"days": 1, "family": "courier", "service": "bicycle"},
+                '{"days":2,"family":"parcel","service":"ground"}',
+                '{"days":1,"family":"courier","service":"bicycle"}',
             ],
         )
         assert_eq(await tx.fetch_all(query), [ground, bicycle])
@@ -450,16 +455,22 @@ async def json_round_trip_prefers_each_models_serialized_field_keys() -> None:
         query = sqlite.select(Entry.payload)
         assert_eq(await tx.fetch_one(query), payload)
         assert_eq(
-            await tx.fetch_one(query, validate=False),
-            {
-                "names": [{"primary": 1, "a": 2}],
-                "aliases": [{"stored_primary": 3, "stored_a": 4}],
-            },
+            await tx.fetch_one(query, parse="no"),
+            '{"names":[{"primary":1,"a":2}],"aliases":[{"stored_primary":3,"stored_a":4}]}',
         )
         await tx.execute(
             sqlite.raw(
                 "UPDATE entry SET payload = ?",
                 params=('{"names":[{"primary":1,"a":2}],"aliases":[{"a":3,"b":4}]}',),
+            )
+        )
+        assert_eq(await tx.fetch_one(query), payload)
+        await tx.execute(
+            sqlite.raw(
+                "UPDATE entry SET payload = ?",
+                params=(
+                    '{"names":[{"primary":1,"a":2}],"aliases":[{"primary":3,"a":4}]}',
+                ),
             )
         )
         assert_eq(await tx.fetch_one(query), payload)
@@ -498,7 +509,7 @@ def explicit_json_payload_unions_remain_supported() -> None:
 
 @test(mark="medium")
 async def sql_null_and_json_null_remain_distinct_on_the_wire() -> None:
-    """Both decode to None, but Python None writes SQL NULL, not JSON text null."""
+    """A non-null payload inside an optional field does not admit JSON null."""
 
     class WireDocument[S = sqlite.Pending](sqlite.Model[S]):
         """A text view seeds externally supplied JSON null without a JSON codec."""
@@ -517,9 +528,10 @@ async def sql_null_and_json_null_remain_distinct_on_the_wire() -> None:
             await setup.execute(sqlite.insert(WireDocument(id=2, payload="null")))
 
         async with database.transaction() as tx:
-            values = await tx.fetch_all(
-                sqlite.select(Document.payload).order_by(Document.id.asc())
-            )
+            with assert_raises(ResultValidationError):
+                await tx.fetch_all(
+                    sqlite.select(Document.payload).order_by(Document.id.asc())
+                )
             sql_null_ids = await tx.fetch_all(
                 sqlite.select(Document.id).where(Document.payload.is_null())
             )
@@ -527,7 +539,6 @@ async def sql_null_and_json_null_remain_distinct_on_the_wire() -> None:
                 sqlite.select(WireDocument.payload).order_by(WireDocument.id.asc())
             )
 
-    assert_eq(values, [None, None])
     assert_eq(sql_null_ids, [1])
     assert_eq(wire, [None, "null"])
 
@@ -554,11 +565,11 @@ async def fetched_optional_json_keeps_payload_constraints() -> None:
             )
 
         async with database.transaction() as tx:
-            with assert_raises(ModelValidationError):
+            with assert_raises(ResultValidationError):
                 await tx.fetch_one(sqlite.select(Checked.payload))
-            raw = await tx.fetch_one(sqlite.select(Checked.payload), validate=False)
+            raw = await tx.fetch_one(sqlite.select(Checked.payload), parse="no")
 
-    assert_eq(raw, [])
+    assert_eq(raw, "[]")
 
 
 @test(mark="fast")
@@ -566,3 +577,44 @@ def inner_optional_json_accepts_decoded_python_values() -> None:
     """An optional payload inside Json accepts non-null Python values directly."""
 
     assert_eq(InnerOptional(id=1, payload=[1, 2]).payload, [1, 2])
+
+
+@test(mark="fast")
+def duplicate_serialized_json_keys_cannot_be_written() -> None:
+    class Collision(BaseModel):
+        model_config = ConfigDict(serialize_by_alias=True)
+        a: int = Field(serialization_alias="same")
+        b: int = Field(serialization_alias="same")
+
+    with assert_raises(ModelDeclarationError):
+
+        class Entry[S = sqlite.Pending](sqlite.Model[S]):
+            __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+            payload: sqlite.Col[Json[Collision]] = sqlite.Text()
+
+        sqlite.insert(Entry(payload=Collision(a=1, b=2))).compile()
+
+
+@test(mark="medium")
+async def external_aliases_cannot_silently_populate_two_fields_from_one_key() -> None:
+    class Payload(BaseModel):
+        primary: int = Field(alias="a")
+        a: int = Field(alias="b")
+
+    class Entry[S = sqlite.Pending](sqlite.Model[S]):
+        __row_type__: ClassVar[sqlite.ReadType[Entry[sqlite.Row]]]
+        payload: sqlite.Col[Json[Payload]] = sqlite.Text()
+
+    async with (
+        await initialized_database(database=":memory:", models=[Entry]) as database,
+        database.transaction() as tx,
+    ):
+        await tx.execute(
+            sqlite.raw("INSERT INTO entry VALUES (?)", params=('{"a":1,"b":2}',))
+        )
+        assert_eq(await tx.fetch_one(sqlite.select(Entry.payload)), Payload(a=1, b=2))
+        await tx.execute(
+            sqlite.raw("UPDATE entry SET payload = ?", params=('{"a":1}',))
+        )
+        with assert_raises(ResultValidationError):
+            await tx.fetch_one(sqlite.select(Entry.payload))

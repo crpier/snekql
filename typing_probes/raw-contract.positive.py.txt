@@ -1,6 +1,6 @@
 """Raw construction fixes the validated result type before consumption."""
 
-from typing import assert_type
+from typing import Literal, assert_type
 
 from pydantic import BaseModel
 
@@ -13,9 +13,11 @@ class Total(BaseModel):
 
 async def raw_rows(transaction: database.Transaction) -> None:
     unvalidated = database.raw("SELECT 1 AS value")
-    assert_type(unvalidated, database.RawStatement[dict[str, object]])
+    assert_type(unvalidated, database.RawStatement[dict[str, object], Literal[False]])
     assert_type(await transaction.fetch_all(unvalidated), list[dict[str, object]])
-    validated = database.raw("SELECT 1 AS value", validate=Total)
+    validated = database.raw("SELECT 1 AS value", result=Total)
     assert_type(validated, database.RawStatement[Total])
     assert_type(await transaction.fetch_all(validated), list[Total])
+    assert_type(await transaction.fetch_all(validated, parse="no"), list[database.Unparsed[Total]])
+    assert_type(await transaction.fetch_all(unvalidated, parse="no"), list[dict[str, object]])
     assert_type(transaction.fetch_chunks(validated, size=2), database.ChunkStream[Total])

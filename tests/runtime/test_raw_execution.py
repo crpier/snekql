@@ -374,7 +374,7 @@ async def wrong_backend_is_rejected_before_execution(
 
     case = await load_fixture(provide_raw_case(backend))
     foreign = mariadb if backend == "sqlite" else sqlite
-    statement = foreign.raw("SELECT 1", validate=contract)
+    statement = foreign.raw("SELECT 1", result=contract)
 
     async with case.database.transaction() as transaction:
         with assert_raises(case.namespace.QueryConstructionError):
@@ -409,21 +409,21 @@ async def wrong_backend_is_rejected_before_execution(
     ],
     mark="slow",
 )
-async def transaction_validation_cannot_disable_statement_policy(
+async def transaction_rejects_boolean_parse_mode(
     backend: BackendFamily, method: str, contract: object
 ) -> None:
-    """False is rejected even for an unvalidated raw statement."""
+    """A boolean is never a parse mode, even for an untyped raw statement."""
 
     case = await load_fixture(provide_raw_case(backend))
-    statement = case.namespace.raw("SELECT 1", validate=contract)
+    statement = case.namespace.raw("SELECT 1", result=contract)
 
     async with case.database.transaction() as transaction:
         with assert_raises(case.namespace.QueryConstructionError):
             if method == "fetch_chunks":
-                async with transaction.fetch_chunks(statement, size=1, validate=False):
+                async with transaction.fetch_chunks(statement, size=1, parse=False):  # ty: ignore[no-matching-overload]
                     pass
             else:
-                await getattr(transaction, method)(statement, validate=False)
+                await getattr(transaction, method)(statement, parse=False)
         row = await transaction.fetch_one(case.namespace.raw("SELECT 2 AS value"))
 
     assert_eq(row, {"value": 2})

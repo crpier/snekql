@@ -1,8 +1,11 @@
 """Decode SQL output values without constructing intermediate result models."""
 
 lazy from collections.abc import Callable
-lazy from functools import partial
+lazy from decimal import Decimal
+lazy from functools import cache, partial
 lazy from typing import Any, cast
+
+lazy from pydantic import TypeAdapter
 
 lazy from snekql._column_protocols import is_dialect_selectable, is_policy_selectable
 lazy from snekql._cte import _CteOutput
@@ -20,23 +23,76 @@ lazy from snekql._query_state import (
     require_single_column_subquery,
 )
 lazy from snekql._value_expression import ValueExpression
-lazy from snekql.errors import QueryCompilationError
+lazy from snekql.errors import ParseMode, QueryCompilationError
 lazy from snekql.expressions import _Aggregate, _Scalar
-lazy from snekql.storage import Attr, StorageBackend
+lazy from snekql.storage import Attr, StorageBackend, _annotation_core_types
+
+type _ScalarDomain = int | float | Decimal | str | bytes | bool
+
+
+@cache
+def _scalar_adapter(domain: type[_ScalarDomain]) -> TypeAdapter[_ScalarDomain]:
+    """Only the fixed SQL scalar domains are shared across executions."""
+    return TypeAdapter(domain)
+
+
+def _scalar_decoder(
+    domain: type[_ScalarDomain], parse: ParseMode
+) -> Callable[[object], object]:
+    adapter = _scalar_adapter(domain)
+    strict = True if parse == "strict" else None
+
+    def decode(value: object) -> object:
+        return adapter.validate_python(value, strict=strict)
+
+    return decode
+
+
+def _sum_domain(
+    source: Attr[Any, Any, Any, Any, Any] | type[int | float],
+) -> type[int | float | Decimal]:
+    """Use the logical number, without the input column's value constraints."""
+    if not isinstance(source, Attr):
+        return source
+    kinds = _annotation_core_types(source._resolved_logical_type())  # noqa: SLF001
+    if Decimal in kinds:
+        return Decimal
+    if float in kinds:
+        return float
+    return int
 
 
 def _normalize_sum(column: Attr[Any, Any, Any, Any, Any], value: object) -> object:
-    """Normalize ``SUM`` to the wrapped column's logical type across backends.
+    """Decode a standalone derived numeric total."""
+    return _scalar_decoder(_sum_domain(column), "default")(value)
 
-    SQLite returns an integer for an integer-column sum; MariaDB returns
-    ``DECIMAL``. Mirroring the column's storage type makes both agree.
+
+def _extremum_decoder(
+    source: object, *, backend: StorageBackend, parse: ParseMode
+) -> Callable[[object], object] | None:
+    """Use an extremum's scalar result domain, not the input field's constraints.
+
+    Keep custom expression policies, JSON and non-scalar wire representations
+    on their own decoding paths, including through derived references.
     """
-
-    if column.storage_type_name == "Integer":
-        return int(cast("int", value))
-    if column.storage_type_name == "Real":
-        return float(cast("float", value))
-    return value
+    while type(source) is _CteOutput:
+        slot = source.__output_slot__()
+        if slot.backend != backend or (
+            type(slot.source) is not _CteOutput and is_dialect_selectable(slot.source)
+        ):
+            return None
+        source = slot.source
+    if (
+        not isinstance(source, Attr)
+        or is_policy_selectable(source)
+        or source._is_json_column()  # noqa: SLF001
+    ):
+        return None
+    kinds = _annotation_core_types(source._resolved_logical_type())  # noqa: SLF001
+    for domain in (int, float, Decimal, bool, str, bytes):
+        if kinds == [domain]:
+            return _scalar_decoder(domain, parse)
+    return None
 
 
 def _decode_aggregate(
@@ -44,38 +100,39 @@ def _decode_aggregate(
     value: object,
     *,
     backend: StorageBackend,
-    validate: bool,
+    parse: ParseMode,
 ) -> object:
     """Decode an aggregate value, normalizing across backends.
 
     COUNT is always an int; AVG is a float; SUM normalizes native numeric
-    results. MIN/MAX use the wrapped column's codec and the caller's validation
-    policy. NULL over an empty set decodes to None for everything but COUNT.
+    results. MIN/MAX use the result domain and the caller's parse mode.
+    NULL over an empty set decodes to None for everything but COUNT.
     """
 
-    if value is None:
+    if value is None and aggregate.func != "COUNT":
         return None
-    if aggregate.func == "COUNT":
-        return int(cast("int", value))
-    if aggregate.func == "AVG":
-        return float(cast("float", value))
+    if aggregate.func in ("COUNT", "AVG"):
+        return _scalar_decoder(int if aggregate.func == "COUNT" else float, parse)(
+            value
+        )
     if aggregate.func == "SUM":
-        return _decode_sum(aggregate.column, value)
+        return _decode_sum(aggregate.column, value, parse=parse)
+    decode = _extremum_decoder(aggregate.column, backend=backend, parse=parse)
+    if decode is not None:
+        return decode(value)
     if isinstance(aggregate.column, PolicySelectable):
         return aggregate.column.__decode_with_policy__(
-            value, backend=backend, validate=validate
+            value, backend=backend, parse=parse
         )
-    # Extrema retain the source column's validation policy.
-    return require_field(aggregate.column).decode(
-        value, backend=backend, validate=validate
-    )
+    # Nonstandard representations still require their declared decoder.
+    return require_field(aggregate.column).decode(value, backend=backend, parse=parse)
 
 
-def _decode_sum(column: object, value: object) -> object:
+def _decode_sum(column: object, value: object, *, parse: ParseMode) -> object:
     """Normalize totals according to their physical or derived output domain."""
     if isinstance(column, NumericAggregatePolicy):
         return column.__decode_sum__(value)
-    return _normalize_sum(require_field(column), value)
+    return _scalar_decoder(_sum_domain(require_field(column)), parse)(value)
 
 
 def _decode_selectable(
@@ -83,7 +140,7 @@ def _decode_selectable(
     value: object,
     *,
     backend: StorageBackend,
-    validate: bool,
+    parse: ParseMode,
 ) -> object:
     if isinstance(field, _Scalar):
         # A scalar subquery evaluates to SQL NULL on an empty/no-match result
@@ -98,12 +155,12 @@ def _decode_selectable(
             inner.fields[0],
             value,
             backend=backend,
-            validate=validate,
+            parse=parse,
         )
     if isinstance(field, _Aggregate):
-        return _decode_aggregate(field, value, backend=backend, validate=validate)
+        return _decode_aggregate(field, value, backend=backend, parse=parse)
     if isinstance(field, PolicySelectable):
-        return field.__decode_with_policy__(value, backend=backend, validate=validate)
+        return field.__decode_with_policy__(value, backend=backend, parse=parse)
     if isinstance(field, DialectSelectable):
         # Open-AST dialect expression: decode through the leaf's own seam, so the
         # raw driver value becomes the typed value the projection promised without
@@ -111,7 +168,7 @@ def _decode_selectable(
         # is type-erased (the result shape flows through the `select` overloads).
         return cast("object", field.__decode__(value))
     if isinstance(field, Attr):
-        return field.decode(value, backend=backend, validate=validate)
+        return field.decode(value, backend=backend, parse=parse)
     msg = "a non-projectable operand cannot be materialized"
     raise QueryCompilationError(msg)
 
@@ -122,7 +179,7 @@ def _decode_projection_field(
     *,
     nullable_models: frozenset[type[object]],
     backend: StorageBackend,
-    validate: bool,
+    parse: ParseMode,
 ) -> object:
     """Decode one projected column, tolerating a left-join's unmatched NULLs.
 
@@ -146,7 +203,7 @@ def _decode_projection_field(
         and column.__nullable_when_extended__()
     ):
         return None
-    return _decode_selectable(column, value, backend=backend, validate=validate)
+    return _decode_selectable(column, value, backend=backend, parse=parse)
 
 
 def resolve_projection_decoder(
@@ -154,7 +211,7 @@ def resolve_projection_decoder(
     *,
     nullable_models: frozenset[type[object]],
     backend: StorageBackend,
-    validate: bool,
+    parse: ParseMode,
 ) -> Callable[[object], object]:
     """Resolve ordinary columns and built-in derived chains for this execution.
 
@@ -173,7 +230,7 @@ def resolve_projection_decoder(
                 slot.source,
                 nullable_models=slot.nullable_models,
                 backend=slot.backend,
-                validate=validate,
+                parse=parse,
             )
             if reference.relation in nullable_models:
 
@@ -189,7 +246,7 @@ def resolve_projection_decoder(
         and not is_policy_selectable(column)
         and not is_dialect_selectable(column)
     ):
-        decode = partial(column.decode, backend=backend, validate=validate)
+        decode = partial(column.decode, backend=backend, parse=parse)
         if nullable_models and require_column_model(column) in nullable_models:
 
             def decode_nullable(raw: object) -> object:
@@ -198,7 +255,7 @@ def resolve_projection_decoder(
             return decode_nullable
         return decode
     return _resolve_expression_decoder(
-        column, nullable_models=nullable_models, backend=backend, validate=validate
+        column, nullable_models=nullable_models, backend=backend, parse=parse
     )
 
 
@@ -207,7 +264,7 @@ def _resolve_expression_decoder(
     *,
     nullable_models: frozenset[type[object]],
     backend: StorageBackend,
-    validate: bool,
+    parse: ParseMode,
 ) -> Callable[[object], object]:
     """Resolve built-in expressions off the ordinary-column dispatch path."""
     if type(column) is ValueExpression:
@@ -226,16 +283,14 @@ def _resolve_expression_decoder(
     if type(column) is _IntegerLiteral:
         # UNION/recursive rows may differ from the declared constant. Retain the
         # policy's per-value backend/type checks, not a cached literal value.
-        return partial(
-            column.__decode_with_policy__, backend=backend, validate=validate
-        )
+        return partial(column.__decode_with_policy__, backend=backend, parse=parse)
     if type(column) is _Scalar:
         inner = require_single_column_subquery(column.subquery)
         decode = resolve_projection_decoder(
             inner.fields[0],
             nullable_models=frozenset(),
             backend=backend,
-            validate=validate,
+            parse=parse,
         )
 
         def decode_scalar(raw: object) -> object:
@@ -246,7 +301,7 @@ def _resolve_expression_decoder(
         return decode_scalar
     if type(column) is _Aggregate:
         aggregate_decoder = _resolve_column_aggregate_decoder(
-            column, backend=backend, validate=validate
+            column, backend=backend, parse=parse
         )
         if aggregate_decoder is not None:
             return aggregate_decoder
@@ -255,38 +310,43 @@ def _resolve_expression_decoder(
         column,
         nullable_models=nullable_models,
         backend=backend,
-        validate=validate,
+        parse=parse,
     )
 
 
 def _resolve_column_aggregate_decoder(
-    aggregate: _Aggregate[Any, Any], *, backend: StorageBackend, validate: bool
+    aggregate: _Aggregate[Any, Any], *, backend: StorageBackend, parse: ParseMode
 ) -> Callable[[object], object] | None:
     """Bind aggregate codecs, retaining distinct fixed and source-policy domains."""
-    if aggregate.func == "COUNT":
-        return _decode_count
-    if aggregate.func == "AVG":
-        return _decode_average
     source = aggregate.column
-    if aggregate.func == "SUM" and type(source) is _CteOutput:
-        # Bind the existing numeric provenance path, not its original codec.
-        # Keep the numeric gate per value to preserve errors and source behavior.
-        decode = source.__output_slot__().provenance.decode_sum
+    if aggregate.func == "COUNT":
+        return _scalar_decoder(int, parse)
+    if aggregate.func == "AVG":
+        decode = _scalar_decoder(float, parse)
+    elif aggregate.func == "SUM" and type(source) is _CteOutput:
+        numeric = source.__output_slot__().provenance.require_numeric_source()
+        decode = _scalar_decoder(_sum_domain(numeric), parse)
+    elif (
+        aggregate.func in ("MIN", "MAX")
+        and (scalar := _extremum_decoder(source, backend=backend, parse=parse))
+        is not None
+    ):
+        decode = scalar
     elif aggregate.func in ("MIN", "MAX") and type(source) is _CteOutput:
         # Derived extrema adopt the definition's projection policy (including
         # dialect hooks), unlike extrema directly over a physical column.
         # Resolve through the reference to retain deferred backend failures.
         decode = resolve_projection_decoder(
-            source, nullable_models=frozenset(), backend=backend, validate=validate
+            source, nullable_models=frozenset(), backend=backend, parse=parse
         )
     elif not isinstance(source, Attr):
         return None
     elif aggregate.func in ("MIN", "MAX") and not is_policy_selectable(source):
         # Extrema do not adopt dialect-only projection hooks.
-        decode = partial(source.decode, backend=backend, validate=validate)
+        decode = partial(source.decode, backend=backend, parse=parse)
     elif aggregate.func == "SUM" and not isinstance(source, NumericAggregatePolicy):
         # SUM normalizes its SQL numeric domain, not the column's logical type.
-        decode = partial(_normalize_sum, source)
+        decode = _scalar_decoder(_sum_domain(source), parse)
     else:
         return None
 
@@ -294,13 +354,3 @@ def _resolve_column_aggregate_decoder(
         return None if raw is None else decode(raw)
 
     return decode_nullable
-
-
-def _decode_count(value: object) -> object:
-    """Keep SQL NULLs distinct from COUNT's ordinary zero result."""
-    return None if value is None else int(cast("int", value))
-
-
-def _decode_average(value: object) -> object:
-    """AVG uses a nullable float domain, not the source column's codec."""
-    return None if value is None else float(cast("float", value))

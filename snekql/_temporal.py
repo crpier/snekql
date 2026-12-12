@@ -4,9 +4,10 @@ lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
 lazy from datetime import UTC, datetime, timedelta, timezone
 lazy from json import JSONDecodeError, dumps, loads
+lazy from typing import Annotated
 lazy from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-lazy from pydantic import GetCoreSchemaHandler
+lazy from pydantic import BeforeValidator, GetCoreSchemaHandler, PlainSerializer
 lazy from pydantic_core import PydanticSerializationUnexpectedValue, core_schema
 
 lazy from snekql.errors import DatetimeError, ZonedDatetimeError
@@ -34,7 +35,7 @@ def _temporal_schema[ValueT](
             strict_schema=instance,
         ),
         serialization=core_schema.plain_serializer_function_ser_schema(
-            encode, return_schema=core_schema.str_schema(), when_used="json"
+            encode, return_schema=core_schema.str_schema()
         ),
     )
 
@@ -134,6 +135,35 @@ class LocalDatetime:
             msg = "noncanonical LocalDatetime text; migrate the stored representation"
             raise DatetimeError(msg)
         return instant
+
+
+def _native_utc(value: object) -> object:
+    # Only the explicit UtcDatetime + DATETIME contract has a UTC session.
+    # Neither a naive application input nor an arbitrary datetime implies UTC.
+    if isinstance(value, datetime):
+        return UtcDatetime(value.replace(tzinfo=UTC) if value.tzinfo is None else value)
+    return value
+
+
+def _native_civil(value: object) -> object:
+    return LocalDatetime(value) if isinstance(value, datetime) else value
+
+
+def _native_fields(value: UtcDatetime | LocalDatetime) -> str:
+    """MariaDB DATETIME carries microsecond fields, not an ISO timezone suffix."""
+    return value.datetime.replace(tzinfo=None).isoformat(
+        sep=" ", timespec="microseconds"
+    )
+
+
+# Bind these only at the temporal leaf of the declared driver contract. Caller
+# metadata still sees the raw input and an explicit serializer takes precedence.
+NativeUtc = Annotated[
+    UtcDatetime, BeforeValidator(_native_utc), PlainSerializer(_native_fields)
+]
+NativeCivil = Annotated[
+    LocalDatetime, BeforeValidator(_native_civil), PlainSerializer(_native_fields)
+]
 
 
 def _zoned_timezone_identity(value: datetime) -> tuple[str, str | timedelta | None]:

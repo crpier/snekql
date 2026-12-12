@@ -18,7 +18,9 @@ class Initial[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "default_route"
     __row_type__: ClassVar[mariadb.ReadType[Initial[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    count: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    count: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
 
 
 class OptionalNote[S = mariadb.Pending](mariadb.Model[S]):
@@ -27,7 +29,9 @@ class OptionalNote[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "default_route"
     __row_type__: ClassVar[mariadb.ReadType[OptionalNote[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    count: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
+    count: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
     note: mariadb.Col[str | None] = mariadb.Text(nullable=True)
 
 
@@ -37,8 +41,10 @@ class RequiredNote[S = mariadb.Pending](mariadb.Model[S]):
     __tablename__ = "default_route"
     __row_type__: ClassVar[mariadb.ReadType[RequiredNote[mariadb.Row]]]
     id: mariadb.Col[int] = mariadb.Integer(primary_key=True)
-    count: mariadb.GenCol[int] = mariadb.Integer(default=mariadb.LiteralDefault(7))
-    note: mariadb.Col[str] = mariadb.Text()
+    count: mariadb.GenCol[int] = mariadb.Integer(
+        nullable=False, default=mariadb.PENDING_GENERATION, server_default=7
+    )
+    note: mariadb.Col[str] = mariadb.Text(nullable=False)
 
 
 _CHILD = r"""

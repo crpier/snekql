@@ -3,7 +3,7 @@
 from traceback import format_exception
 from typing import ClassVar, Literal
 
-from snektest import Param, assert_not_in, assert_raises, load_fixture, test
+from snektest import Param, assert_eq, assert_not_in, assert_raises, load_fixture, test
 
 from snekql import mariadb
 from tests.runtime.test_raw_execution import provide_raw_case
@@ -15,12 +15,15 @@ from tests.runtime.test_raw_execution import provide_raw_case
         Param[Literal["scalar", "model", "stream"]]("model", name="model"),
         Param[Literal["scalar", "model", "stream"]]("stream", name="stream"),
     ],
-    [Param(True, name="validated"), Param(False, name="unvalidated")],
+    [
+        Param[Literal["default", "strict", "no"]](mode, name=mode)
+        for mode in ("default", "strict", "no")
+    ],
     mark="slow",
 )
 async def legacy_datetime_traceback_omits_stored_text(
     consumption: Literal["scalar", "model", "stream"],
-    validate: bool,  # noqa: FBT001 - snektest supplies parameter cases positionally
+    parse: Literal["default", "strict", "no"],
 ) -> None:
     """A mismatched legacy text column must not expose its invalid timestamp."""
     case = await load_fixture(provide_raw_case("mariadb"))
@@ -38,20 +41,31 @@ async def legacy_datetime_traceback_omits_stored_text(
             mariadb.raw("INSERT INTO legacy_event VALUES (%s)", params=(private_text,))
         )
 
-    with assert_raises(mariadb.ModelValidationError) as caught:
+    async def read() -> object:
         async with case.database.transaction() as transaction:
             if consumption == "model":
-                await transaction.fetch_all(
-                    mariadb.select(LegacyEvent), validate=validate
+                return await transaction.fetch_all(
+                    mariadb.select(LegacyEvent), parse=parse
                 )
-            elif consumption == "stream":
+            if consumption == "stream":
                 async with transaction.fetch_chunks(
-                    mariadb.select(LegacyEvent.happened_at), size=1, validate=validate
+                    mariadb.select(LegacyEvent.happened_at), size=1, parse=parse
                 ) as stream:
-                    await anext(stream)
+                    return await anext(stream)
             else:
-                await transaction.fetch_all(
-                    mariadb.select(LegacyEvent.happened_at), validate=validate
+                return await transaction.fetch_all(
+                    mariadb.select(LegacyEvent.happened_at), parse=parse
                 )
 
+    if parse == "no":
+        assert_eq(
+            await read(),
+            [{"happened_at": private_text}]
+            if consumption == "model"
+            else [private_text],
+        )
+        return
+    with assert_raises(mariadb.ResultValidationError) as caught:
+        await read()
+    assert_eq(caught.exception.parse, parse)
     assert_not_in(private_text, "".join(format_exception(caught.exception)))

@@ -18,7 +18,7 @@ class WireAccount[S = db.Pending](db.Model[S]):
     __tablename__ = "accounts"
     __row_type__: ClassVar[db.ReadType[WireAccount[db.Row]]]
     id: db.Col[int] = db.Integer(primary_key=True)
-    role: db.Col[str] = db.Text()
+    role: db.Col[str] = db.Text(nullable=False)
 
 
 text = Path("002_roles.json").read_text()

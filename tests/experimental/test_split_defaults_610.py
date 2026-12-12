@@ -1,4 +1,4 @@
-"""Issue #610: real-package static declarations; never execute the copied package."""
+"""Exercise the archived #610 consumer controls against the live package (#603)."""
 
 import json
 import subprocess
@@ -9,9 +9,8 @@ from typing import TypedDict, cast
 
 from snektest import Param, assert_eq, test
 
-from research.split_defaults_610.make_overlay import build_overlay
-
-RESEARCH = Path(__file__).resolve().parents[2] / "research" / "split_defaults_610"
+ROOT = Path(__file__).resolve().parents[2]
+RESEARCH = ROOT / "research" / "split_defaults_610"
 
 
 class Position(TypedDict):
@@ -40,25 +39,41 @@ class Diagnostic(TypedDict):
     location: Location
 
 
-def check_case(
-    backend: str, case: str, *, modified: bool = True, positive_only: bool = False
-) -> None:
+def check_case(backend: str, case: str, *, positive_only: bool = False) -> None:
     """Require exact diagnostics from imported models and their consumers."""
     with TemporaryDirectory(prefix="snekql-split-610-") as directory:
         root = Path(directory)
-        build_overlay(root, modified=modified)
         expected: list[tuple[str, int, str]] = []
         paths: list[str] = []
         for suffix in ("models", "consumer"):
             name = f"{suffix}.py"
+            if case == "interface":
+                path = (
+                    ROOT
+                    / "tests"
+                    / "fixtures"
+                    / (
+                        "interface_items.py"
+                        if suffix == "models"
+                        else "interface_consumer.py.txt"
+                    )
+                )
+            else:
+                path = RESEARCH / f"{case}.{suffix}.py.txt"
             source = (
-                (RESEARCH / f"{case}.{suffix}.py.txt")
-                .read_text()
+                path.read_text()
                 .replace("__BACKEND__", backend)
+                .replace("__ITEM__", "Item" if backend == "sqlite" else "NativeItem")
             )
             lines = source.splitlines()
             if positive_only:
                 lines = ["" if "# error: " in line else line for line in lines]
+            if case == "baseline":
+                # This old red anchor is now a required positive control.
+                lines = [
+                    line.removesuffix("  # error: no-matching-overload")
+                    for line in lines
+                ]
             (root / name).write_text("\n".join(lines) + "\n")
             paths.append(name)
             for number, line in enumerate(lines, 1):
@@ -75,6 +90,8 @@ def check_case(
                 "check",
                 "--python",
                 sys.executable,
+                "--extra-search-path",
+                str(ROOT),
                 "--output-format",
                 "gitlab",
                 *paths,
@@ -100,9 +117,9 @@ def check_case(
 
 
 @test([Param(backend, name=backend) for backend in ("sqlite", "mariadb")], mark="slow")
-def baseline_does_not_have_the_proposed_sql_parameter(backend: str) -> None:
-    """The unmodified imported package rejects the anchor spelling on the exact line."""
-    check_case(backend, "baseline", modified=False)
+def original_sql_parameter_anchor_now_type_checks(backend: str) -> None:
+    """No overlay or stub may be necessary for the original anchor."""
+    check_case(backend, "baseline")
 
 
 @test([Param(backend, name=backend) for backend in ("sqlite", "mariadb")], mark="slow")
@@ -130,3 +147,12 @@ def public_queries_keep_complete_rows_and_marker_free_values(backend: str) -> No
     """SELECT and RETURNING do not leak pending markers into successful result types."""
     check_case(backend, "queries", positive_only=True)
     check_case(backend, "queries")
+
+
+@test([Param(backend, name=backend) for backend in ("sqlite", "mariadb")], mark="slow")
+def integrated_item_rejects_encoded_inputs_and_unchecked_consumption(
+    backend: str,
+) -> None:
+    """Use exactly the two declarations exercised by the transaction fixtures."""
+    check_case(backend, "interface", positive_only=True)
+    check_case(backend, "interface")

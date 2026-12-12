@@ -1,6 +1,6 @@
 # Implement the interface, one working query at a time
 
-**#603 / draft #609 · 2026-12-12 · plan, not implemented.** The
+**#603 / draft #609 · 2026-12-12 · implementation record.** The
 [interface design](design-checkpoint.md) defines behavior; the
 [default contract](default-nullability-contract.md) defines the backend lists.
 Keep the work in this pair. Do not copy the research overlays into production.
@@ -39,11 +39,10 @@ failure cannot pass the test.
 ## Baseline and integration order
 
 The planning pass inspected `origin/main` at `16d0d5a` separately from the design
-branch at `8e2b105`. Before editing production, bring the current mainline changes
-into this same PR branch and recheck the baseline. In particular retain the JSON
-alias and discriminator cases, transaction cleanup, limited single-row reads,
-collection membership and row-witness diagnostics. Do not start from the older
-research snapshot. No branch integration was performed for this plan.
+branch at `8e2b105`. The implementation integrated that mainline at `fb7f69b`
+before editing production. This retained the JSON alias and discriminator cases,
+transaction cleanup, limited single-row reads, collection membership and row-witness
+diagnostics.
 
 **Observed red:** In a clean export of `16d0d5a`, ty 0.0.84 checked the first two
 Python blocks of the checkpoint as a model module and an imported consumer inside
@@ -149,8 +148,7 @@ JSON field and raw mapping contents. Record actual driver types per backend.
 ## Public test boundaries and completion
 
 The earlier typing work covered imported model construction and typed query results;
-the driver research covered Pydantic and binding directly. **For implementation,
-confirm these public boundaries together** rather than approving individual features:
+the driver research covered Pydantic and binding directly. The maintainer confirmed these three public boundaries together:
 
 - **Imported models and query consumers:** ty plus public constructors, `complete`
   and `describe` catch type/state and declaration errors, not database behavior.
@@ -175,3 +173,33 @@ fixtures and evidence and move the relevant positive and negative controls onto 
 real package. Don't keep an experiment that depends on a missing feature as a
 permanent production test, silently skip it, or weaken its expectations to pass.
 Report any unsupported cases, tests not run and remaining evidence in #603 / #609.
+
+## Implementation evidence
+
+The draft implements the [declaration and result decisions](adr/0024-independent-declaration-and-result-contracts.md).
+Use these entry points to check individual claims, rather than treating a passing
+research overlay as a passing implementation:
+
+- [Item declarations](../tests/fixtures/interface_items.py), [imported callers](../tests/fixtures/interface_consumer.py.txt)
+  and [the typing harness](../tests/experimental/test_split_defaults_610.py)
+  cover both namespaces, including rejected inputs and unchecked misuse. The
+  [transaction examples](../tests/runtime/test_interface_item.py) exercise the
+  same declarations against both drivers.
+- [SQLite defaults](../tests/runtime/test_independent_defaults_603.py) and
+  [MariaDB defaults](../tests/runtime/test_independent_defaults_603_mariadb.py)
+  use independent SQL writers, catalog checks and deliberate drift. Compare with
+  [declaration inspection](../tests/test_describe.py), which never runs a factory.
+- [Driver values](../tests/runtime/test_pydantic_values_603_drivers.py),
+  [parse failures and cleanup](../tests/runtime/test_parse_603.py),
+  [native reads](../tests/runtime/test_parse_603_mariadb.py) and
+  [join presence](../tests/runtime/test_join_presence_609.py) check what actually
+  reaches the application. Presence witnesses are private; grouping, DISTINCT
+  and UNION collapse on visible values. A scalar subquery still has SQL's single
+  NULL result for both an empty subquery and a selected NULL.
+- [Decimal controls](../tests/experimental/test_decimal_storage_capabilities_606.py)
+  exercise the package rather than a second storage generic. Storage identity is
+  not always visible to ty, so runtime guards are part of the contract.
+- Run `uv run --frozen python -m benchmarks.interface_reads` for a local SQLite
+  smoke measurement: scalar IDs, whole Item results and 100-row batches over
+  1,000 rows. It times complete reads within one transaction, not startup,
+  insertion or a comparison against a previous release.

@@ -1,6 +1,6 @@
 # Read validated rows from raw SQL
 
-Use `sqlite.raw(..., params=..., validate=...)` to run a trusted `SELECT` and
+Use `sqlite.raw(..., params=..., result=...)` to run a trusted `SELECT` and
 get typed rows. This standalone SQLite example needs Python 3.15 or newer and
 `snekql[aiosqlite]`. It uses an in-memory database with no setup files.
 
@@ -36,7 +36,7 @@ def payment_query(last_id: int) -> sqlite.RawStatement[Payment]:
     return sqlite.raw(
         PAYMENTS,
         params={"last_id": last_id, "bad_amount": "00400"},
-        validate=Payment,
+        result=Payment,
     )
 
 
@@ -50,7 +50,7 @@ async def main() -> None:
                 async with tx.fetch_chunks(payment_query(last_id=4), size=2) as chunks:
                     async for chunk in chunks:
                         print("Chunk:", [row.amount_cents for row in chunk])
-        except sqlite.RawResultValidationError as exc:
+        except sqlite.ResultValidationError as exc:
             print(f"Rejected row {exc.row_index} during {exc.operation}")
         except sqlite.RawResultShapeError:
             print("Unexpected result shape")
@@ -60,7 +60,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Enable context-aware warnings **at Python startup** for validated raw reads:
+Run with context-aware warnings enabled at Python startup:
 
 ```sh
 python -X context_aware_warnings=1 validated_raw_reads.py
@@ -76,9 +76,9 @@ Rejected row 3 during fetch_chunks
 
 - **Bind values.** Keep SQL text trusted and pass values in `params`.
 - **Validate the whole row.** `fetch_all` returns `list[Payment]`, and each
-  chunk is a `list[Payment]`. Match SQL aliases to model fields. Strict mode
-  rejects the text `"00400"` rather than converting it; `extra="forbid"`
-  rejects undeclared fields.
+  chunk is a `list[Payment]`. Match SQL aliases to model fields. The model's
+  `strict=True` applies even with `parse="default"`: it rejects the text
+  `"00400"` rather than converting it. `extra="forbid"` rejects undeclared fields.
 - **Keep the stream inside the transaction.** A chunk is validated before it
   is yielded, so the valid third payment in the second chunk is not emitted.
   The first chunk was already consumed. If partial output is unacceptable,

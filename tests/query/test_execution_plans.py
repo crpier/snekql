@@ -5,9 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from sqlite3 import connect
 from tempfile import TemporaryDirectory
-from typing import Any, ClassVar, assert_type
+from typing import Annotated, Any, ClassVar, assert_type
 from uuid import UUID, uuid4
 
+from pydantic import PlainSerializer
 from snektest import assert_eq, assert_isinstance, assert_raises, test
 
 from snekql._query_codec import DialectQueryCodec
@@ -39,7 +40,9 @@ class Token[S = Pending](Model[S]):
         auto_increment=True,
         default=PENDING_GENERATION,
     )
-    value: Token.Col[UUID] = Text(nullable=False)
+    value: Token.Col[Annotated[UUID, PlainSerializer(str, return_type=str)]] = Text(
+        nullable=False
+    )
 
 
 class _UnlistedSelect[ResultT](_QueryShape[Any, Any, Any, ResultT, _ExecutableQuery]):
@@ -65,7 +68,7 @@ def select_plan_carries_sql_backend_cardinality_and_validation() -> None:
     query = select(Token.value).where(Token.value.eq(source))
 
     plan = assert_type(
-        codec.compile_select_plan(query, cardinality="one", validate=True),
+        codec.compile_select_plan(query, cardinality="one", parse="default"),
         SelectPlan[UUID],
     )
 
@@ -78,14 +81,14 @@ def select_plan_carries_sql_backend_cardinality_and_validation() -> None:
 
 @test(mark="fast")
 def select_plan_preserves_raw_materialization_policy() -> None:
-    """The plan fixes validate=False before Query Runtime executes it."""
+    """The plan fixes parse="no" before Query Runtime executes it."""
 
     source = uuid4()
     plan = assert_type(
         DialectQueryCodec.for_backend("sqlite").compile_select_plan(
             select(Token.value),
             cardinality="one",
-            validate=False,
+            parse="no",
         ),
         SelectPlan[object],
     )
@@ -105,7 +108,7 @@ def write_plan_carries_single_returning_execution_policy() -> None:
     query = insert(Token(value=source)).returning(Token.value)
 
     plan = assert_type(
-        codec.compile_write_plan(query, validate=True),
+        codec.compile_write_plan(query, parse="default"),
         WritePlan[UUID],
     )
 
@@ -121,13 +124,13 @@ def write_plan_carries_single_returning_execution_policy() -> None:
 
 @test(mark="fast")
 def write_plan_preserves_raw_materialization_policy() -> None:
-    """A literal false policy gives the plan an object result and raw wire value."""
+    """An unchecked plan returns the original wire value."""
 
     source = uuid4()
     plan = assert_type(
         DialectQueryCodec.for_backend("sqlite").compile_write_plan(
             insert(Token(value=source)).returning(Token.value),
-            validate=False,
+            parse="no",
         ),
         WritePlan[object],
     )
