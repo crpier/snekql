@@ -1,7 +1,12 @@
 # snekql benchmarks
 
-Standalone performance benchmarks, kept separate from the `snektest` unit suite.
+Standalone benchmarks, kept separate from the `snektest` unit suite.
 Existing benchmark families:
+
+- **Application evolution** ([branch library](evolution/README.md)): replay
+  an overdue report, a rolling schema upgrade and return scans on real SQLite
+  files. Compare typed snekql and async SQLAlchemy implementations against the
+  same expected results and stored data. No model calls or timing measurements.
 
 - **Coding-agent outcomes** ([pilot protocol](agent_eval/README.md)): independent
   evaluation of changes agents make using snekql or async SQLAlchemy ORM, with
