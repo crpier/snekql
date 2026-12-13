@@ -7,6 +7,11 @@ Existing benchmark families:
   evaluation of changes agents make using snekql or async SQLAlchemy ORM, with
   Pi-estimated USD, tokens, and elapsed time. This is not a runtime benchmark.
 
+- **Database correctness** ([dispatch desk](dispatch/README.md)): replay
+  nullable filters and cursors, composite joins, ranking and failed lease
+  creation on SQLite. Compare ordered answers and committed data against
+  examples inspired by five upstream fixes. No timing or model calls.
+
 - **Concurrency** (`benchmarks.run`): runtime behavior under concurrent async
   load — pool fairness, event-loop stalls, throughput/latency across pool sizes
   and workload mixes ([issue #66](https://github.com/crpier/snekql/issues/66)).
