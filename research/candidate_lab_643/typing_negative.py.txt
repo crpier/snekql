@@ -1,0 +1,37 @@
+"""Expected ty errors: wrong filter, wrong result, wrong backend, lost null branch."""
+
+from research.candidate_lab_643 import builder, visits
+from research.candidate_lab_643.mapping import ColumnRef
+from research.candidate_lab_643.core import Dialect
+from research.candidate_lab_643.preflight import FixtureProbe, Prepared
+from research.candidate_lab_643.runner import fetch_sqlite
+from research.candidate_lab_643.visits import QueueFilter, VisitSummary
+from snekql import mariadb, sqlite
+
+
+async def structural_is_not_a_summary(tx: sqlite.Transaction) -> list[VisitSummary]:
+    query = visits.checked_queue(Dialect.SQLITE, QueueFilter(8)).structural
+    return await fetch_sqlite(tx, query)  # EXPECT: invalid-return-type
+
+
+async def backend_is_not_interchangeable(tx: mariadb.Transaction) -> None:
+    query = visits.build_queue(Dialect.SQLITE, QueueFilter(8))
+    await fetch_sqlite(tx, query)  # EXPECT: invalid-argument-type
+
+
+def null_is_not_text(row: VisitSummary) -> str:
+    return row.reviewer  # EXPECT: invalid-return-type
+
+
+def wrong_filter() -> QueueFilter:
+    return QueueFilter("8")  # EXPECT: invalid-argument-type
+
+
+async def evidence_is_not_dispatch(tx: sqlite.Transaction, probe: FixtureProbe) -> None:
+    observation = await probe.check(visits.build_queue(Dialect.SQLITE, QueueFilter(8)))
+    if isinstance(observation, Prepared):
+        await fetch_sqlite(tx, observation)  # EXPECT: invalid-argument-type
+
+
+def null_is_not_a_range_bound(query: builder.Select, column: ColumnRef) -> None:
+    query.where_lt(column, None)  # EXPECT: invalid-argument-type
